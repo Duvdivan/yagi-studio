@@ -135,12 +135,16 @@
     update(design, metrics, pattern, colors) {
       if (!this.gl) return;
       this.colors = colors;
-      const el = design.elements.slice().sort((a, b) => a.x - b.x);
-      const x0 = el[0].x, x1 = el[el.length - 1].x;
+      // a two-beam Yagi (src/twobeam.js) has rods off the boom's line, in the solver's order, and its pattern starts at the
+      // corner, so it's drawn about the driven element; every other design about its boom's middle
+      const tb = design.kind === "twobeam" && YS.twobeam;
+      const el = tb ? YS.twobeam.order(design) : design.elements.slice().sort((a, b) => a.x - b.x);
+      const xs = el.map((e) => e.x), ys = el.map((e) => e.y || 0);
+      const x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
       const maxL = Math.max.apply(null, el.map((e) => e.L));
-      const span = Math.max(x1 - x0, maxL, 1);
+      const span = Math.max(x1 - x0, Math.max.apply(null, ys) - Math.min.apply(null, ys), maxL, 1);
       const scale = 1 / span;
-      const cx = (x0 + x1) / 2;
+      const cx = tb ? 0 : (x0 + x1) / 2;
       const T = (x, z, y) => [(x - cx) * scale, z * scale, (y || 0) * scale];
       this.scale = scale;
 
@@ -165,7 +169,7 @@
             // a bent rod's tips, drawn where they really are, from where it leaves the boom
             const b = e.bend || {}, face = design.boomFace === undefined ? 10 : design.boomFace;
             const past = (z) => Math.max(0, Math.abs(z) - face) / Math.max(hs - face, 1);
-            const q = (a, z) => T(e.x + (z > 0 ? b.topF || 0 : b.botF || 0) * past(z) + r * Math.cos(a), z + (b.shift || 0), (z > 0 ? b.topS || 0 : b.botS || 0) * past(z) + r * Math.sin(a));
+            const q = (a, z) => T(e.x + (z > 0 ? b.topF || 0 : b.botF || 0) * past(z) + r * Math.cos(a), z + (b.shift || 0), (e.y || 0) + (z > 0 ? b.topS || 0 : b.botS || 0) * past(z) + r * Math.sin(a));
             const n = (a) => [Math.cos(a), 0, Math.sin(a)];
             const tri = [[a0, zs[i], c0], [a1, zs[i], c0], [a1, zs[i + 1], c1], [a0, zs[i], c0], [a1, zs[i + 1], c1], [a0, zs[i + 1], c1]];
             for (const [a, z, col] of tri) rodVerts.push(...q(a, z), ...n(a), ...col);
@@ -182,13 +186,29 @@
         f([P(xa, ya, za), P(xb, ya, za), P(xb, ya, zb), P(xa, ya, za), P(xb, ya, zb), P(xa, ya, zb)], [0, 0, -1]);
         f([P(xa, yb, za), P(xb, yb, za), P(xb, yb, zb), P(xa, yb, za), P(xb, yb, zb), P(xa, yb, zb)], [0, 0, 1]);
       };
-      box(x0 - pad, x1 + pad, -bw, bw, -bw, bw, bc, rodVerts);
+      /* a slim bar from (xa, ya) to (xb, yb) in plan, for a two-beam's arms and hub */
+      const bar = (xa, ya, xb, yb, col, out) => {
+        const n = Math.hypot(xb - xa, yb - ya) || 1, ux = (xb - xa) / n, uy = (yb - ya) / n, px = -uy * bw, py = ux * bw;
+        const c = [[xa + px, ya + py], [xb + px, yb + py], [xb - px, yb - py], [xa - px, ya - py]];
+        const f = (p, nn) => { for (const v of p) out.push(...T(v[0], v[2], v[1]), ...nn, ...col); };
+        for (const zz of [-bw, bw]) f([[...c[0], zz], [...c[1], zz], [...c[2], zz], [...c[0], zz], [...c[2], zz], [...c[3], zz]], [0, Math.sign(zz), 0]);
+        for (let k = 0; k < 4; k++) { const a = c[k], b2 = c[(k + 1) % 4]; f([[...a, -bw], [...b2, -bw], [...b2, bw], [...a, -bw], [...b2, bw], [...a, bw]], [b2[1] - a[1], 0, a[0] - b2[0]]); }
+      };
+      let mx = x0 - (design.mast ? design.mast.behind : 0), my = 0;
+      if (tb) {
+        const T2 = design.twobeam.angle * Math.PI / 180, h = T2 / 2, reach = (p) => Math.max.apply(null, el.filter((e) => e.role[0] === p).map((e) => Math.hypot(e.x, e.y))) + pad;
+        bar(0, 0, reach("A"), 0, bc, rodVerts);
+        bar(0, 0, reach("B") * Math.cos(T2), reach("B") * Math.sin(T2), bc, rodVerts);
+        const ahead = Math.max(pad, ...el.filter((e) => e.role === "yellow").map((e) => Math.hypot(e.x, e.y) + pad)), back = design.mast ? design.mast.behind : pad;
+        bar(-back * Math.cos(h), -back * Math.sin(h), ahead * Math.cos(h), ahead * Math.sin(h), bc, rodVerts);
+        mx = -back * Math.cos(h); my = -back * Math.sin(h);
+      } else box(x0 - pad, x1 + pad, -bw, bw, -bw, bw, bc, rodVerts);
       if (design.mast && design.mast.on) {
-        const mh = Math.min(design.mast.length / 2, span * 0.9), mr = design.mast.d / 2, mx = x0 - design.mast.behind;
+        const mh = Math.min(design.mast.length / 2, span * 0.9), mr = design.mast.d / 2;
         const mc = hexRgb(colors.pin);
         for (let s = 0; s < 16; s++) {
           const a0 = s / 16 * 2 * Math.PI, a1 = (s + 1) / 16 * 2 * Math.PI;
-          const q = (a, z) => T(mx + mr * Math.cos(a), z, mr * Math.sin(a));
+          const q = (a, z) => T(mx + mr * Math.cos(a), z, my + mr * Math.sin(a));
           for (const [a, z] of [[a0, -mh], [a1, -mh], [a1, mh], [a0, -mh], [a1, mh], [a0, mh]]) rodVerts.push(...q(a, z), Math.cos(a), 0, Math.sin(a), ...mc);
         }
       }
@@ -209,7 +229,9 @@
           for (let j = 0; j < nph; j++) {
             const ph = 2 * Math.PI * j / (nph - 1), v = g[i * nph + j];
             const m = Math.max(0, 1 + (v - peak) / floor);
-            const r = m * size;
+            // sizeBy "power": the radius in proportion to the power that way, so 3 dB down is half the reach (the owner's
+            // point, 2026-11-28: drawn in dB, a lobe 9 dB down looked half as strong); else in dB above a floor 30 dB down
+            const r = (this.sizeBy === "power" ? Math.pow(10, (v - peak) / 10) : m) * size;
             pos[i * nph + j] = [r * Math.sin(th) * Math.cos(ph), r * Math.cos(th), r * Math.sin(th) * Math.sin(ph)];
             col[i * nph + j] = lowC.map((c, k) => c + (highC[k] - c) * m);
           }

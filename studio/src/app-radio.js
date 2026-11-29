@@ -11,13 +11,23 @@
   const DEFAULT_TX = 22;          // dBm: what most LoRa nodes send at full power
   const ALREADY_THERE = 1e-4;     // a move in frequency smaller than this share doesn't need new rods
   let cardKey = "";
+  // what a pick goes on to: the open design's rods (the Design tab's card), or a new design (New design asks the network
+  // first, so a Meshtastic or EU antenna starts on its own frequency rather than at a default to change later: the owner, 2026-11-27)
+  let onPick = stepRods, laterLabel = "Not now";
 
   /* ---------- the picker ---------- */
-  function open() {
+  function show() {
     A.modal(`<div id="radio-step"></div>`, (back, close) => {
       back.querySelector(".modal").classList.add("radio-modal");
       stepUse(back, close);
     });
+  }
+  function open() { onPick = stepRods; laterLabel = "Not now"; show(); }
+  /** For a new design: the same steps, and the choice goes to done(radio), leaving the open design as it is. */
+  function choose(done) {
+    onPick = (back, close, radio) => { close(); done(radio); };
+    laterLabel = "Cancel";
+    show();
   }
 
   const host = (back) => back.querySelector("#radio-step");
@@ -31,7 +41,7 @@
         <button class="pick" data-use="meshtastic"><b>Meshtastic</b><small>Your region and a modem preset, and local networks</small></button>
         <button class="pick" data-use="other"><b>Something else</b><small>Type a frequency, and LoRa settings if it uses LoRa</small></button>
       </div>
-      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="radio-later">Not now</button></div>`;
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="radio-later">${laterLabel}</button></div>`;
     $("#radio-later", back).onclick = close;
     $$("[data-use]", back).forEach((b) => {
       b.onclick = () => ({ meshcore: stepMeshCore, meshtastic: stepMeshtastic, other: stepOther })[b.dataset.use](back, close);
@@ -67,7 +77,7 @@
     $$("[data-kind]", back).forEach((b) => {
       b.onclick = () => {
         const e = (b.dataset.kind === "local" ? local : R.MESHCORE)[+b.dataset.i];
-        stepRods(back, close, YS.radioFromEntry(b.dataset.kind === "local" ? e : Object.assign({}, e)), () => stepMeshCore(back, close));
+        onPick(back, close, YS.radioFromEntry(b.dataset.kind === "local" ? e : Object.assign({}, e)), () => stepMeshCore(back, close));
       };
     });
   }
@@ -99,8 +109,8 @@
           ? `<button class="pick" disabled><b>${esc(m.name)}</b><small>${r.bw} kHz is too wide for this region</small></button>`
           : `<button class="pick" data-modem="${m.id}"><b>${esc(m.name)}</b><small>${line(r)}</small></button>`;
       }).join("");
-      $$("[data-local]", back).forEach((b) => { b.onclick = () => stepRods(back, close, YS.radioFromEntry(here[+b.dataset.local]), () => stepMeshtastic(back, close)); });
-      $$("[data-modem]", back).forEach((b) => { b.onclick = () => stepRods(back, close, YS.meshtastic(lastRegion, b.dataset.modem, lastSlot), () => stepMeshtastic(back, close)); });
+      $$("[data-local]", back).forEach((b) => { b.onclick = () => onPick(back, close, YS.radioFromEntry(here[+b.dataset.local]), () => stepMeshtastic(back, close)); });
+      $$("[data-modem]", back).forEach((b) => { b.onclick = () => onPick(back, close, YS.meshtastic(lastRegion, b.dataset.modem, lastSlot), () => stepMeshtastic(back, close)); });
     };
     $("#radio-region", back).onchange = draw;
     $("#radio-slot", back).oninput = draw;
@@ -130,7 +140,7 @@
       if (!(f >= 1 && f <= 30000)) { $("#radio-other-err", back).textContent = "Enter a frequency in MHz, such as 146.52 or 910.525."; return; }
       const r = { use: "other", title: "Your own settings", f };
       if ($("#radio-lora", back).checked) Object.assign(r, { bw: +$("#radio-bw", back).value, sf: +$("#radio-sf", back).value, cr: +$("#radio-cr", back).value });
-      stepRods(back, close, r, () => stepOther(back, close));
+      onPick(back, close, r, () => stepOther(back, close));
     };
   }
 
@@ -243,5 +253,5 @@
     return `<p><b>Your radio.</b> ${esc(USES[r.use])}, ${esc(r.title)}: ${esc(YS.describeRadio(r))}. ${how}</p>`;
   }
 
-  A.radio = { open, renderCard, update: updateLink, sheetLine };
+  A.radio = { open, choose, renderCard, update: updateLink, sheetLine };
 })(typeof globalThis !== "undefined" ? globalThis : this);

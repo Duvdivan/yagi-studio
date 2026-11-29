@@ -294,13 +294,18 @@
      each kind's screens show only what's about it (the owner's wish, 2026-11-17): a Yagi never sees a mast offset or a
      stub, a dipole never sees directors, boom lengths or F/B. New design is where the paths part. */
   A.KINDS = { yagi: { name: "Yagi", what: "a beam, aimed one way" }, dipole: { name: "Vertical dipole", what: "all round", experimental: true } };      // experimental: not built yet
-  A.kind = () => (YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi");
+  A.kind = () => (YS.twobeam && YS.twobeam.isTwoBeam(S.design) ? "twobeam" : YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi");     // twobeam: src/app-twobeam.js adds it to KINDS
+  /** The open tab's view: a two-beam Yagi has its own screens on each tab (src/app-twobeam.js). */
+  A.activeView = () => (A.kind() === "twobeam" && A.tbViews && A.tbViews[S.view]) || A.views[S.view];
   A.applyKind = () => {
     const k = A.kind(), app = $("#app"), badge = $("#kind-badge");
-    if (app && app.dataset.kind !== k) app.dataset.kind = k;
+    const was = app && app.dataset.kind;
+    if (app && was !== k) app.dataset.kind = k;
     if (badge) { badge.textContent = A.KINDS[k].name; badge.title = `This design is a ${A.KINDS[k].name.toLowerCase()}: ${A.KINDS[k].what}. New design starts another kind.`; }
     const exp = $("#exp-badge");
     if (exp) exp.hidden = !A.KINDS[k].experimental;      // on every tab while an untested kind is open
+    // a two-beam Yagi has screens of its own, so when the kind changes to or from it the open tab swaps its screen
+    if (A.ready && was && was !== k && (was === "twobeam" || k === "twobeam")) A.go(S.view);
   };
 
   /** Something in the design changed. full: redraw the forms as well. */
@@ -309,14 +314,15 @@
     if (S.rangeAuto) A.autoRange();
     if (!S.cursor) S.cursor = S.design.f0;
     A.renderChrome();
-    if (A.views[S.view] && A.views[S.view].refreshDesign) A.views[S.view].refreshDesign(full);
+    const view = A.activeView();
+    if (view && view.refreshDesign) view.refreshDesign(full);
     A.requestSolve(full ? "full" : "drag");
   };
 
   A.onResults = () => {
     const st = $("#status");
     if (st) st.textContent = `${S.solveMs.toFixed(0)} ms · ${S.solvedQuality}`;
-    const v = A.views[S.view];
+    const v = A.activeView();
     if (v && v.refreshResults) v.refreshResults();
   };
 

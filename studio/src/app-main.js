@@ -19,18 +19,25 @@
   A.go = (view) => {
     if (!TABS.some((t) => t[0] === view)) view = "design";       // Optimize is part of Design now, so an old #optimize link lands there
     S.view = view;
+    // a two-beam Yagi (src/app-twobeam.js) has a screen of its own on each tab, in a host beside the tab's own
+    const tb = A.kind() === "twobeam" && A.tbViews && A.tbViews[view];
     TABS.forEach(([k]) => {
       const host = $("#host-" + k);
-      host.hidden = k !== view;
-      if (k === view && !mounted[k]) {
+      host.hidden = k !== view || !!tb;
+      if (k === view && !tb && !mounted[k]) {
         A.views[k].mount(host);
         mounted[k] = true;
       }
+      let th = $("#host-tb-" + k);
+      if (!th && tb && k === view) { th = document.createElement("div"); th.id = "host-tb-" + k; host.after(th); }
+      if (th) th.hidden = !(tb && k === view);
+      if (tb && k === view && !mounted["tb-" + k]) { A.tbViews[k].mount(th); mounted["tb-" + k] = true; }
     });
     renderTop();
     A.storage.write({ view });
     try { if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view); } catch (e) { /* some frames refuse */ }
-    A.views[view].show();
+    (tb || A.views[view]).show();
+    A.ready = true;
   };
 
   A.renderChrome = () => {
@@ -203,51 +210,64 @@
         <label class="check"><input type="checkbox" id="k-ok"> I understand this is untested</label>
         <div class="kind-pick">
           <button class="btn kind-card" id="k-dipole" disabled><b>A vertical dipole</b><span>All round, about 2 dBi, nothing to aim. For a node that talks to neighbours on every side. On an arm from the mast, or on top as a sleeve dipole or a collinear.</span></button>
+          <button class="btn kind-card" id="k-twobeam" disabled><b>A two-beam Yagi</b><span>Two beams from one node, 180 to 75 degrees apart, about 7 to 8 dBd each, to link two places. One hub, two arms, on the DuvYagi's mast clamp.</span></button>
         </div>
       </div>
       <div class="row" style="margin-top:8px"><button class="btn" id="k-no">Cancel</button></div>`, (b, close) => {
       $("#k-no", b).onclick = close;
-      $("#k-ok", b).onchange = (e) => { $("#k-dipole", b).disabled = !e.target.checked; };
-      $("#k-yagi", b).onclick = () => { close(); newYagiDialog(); };
-      $("#k-dipole", b).onclick = () => { close(); newDipole(); };
+      $("#k-ok", b).onchange = (e) => { $("#k-dipole", b).disabled = !e.target.checked; $("#k-twobeam", b).disabled = !e.target.checked; };
+      // then which network, so the new design starts on its frequency (the owner, 2026-11-27)
+      $("#k-yagi", b).onclick = () => { close(); A.radio.choose(newYagiDialog); };
+      $("#k-dipole", b).onclick = () => { close(); A.radio.choose(newDipole); };
+      $("#k-twobeam", b).onclick = () => { close(); A.radio.choose(A.newTwoBeam); };      // src/app-twobeam.js
     });
   }
 
-  /** A vertical dipole at the open design's frequency and network, its rod and match not yet sized: its start screen does that. */
-  function newDipole() {
-    const d = S.design, lam = 299792.458 / d.f0;
-    const made = YS.dipole.blank({ f0: d.f0, band: d.band.slice(), radio: d.radio, d: 3.175, material: "brass", gap: d.gap || 3, mast: { on: true, d: 42, behind: 250, length: 2000 } });
-    made.name = `Vertical dipole, ${Math.round(d.f0)} MHz`;
+  const bandAround = (f) => [Math.round(f * 0.992 * 1000) / 1000, Math.round(f * 1.008 * 1000) / 1000];   // as startingDesign's
+
+  /** A vertical dipole at the chosen network's frequency, its rod and match not yet sized: its start screen does that. */
+  function newDipole(radio) {
+    const f0 = radio.f, lam = 299792.458 / f0;
+    const made = YS.dipole.blank({ f0, band: bandAround(f0), radio, d: 3.175, material: "brass", gap: S.design.gap || 3, mast: { on: true, d: 42, behind: 250, length: 2000 } });
+    made.name = `Vertical dipole, ${Math.round(f0)} MHz`;
     made.elements[0].L = Math.round(0.47 * lam * 10) / 10;
     A.loadDesign(made, true);
     A.showStage("goals");
   }
 
-  function newYagiDialog() {
-    const metals = `<option value="aluminium">Aluminum</option><option value="brass">Brass</option><option value="copper">Copper</option><option value="steel">Stainless</option>`;
+  /**
+   * The new Yagi's rods, at the network's frequency. The rods start as every DuvYagi was built: 3.00 mm aluminum, with a
+   * 1/8 in (3.175 mm) brass driven element, which takes solder (the owner, 2026-11-27).
+   */
+  const NEW_RODS = { d: 3.0, material: "aluminium", drivenD: 3.175, drivenMaterial: "brass", count: 6 };
+  function newYagiDialog(radio) {
+    const metals = (sel) => [["aluminium", "Aluminum"], ["brass", "Brass"], ["copper", "Copper"], ["steel", "Stainless"]]
+      .map(([v, t]) => `<option value="${v}" ${v === sel ? "selected" : ""}>${t}</option>`).join("");
+    const R = NEW_RODS;
     A.modal(`<h2>Start a new Yagi</h2>
-      <p>This gives you a sensible starting point using a standard spacing recipe. Then polish it on the Design tab. To start from the gain you want instead, use Design an antenna for me there. Undo brings back the design you have open.</p>
+      <div class="radio-head"><span><b>${({ meshcore: "MeshCore", meshtastic: "Meshtastic" })[radio.use] || "Your own settings"}</b> · ${esc(radio.community && radio.name ? `${radio.community}, ${radio.name}` : radio.title)}</span><button class="btn small" id="n-net">Change network</button></div>
+      <p class="mono-line">${esc(YS.describeRadio(radio))}</p>
+      <p>This spaces the rods by a standard recipe, as a starting point, and you polish it on the Design tab. To start from the gain you want, use Design an antenna for me there instead. Undo brings back the design you have open.</p>
       <div class="field-grid">
-        <div class="field"><label for="n-f">Frequency, MHz</label><input class="num" id="n-f" value="915" inputmode="decimal"></div>
-        <div class="field"><label for="n-c">Rods</label><input class="num" id="n-c" value="6" inputmode="numeric"></div>
-        <div class="field"><label for="n-d">Other rods' diameter, mm</label><input class="num" id="n-d" value="3" inputmode="decimal"></div>
-        <div class="field"><label for="n-m">Other rods' metal ${A.help("metal")}</label><select class="sel" id="n-m">${metals}</select></div>
-        <div class="field"><label for="n-dd">Driven diameter, mm</label><input class="num" id="n-dd" value="3" inputmode="decimal"></div>
-        <div class="field"><label for="n-dm">Driven metal</label><select class="sel" id="n-dm">${metals}</select></div>
+        <div class="field"><label for="n-f">Frequency, MHz</label><input class="num" id="n-f" value="${radio.f}" inputmode="decimal"></div>
+        <div class="field"><label for="n-c">Rods</label><input class="num" id="n-c" value="${R.count}" inputmode="numeric"></div>
+        <div class="field"><label for="n-d">Other rods' diameter, mm</label><input class="num" id="n-d" value="${R.d.toFixed(2)}" inputmode="decimal"></div>
+        <div class="field"><label for="n-m">Other rods' metal ${A.help("metal")}</label><select class="sel" id="n-m">${metals(R.material)}</select></div>
+        <div class="field"><label for="n-dd">Driven diameter, mm (1/8 in is 3.175)</label><input class="num" id="n-dd" value="${R.drivenD}" inputmode="decimal"></div>
+        <div class="field"><label for="n-dm">Driven metal</label><select class="sel" id="n-dm">${metals(R.drivenMaterial)}</select></div>
       </div>
       <label class="check" style="margin-top:8px"><input type="checkbox" id="n-screws"> I'll hold the rods in the boom with M3 screws. You can change this on the 3D print tab.</label>
       <p class="note" id="n-err" style="margin-top:6px"></p>
       <div class="row" style="margin-top:8px"><button class="btn primary" id="n-go">Create it</button><button class="btn" id="n-no">Cancel</button></div>`, (b, close) => {
       $("#n-no", b).onclick = close;
-      // the driven element follows the other rods until it's changed, so that a plain design takes no extra typing
-      const follow = (from, to) => { $(from, b).addEventListener("input", () => { if (!$(to, b).dataset.own) $(to, b).value = $(from, b).value; }); $(to, b).addEventListener("input", () => { $(to, b).dataset.own = "1"; }); };
-      follow("#n-d", "#n-dd"); follow("#n-m", "#n-dm");
+      $("#n-net", b).onclick = () => { close(); A.radio.choose(newYagiDialog); };
       $("#n-go", b).onclick = () => {
         const f = parseFloat($("#n-f", b).value), c = parseInt($("#n-c", b).value, 10), d = A.parseLen($("#n-d", b).value), dd = A.parseLen($("#n-dd", b).value);
         if (!(f > 1) || !(c >= 2 && c <= 40) || !(d > 0) || !(dd > 0)) { $("#n-err", b).textContent = "Enter a frequency above 1 MHz, 2 to 40 rods, and both rod diameters."; return; }
         close();
         const made = YS.startingDesign(f, c, d, $("#n-m", b).value, { d: dd, material: $("#n-dm", b).value });
         made.screws = $("#n-screws", b).checked;
+        made.radio = radio;              // a frequency typed away from the network's shows on the Design tab's card as a different target
         A.loadDesign(made, true);
         A.go(S.view);
       };
@@ -272,7 +292,7 @@
   function setTheme(t) {
     if (t) document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme");
     A.storage.write({ theme: t || "" });
-    const v = A.views[S.view];
+    const v = A.activeView();
     if (v && v.retheme) v.retheme();
   }
   function isDark() {
@@ -331,7 +351,7 @@
     });
     window.addEventListener("hashchange", () => A.go(location.hash.slice(1)));
     const media = window.matchMedia && matchMedia("(prefers-color-scheme: dark)");
-    if (media && media.addEventListener) media.addEventListener("change", () => { const v = A.views[S.view]; if (v && v.retheme) v.retheme(); });
+    if (media && media.addEventListener) media.addEventListener("change", () => { const v = A.activeView(); if (v && v.retheme) v.retheme(); });
     const first = location.hash.slice(1) || store.view || "design";
     A.go(first);
     A.autoRange();

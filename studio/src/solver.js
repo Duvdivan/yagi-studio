@@ -721,7 +721,8 @@
 
   /** Whether a design needs the general solver (crooked.js). */
   function isCrooked(design) {
-    return design.elements.some((e) => e.crook || e.fold || e.colin);
+    // a mast that stops near the boom instead of running as far above it as below (src/twobeam.js) is a shifted rod too
+    return design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
   }
 
   /** Runs a list of frequencies on a design. */

@@ -98,6 +98,16 @@ h1, h2, h3, p { margin: 0; }
 /* the open design's kind, beside its name; and each kind's path through the tabs: what's marked for another kind is hidden */
 .kind-badge { font-size: 12px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
 #app[data-kind="yagi"] [data-for="dipole"], #app[data-kind="dipole"] [data-for="yagi"] { display: none !important; }
+/* the two-beam Yagi (src/app-twobeam.js): its own screen on each tab, so nothing marked for another kind shows */
+#app[data-kind="twobeam"] [data-for]:not([data-for~="twobeam"]) { display: none !important; }
+.tb-view { display: flex; flex-direction: column; gap: 10px; max-width: 1280px; margin: 0 auto; width: 100%; padding-bottom: 16px; }
+.tb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tb-grid .tb-wide { grid-column: 1 / -1; }
+.tb-controls { gap: 10px 16px; }
+.tb-box { height: 340px; }
+.tb-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tb-plan { width: 100%; height: 340px; display: block; }
+@media (max-width: 860px) { .tb-grid { grid-template-columns: 1fr; } .tb-box, .tb-plan { height: 280px; } }
 .kind-pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 10px; }
 .btn.kind-card { min-width: 0; width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; white-space: normal; height: auto; padding: 12px; }
 .btn.kind-card b { font-size: 15px; }
@@ -1126,7 +1136,8 @@ input::placeholder { color: var(--muted); opacity: .75; }
 
   /** Whether a design needs the general solver (crooked.js). */
   function isCrooked(design) {
-    return design.elements.some((e) => e.crook || e.fold || e.colin);
+    // a mast that stops near the boom instead of running as far above it as below (src/twobeam.js) is a shifted rod too
+    return design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
   }
 
   /** Runs a list of frequencies on a design. */
@@ -2016,6 +2027,8 @@ input::placeholder { color: var(--muted); opacity: .75; }
 
   /** The design as the solver sees it, with the rods sorted along the boom. */
   function toSolver(design, offsets) {
+    // a two-beam Yagi's rods aren't on one line, so it keeps each rod's y (src/twobeam.js)
+    if (design.kind === "twobeam" && YS.twobeam) return YS.twobeam.toSolver(design, offsets);
     const list = design.elements.slice().sort((a, b) => a.x - b.x);
     const feed = list.findIndex((e) => e.type === "driven");
     const off = offsets || design.asBuilt || null;
@@ -4206,7 +4219,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
 
   /** Whether a design needs the general solver (crooked.js). */
   function isCrooked(design) {
-    return design.elements.some((e) => e.crook || e.fold || e.colin);
+    // a mast that stops near the boom instead of running as far above it as below (src/twobeam.js) is a shifted rod too
+    return design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
   }
 
   /** Runs a list of frequencies on a design. */
@@ -5096,6 +5110,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
 
   /** The design as the solver sees it, with the rods sorted along the boom. */
   function toSolver(design, offsets) {
+    // a two-beam Yagi's rods aren't on one line, so it keeps each rod's y (src/twobeam.js)
+    if (design.kind === "twobeam" && YS.twobeam) return YS.twobeam.toSolver(design, offsets);
     const list = design.elements.slice().sort((a, b) => a.x - b.x);
     const feed = list.findIndex((e) => e.type === "driven");
     const off = offsets || design.asBuilt || null;
@@ -7480,7 +7496,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     };
     try {
       sections.forEach((sec) => {
-        const solid = boomSection(K, sec, rods, sizes, { gauge: plan.gauge, notches: plan.notches, faces: plan.faces, lengths: plan.lengths, custom: plan.custom, screws: o.screws, pilot: o.pilot, nut: o.nut, clamp: o.mount === "mast" ? clampFit(sizes, rollFor(design.polarization), o.ownersClamp) : null });
+        let solid = boomSection(K, sec, rods, sizes, { gauge: plan.gauge, notches: plan.notches, faces: plan.faces, lengths: plan.lengths, custom: plan.custom, screws: o.screws, pilot: o.pilot, nut: o.nut, clamp: o.mount === "mast" ? clampFit(sizes, rollFor(design.polarization), o.ownersClamp) : null });
+        if (o.alter) solid = o.alter(K, solid, sec, plan);       // a two-beam hub (src/twobeam-parts.js): its arms' joints added to this boom
         const nameIt = sections.length === 1 ? "Boom" : sec.i === 0 ? "Rear boom" : sec.i === sections.length - 1 ? "Front boom" : `Boom, section ${sec.i + 1}`;
         const id = sections.length === 1 ? "boom" : sec.i === 0 ? "boom_rear" : sec.i === sections.length - 1 ? "boom_front" : `boom_${sec.i + 1}`;
         // a tapered piece is turned to lie on its bottom face, which slopes by the taper's angle
@@ -7514,6 +7531,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
           P.K.free();
         }
       }
+      if (o.extra) o.extra(K, add, plan);                      // more parts from the caller: a two-beam hub's arms
       if (o.coupon !== false) add("coupon", "Hole test coupon", coupon(K, rods, o.screws), null, "As the file has it. Print it on the same plate as the boom, so that it prints under the same conditions." + (o.screws ? ` Its end has the three screw hole sizes, ${SCREW.pilots.join(", ")} mm, marked with 1, 2 and 3 notches.` : ""));
     } finally {
       K.free();
@@ -7684,7 +7702,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return loading;
   }
 
-  Object.assign(YS, { PARTS: { MOUNTS, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, LETTERS }, planParts, buildParts, partsNotes, mastBehind, loadManifold, partPlacing: placing });
+  Object.assign(YS, { PARTS: { MOUNTS, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, LETTERS, JOINT,
+    // the fork-and-tongue joint's pieces, for another module's booms (src/twobeam-parts.js: a two-beam hub's arms)
+    joint: { y: jointY, tongue, fork, teardrop, hexUp, outerY, prongTipR } }, planParts, buildParts, partsNotes, mastBehind, loadManifold, partPlacing: placing });
   // a vertical dipole's arm: the closest it can stand to a 42 mm mast's middle in the clamp, and the arm for a design
   YS.ARM = { min: Math.ceil(mastBehind(42) + ARM_MIN), of: armOf };
   YS.PARTS.JOINT = JOINT;
@@ -8895,6 +8915,304 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
 
   YS.SLEEVE = { solids, notes, hub, mastCap, joint, pipeOf, HUB, CAP, JOINT, PIPES, RADOME };
 })(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
+ * Yagi Studio: two-beam Yagis (experimental: designed on the computer, not built or swept).
+ *
+ * One driven element at a corner, two arms of three directors, their beams a set angle apart (180, 150, 120, 90 or 75
+ * degrees), to link two places from one node. Optionally a reflector behind the corner ("centre") and a short rod in front
+ * of it ("yellow", after the owner's sketch, 2026-11-28), both on the line halfway between the arms. The owner's study of
+ * 2026-11-28/29: a straight boom with directors both ways (180) first, then bent and swung; each angle needs its own rods.
+ *
+ * Frame: z up the rods; arm A along +x, arm B at the angle T from it toward +y, the driven element at the origin; the
+ * line halfway between them (the bisector) at T/2. The hub boom runs along the bisector: the centre reflector behind the
+ * corner, the yellow rod ahead of it, and the tail behind both, to the mast. So the hub is an ordinary Yagi boom, and every
+ * mount Yagi Studio makes for a boom's tail fits it (src/twobeam-parts.js).
+ *
+ * The rods were tuned in Yagi Studio's thick-rod solver (solver.js and crooked.js take rods at any x, y): the worst gain
+ * toward both arms over 910.525 +- 3.5 MHz, SWR 1.5 or better through the best hairpin, rods at least 15 mm apart, with a
+ * 1 1/4 in (42 mm) steel mast where the boom's mast clamp holds it, its top 100 mm above the boom. The mast is part of the
+ * antenna here (it reflects): without it most designs lose 0.5 to 3 dB (noMast below). Started from nec2++ results and
+ * re-tuned by tests/twobeam_tune.js; tests/twobeam_presets.js writes the figures below; the method is in PLAN.md.
+ *
+ * At another frequency the rods are scaled by 910.525 / f0, the rod diameters kept, which is close, not tuned.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const F_REF = 910.525;                     // MHz the presets were tuned at
+  const ANGLES = [180, 150, 120, 90, 75];    // degrees between the beams
+  const ARM = [66.3, 129.2, 214.0];          // mm: the directors' spacing from the corner (Bridge 7's), scaled by v[3]
+  const AL = 3.0, BRASS = 3.175;             // mm: aluminium directors and reflector, a brass driven element (takes solder)
+  const MAST = { top: 100, length: 1900, d: 42 };   // mm: the mast's top above the boom, its length, its default diameter
+  const PIN = { spacing: 8, d: 1 };          // mm: the hairpin's legs apart, its wire
+  const VERSIONS = {
+    none: { name: "Arms only", what: "Three directors on each arm and the driven element in the corner." },
+    bis: { name: "Centre reflector", what: "A reflector behind the corner, on the line halfway between the arms." },
+    "bis+yel": { name: "Centre + yellow", what: "A reflector behind the corner and a short rod ahead of it, between the arms." },
+  };
+  /* The tuned vectors: [A1/B1, A2/B2, A3/B3 lengths, spacing scale, driven length, (centre: distance, length), (yellow:
+     distance, length)] in mm, and what they give at the solver's "fine" quality as the app makes them (worst gain toward each
+     arm over +-3.5 MHz, dBd; the hairpin, mm, 0 for none; the worst SWR there; where SWR is 1.5 or better; the worst gain with
+     no mast, and with 25.4 and 48.3 mm masts), written by tests/twobeam_presets.js. */
+  const PRESETS = /*PRESETS*/{"75":{"none":{"v":[137.81,137.52,140.72,1.6,138.48],"worst":7.29,"pin":5.75,"swrBand":1.51,"swr15":[907,913.5],"noMast":4.4,"mast25":7.11,"mast48":7.35},"bis":{"v":[134.31,139.59,141.53,1.6,139.73,104.83,179.55],"worst":7.72,"pin":6.25,"swrBand":1.51,"swr15":[907.5,914.025],"noMast":7.25,"mast25":7.65,"mast48":7.73},"bis+yel":{"v":[124.54,140.16,141.51,1.6,141.19,107.77,162.58,93.05,119.38],"worst":7.85,"pin":5.75,"swrBand":1.52,"swr15":[907,913.5],"noMast":7.6,"mast25":7.81,"mast48":7.86}},"90":{"none":{"v":[142.4,142.19,143.68,1.2,159.33],"worst":7.38,"pin":0,"swrBand":1.57,"swr15":[908,914.025],"noMast":5.61,"mast25":7.15,"mast48":7.44},"bis":{"v":[140.37,142.42,144.1,1.21,152.22,22.39,172.23],"worst":7.51,"pin":0,"swrBand":1.68,"swr15":[906,913],"noMast":6.71,"mast25":7.36,"mast48":7.55},"bis+yel":{"v":[139.78,142.15,144.15,1.23,145.77,15.5,165.83,121.48,132.19],"worst":7.96,"pin":5.25,"swrBand":1.52,"swr15":[907.5,914.5],"noMast":7.32,"mast25":7.82,"mast48":8}},"120":{"none":{"v":[137.23,143.37,128.7,1.2,152.99],"worst":6.45,"pin":0,"swrBand":1.55,"swr15":[910.5,926],"noMast":5.06,"mast25":6.29,"mast48":6.49},"bis":{"v":[135.84,133.17,140.3,1.59,146.85,220,140.32],"worst":6.9,"pin":12,"swrBand":1.49,"swr15":[897.5,914.025],"noMast":6.08,"mast25":6.78,"mast48":6.93},"bis+yel":{"v":[131.2,148.46,126.38,1.06,149.08,15,199.58,220,138.49],"worst":6.84,"pin":0,"swrBand":1.38,"swr15":[905,920.5],"noMast":5.43,"mast25":6.65,"mast48":6.91}},"150":{"none":{"v":[143.35,138.38,142.85,1.3,158.37],"worst":7.24,"pin":0,"swrBand":1.42,"swr15":[906,914.5],"noMast":6.62,"mast25":7.22,"mast48":7.24},"bis":{"v":[144.58,137.75,143.39,1.28,157.49,158.69,199.71],"worst":7.87,"pin":0,"swrBand":1.54,"swr15":[901.5,913.5],"noMast":7.33,"mast25":7.74,"mast48":7.91},"bis+yel":{"v":[145.99,135.34,143.27,1.25,149.6,147.86,202.32,220,140.11],"worst":8.09,"pin":0,"swrBand":1.5,"swr15":[907,922],"noMast":7.54,"mast25":7.98,"mast48":8.13}},"180":{"none":{"v":[148.01,140.45,144.38,1.12,145.7],"worst":6.93,"pin":26,"swrBand":1.37,"swr15":[903.5,915],"noMast":7.88,"mast25":7.11,"mast48":6.88},"bis":{"v":[141.97,137.01,144.83,1.11,140.51,219.98,202.68],"worst":7.96,"pin":0,"swrBand":1.5,"swr15":[903,914.025],"noMast":8.03,"mast25":8.01,"mast48":7.94},"bis+yel":{"v":[142.06,137.36,145.64,1.09,138.8,219.89,202.63,179.37,102.83],"worst":7.96,"pin":0,"swrBand":1.37,"swr15":[905.5,915],"noMast":8.05,"mast25":8.02,"mast48":7.94}}}/*END*/;
+
+  const isTwoBeam = (d) => !!d && d.kind === "twobeam";
+  const parts = (version) => (version === "bis+yel" ? ["bis", "yel"] : version === "bis" ? ["bis"] : []);
+
+  /** The rods for a tuning vector, at 910.525 MHz scaled by k. */
+  function rodsFor(v, version, T, k) {
+    const out = [], b = T * Math.PI / 180, h = b / 2;
+    ARM.forEach((u, i) => {
+      const r = u * v[3] * k;
+      out.push({ role: "A" + (i + 1), type: "director", x: r, y: 0, L: v[i] * k, d: AL, material: "aluminium" });
+      out.push({ role: "B" + (i + 1), type: "director", x: r * Math.cos(b), y: r * Math.sin(b), L: v[i] * k, d: AL, material: "aluminium" });
+    });
+    out.push({ role: "driven", type: "driven", x: 0, y: 0, L: v[4] * k, d: BRASS, material: "brass" });
+    let i = 5;
+    for (const p of parts(version)) {
+      const s = p === "bis" ? -1 : 1, dist = v[i] * k, L = v[i + 1] * k; i += 2;
+      out.push({ role: p === "bis" ? "centre" : "yellow", type: p === "bis" ? "reflector" : "director", x: s * dist * Math.cos(h), y: s * dist * Math.sin(h), L, d: AL, material: "aluminium" });
+    }
+    return out.map((e) => Object.assign(e, { x: Math.round(e.x * 100) / 100, y: Math.round(e.y * 100) / 100, L: Math.round(e.L * 10) / 10 }));
+  }
+
+  /** The best version at an angle: the most gain on the mast, but no hairpin over a fiddly one if that costs under 0.1 dB. */
+  function bestVersion(T) {
+    const p = PRESETS[T] || {}, ks = Object.keys(p);
+    if (!ks.length) return "none";
+    ks.sort((a, b) => p[b].worst - p[a].worst);
+    const top = ks[0], plain = ks.find((k) => !p[k].pin && p[top].worst - p[k].worst < 0.1);
+    return p[top].pin && plain ? plain : top;
+  }
+
+  /** A two-beam design at the network's frequency. */
+  function make(o) {
+    const T = ANGLES.includes(o.angle) ? o.angle : 90, version = o.version || bestVersion(T), p = (PRESETS[T] || {})[version];
+    if (!p) throw new Error(`No tuned two-beam design for ${T} degrees, ${version}.`);
+    const f0 = o.f0 || F_REF, k = F_REF / f0;
+    const rods = rodsFor(p.v, version, T, k);
+    const d = {
+      kind: "twobeam", name: o.name || `Two-beam ${T}°, ${Math.round(f0)} MHz`, f0, band: o.band || [Math.round(f0 * 0.992 * 1000) / 1000, Math.round(f0 * 1.008 * 1000) / 1000],
+      radio: o.radio, gap: 3, z0: 50, material: "aluminium", polarization: "vertical", endCap: true,
+      hairpin: p.pin ? { length: Math.round(p.pin * k * 10) / 10, spacing: PIN.spacing, d: PIN.d } : null,
+      mast: { on: true, d: o.mastD || MAST.d, behind: 0, length: MAST.length },
+      twobeam: { angle: T, version, scaledFrom: k === 1 ? null : F_REF },
+      elements: rods.map((r) => ({ role: r.role, type: r.type, x: r.x, y: r.y, L: r.L, d: r.d, material: r.material })),
+    };
+    d.mast.behind = mastAt(d);
+    return d;
+  }
+
+  /** How far behind the corner the mast stands: the boom's mast clamp holds it mastBehind(d) behind the hub's first rod. */
+  function mastAt(design) {
+    // with no centre rod the hub is a dipole's plain arm (parts.js ARM_MIN, 25 mm), so the driven element stands that far
+    // ahead of the place the clamp measures from
+    const c = design.elements.find((e) => e.role === "centre");
+    const first = c ? Math.hypot(c.x, c.y) : 25;
+    const off = YS.mastBehind ? YS.mastBehind(design.mast.d) : 65.9 + (design.mast.d - 25.4) * 0.5;
+    return Math.round((first + off) * 10) / 10;
+  }
+
+  const angleOf = (design) => design.twobeam.angle;
+  const order = (design) => design.elements.slice().sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
+  const ROLE_ORDER = ["A1", "B1", "A2", "B2", "A3", "B3", "driven", "centre", "yellow"];
+
+  /** The design as the solver sees it: every rod at its own x, y; the mast behind the corner, ending near the boom. */
+  function toSolver(design, offsets) {
+    const list = order(design), off = offsets || design.asBuilt || null;
+    const elements = list.map((e) => {
+      let L = e.L;
+      if (off) L += e.type === "reflector" ? off.reflector || 0 : e.type === "driven" ? off.driven || 0 : off.directors || 0;
+      return { x: e.x, y: e.y, L, d: e.d, material: e.material || design.material };
+    });
+    const s = { f0: design.f0, feed: list.findIndex((e) => e.type === "driven"), gap: design.gap, z0: design.z0, material: design.material, elements,
+      feedWire: design.feedWire || 0, coil: 0, hairpin: design.hairpin || null, seriesC: 0, seriesStub: null, boomFace: 10 };
+    if (design.endCap === false) s.endCap = 0;
+    if (design.mast && design.mast.on) {
+      const h = angleOf(design) / 2 * Math.PI / 180, md = design.mast.behind, len = design.mast.length || MAST.length;
+      s.extra = [{ x: -md * Math.cos(h), y: -md * Math.sin(h), L: len, d: design.mast.d, material: "steel", crook: { shift: MAST.top - len / 2 } }];
+    }
+    return s;
+  }
+
+  /** The gain toward each arm (dBd) from a solved row with cuts (level 1 or more). */
+  function beams(row, design) {
+    if (!row || !row.cuts) return null;
+    const T = angleOf(design), h = row.cuts.h, n = h.length, at = (deg) => h[Math.round(deg * n / 360) % n] - 2.15;
+    return { a: at(0), b: at(T), between: at(T / 2), behind: at(T / 2 + 180) };
+  }
+
+  /** Each rod as the cut list wants it: which arm or line, how far from the corner along it, its length. */
+  function cutRows(design) {
+    return order(design).map((e) => ({ role: e.role, name: roleName(e.role), from: Math.hypot(e.x, e.y), L: e.L, d: e.d, material: e.material,
+      along: e.role[0] === "A" ? "arm A" : e.role[0] === "B" ? "arm B" : e.role === "centre" ? "behind the corner" : e.role === "yellow" ? "ahead of the corner" : "at the corner" }));
+  }
+  const roleName = (r) => ({ driven: "Driven element", centre: "Centre reflector", yellow: "Yellow rod" }[r] || `Director ${r}`);
+
+  YS.twobeam = { F_REF, ANGLES, ARM, MAST, PIN, VERSIONS, PRESETS, isTwoBeam, rodsFor, bestVersion, make, mastAt, toSolver, beams, cutRows, order, roleName, angleOf };
+})(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * Yagi Studio: a two-beam Yagi's printed parts (src/twobeam.js). EXPERIMENTAL: designed on the computer, not printed.
+ *
+ * The hub is an ordinary Yagi boom along the line halfway between the arms (the bisector): its first rod is the centre
+ * reflector (or, with none, it's a dipole's plain arm), then the driven element, then the yellow rod if there is one. So
+ * parts.js makes it, with its taper, window, coax tunnel and tail, and every mount it makes for a tail fits it unchanged:
+ * the owner's mast clamp, the painter pole, the grip, the tripod, the node pod. To that boom this file adds, through
+ * buildParts's two hooks:
+ *   - a stub for each arm, along the arm's line from the driven element, ending in the tongue of Yagi Studio's fork-and-tongue
+ *     joint (parts.js's, the one the tested booms use, not the first prototype's half lap, which the owner's tests found weak),
+ *     with a keel under it down to the hub's bottom face so the hub still prints flat on it;
+ *   - a second way into the solder window, from the driven element out toward the back, between arm B and the tail: the arms
+ *     cover the window's side at wide angles (both sides at 180), and behind the corner there's room at every angle;
+ *   - the two arms, the same part twice: the joint's fork at the root, then the three directors. The joint goes as far out
+ *     as the first director allows, which passes through the fork's solid body past its crotch, as parts.js allows a rod to.
+ * Frame: the hub's, as parts.js builds it: x along the bisector from its rear (the first rod at its own x), y toward arm B,
+ * z up the rods.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const W = 16, H = 20;                       // mm: an arm's section, the DuvYagi's boom's
+  const SLOT = { w: 11, len: 46 };            // mm: the window's second way in: across, and out from the driven element
+  const FIT = 0.05;                           // mm: added to a rod's diameter for its hole, as parts.js's FIT
+  const J0 = () => YS.PARTS.JOINT, JN = () => YS.PARTS.joint;
+
+  /** The hub as a straight Yagi for parts.js: its rods along the bisector, the mast where the design has it. */
+  function hubDesign(design) {
+    const T = YS.twobeam, by = (r) => design.elements.find((e) => e.role === r);
+    const c = by("centre"), y = by("yellow"), dr = by("driven"), dist = (e) => Math.hypot(e.x, e.y);
+    const els = [];
+    if (c) els.push({ type: "reflector", x: -dist(c), L: c.L, d: c.d, material: c.material });
+    els.push({ type: "driven", x: 0, L: dr.L, d: dr.d, material: dr.material });
+    if (y) els.push({ type: "director", x: dist(y), L: y.L, d: y.d, material: y.material });
+    const d = YS.makeDesign({ name: design.name, f0: design.f0, band: design.band, gap: design.gap, polarization: "vertical", hairpin: design.hairpin, elements: els,
+      mast: Object.assign({}, design.mast, { on: true }) });
+    if (!c) { d.kind = "dipole"; d.mast.behind = design.mast.behind; }      // no rod behind the corner: the dipole's plain arm carries the driven element
+    return d;
+  }
+
+  /** The arms' layout in the hub's frame: their directions, where the joint goes, and the rods along each (x out from the corner). */
+  function armPlan(design, plan) {
+    const T = YS.twobeam.angleOf(design), h = T / 2 * Math.PI / 180, JT = J0(), J = JN().y(W);
+    const driven = plan.rods.find((r) => r.driven), xd = driven.x;
+    const rods = design.elements.filter((e) => e.role[0] === "A").map((e) => ({ r: Math.hypot(e.x, e.y), d: e.d, L: e.L, role: e.role, hole: e.d + FIT })).sort((a, b) => a.r - b.r);
+    // the tongue's tip as far out as it goes: the first director then sits just past the fork's crotch, in its solid body
+    const first = rods[0], t = first.r - first.hole / 2 - JT.tipClear - JT.crotch;
+    const tips = t - JT.forkTip - JN().prongTipR(J, t);         // the prongs' round tips, nearest the corner
+    if (tips < W / 2 + 6) throw new Error(`The first director is too close to the corner for the arm's joint: its fork would reach ${tips.toFixed(0)} mm from the driven element.`);
+    const end = rods[rods.length - 1].r + 10;
+    return { T, h, xd, rods, t, tips, end, J, bolts: [t - JT.bolts[0], t - JT.bolts[1]], dirs: [-h, h] };
+  }
+
+  /* An arm's frame (x out along it from the driven element) into the hub's: turned by phi, the driven element at (xd, 0). */
+  const onLine = (K, m, xd, phi) => K.at(K.turn(m, [0, 0, phi * 180 / Math.PI]), [xd, 0, 0]);
+
+  /* A box along a direction phi from (cx, 0) in the hub's frame: from r0 to r1 out, half width w/2, z0 to z1. */
+  function ray(K, cx, phi, r0, r1, w, z0, z1) {
+    const c = Math.cos(phi), s = Math.sin(phi), n = [-s * w / 2, c * w / 2];
+    const p = (r, k) => [cx + c * r + k * n[0], s * r + k * n[1]];
+    return K.prism([p(r0, -1), p(r1, -1), p(r1, 1), p(r0, 1)], z0, z1);
+  }
+  const at = (cx, phi, r) => [cx + Math.cos(phi) * r, Math.sin(phi) * r];
+
+  /** The hub's extras: the arms' stubs and the window's second way in. */
+  function alterHub(design, plan, K, solid, sec) {
+    const A = armPlan(design, plan), T = plan.taper, xd = A.xd;
+    if (xd < sec.x0 || xd > sec.x1) return solid;
+    // a hub in pieces: its joint mustn't fall where a stub reaches along the hub
+    const reach = [-1, 1].map((k) => xd + Math.cos(A.h) * A.t + k * (W / 2) * Math.sin(A.h));
+    const lo = Math.min(xd - W / 2, ...reach), hi = Math.max(xd + W / 2, ...reach);
+    if ((sec.prev && lo < sec.x0 + 30) || (sec.next && hi > sec.next.t - 40)) throw new Error("The hub is longer than the bed, and its joint would fall where an arm's stub goes. Try a bigger bed, or printing corner to corner.");
+    // the hub's bottom face, z = zb(x), sloping along x to the taper's end and level past it: the stubs reach down to it,
+    // so the hub still prints flat on that face
+    const xs = [sec.x0 - 300, ...(T.end > sec.x0 - 300 && T.end < sec.x1 + 300 ? [T.end] : []), sec.x1 + 300];
+    const under = K.acrossY([...xs.map((x) => [x, T.zb(x)]), [xs[xs.length - 1], -500], [xs[0], -500]], -500, 500);
+    const keepAbove = (m) => K.cut(m, [under]);
+    // each stub, in its arm's frame: full section out to where the tongue's root narrows, then the joint's tongue, then a keel under
+    // both down to the hub's bottom face (inside the tongue's width, so it's clear of the fork's prongs, which stand beside it)
+    const JT = J0(), J = A.J, root = A.t - JT.flare[0], adds = [];
+    const stub = () => {
+      const body = K.fuse([K.box(2, root + 0.5, -W / 2, W / 2, -H / 2, H / 2), JN().tongue(K, A.t, J, H / 2)]);
+      const keel = K.fuse([K.box(2, root + 0.5, -W / 2, W / 2, -120, -H / 2 + 0.01), K.box(root, A.t - J.tongue, -(J.tongue - 0.6), J.tongue - 0.6, -120, -H / 2 + 0.01)]);
+      const bolts = A.bolts.map((x) => K.acrossY(JN().teardrop(x, JT.bolt.hole), -J.thick - 1, J.thick + 1));
+      return K.cut(K.fuse([body, keel]), bolts);
+    };
+    A.dirs.forEach((phi) => adds.push(keepAbove(onLine(K, stub(), xd, phi))));
+    let s = K.fuse([solid, ...adds]);
+    const cuts = [];
+    // the window again where a stub filled it, and its second way in: from the driven element out toward the back of arm B's side
+    const d = plan.rods.find((r) => r.driven);
+    cuts.push(K.box(xd - d.winBack, xd + 6, -2, W / 2 + 1, -T.win / 2, T.win / 2));
+    const phiS = (A.h + Math.PI) / 2;
+    cuts.push(ray(K, xd, phiS, 0, SLOT.len, SLOT.w, -T.win / 2, T.win / 2));
+    cuts.push(K.cyl(xd, 0, -200, d.hole, 400));               // the driven element's hole, through whatever a stub put over it
+    s = K.cut(s, cuts);
+    return s;
+  }
+
+  /** An arm, in its own frame: x out from the corner, the joint's fork at its root, the directors' holes. As parts.js's front pieces. */
+  function arm(K, A) {
+    const JT = J0(), J = A.J, a = A.t + JT.down[1], B = JT.bolt;
+    const body = K.fuse([K.box(a, A.end, -W / 2, W / 2, -H / 2, H / 2), JN().fork(K, A.t, J, H / 2, a + 1)]);
+    const cuts = A.rods.map((r) => K.cyl(r.r, 0, -H, r.hole, 2 * H));
+    A.bolts.forEach((x) => {
+      cuts.push(K.acrossY(JN().teardrop(x, B.hole), -J.thick - 1, J.thick + 1));
+      cuts.push(K.acrossY(JN().teardrop(x, B.head), J.thick - B.headDepth, J.thick + 1));        // the head sits in this prong
+      cuts.push(K.acrossY(JN().hexUp(x, B.nutFlats), -J.thick - 1, -J.thick + B.nutDepth));      // and the nut in that one
+    });
+    return K.cut(body, cuts);
+  }
+
+  /** The parts: buildParts on the hub, with the stubs added and the arms after it. opts: the 3D print tab's options. */
+  function build(wasm, design, opts) {
+    const hub = hubDesign(design);
+    let A = null;
+    const o = Object.assign({}, opts, {
+      alter: (K, solid, sec, plan) => { A = A || armPlan(design, plan); return alterHub(design, plan, K, solid, sec); },
+      extra: (K, add, plan) => {
+        A = A || armPlan(design, plan);
+        const a = arm(K, A), inPlace = opts && opts.inPlace;
+        // in place (tests): where each arm sits on the hub, turned about z onto its line from the driven element
+        add("arm", "Arm (print two)", inPlace ? onLine(K, a, A.xd, A.dirs[1]) : a, null,
+          "As the file has it, lying flat, the fork's faces standing and every rod's hole vertical, as Yagi Studio's boom pieces print. A brim helps. Print two: both arms are the same part.");
+        if (inPlace) add("arm_a", "Arm A, in place", onLine(K, a, A.xd, A.dirs[0]), null, "");
+      },
+    });
+    const R = YS.buildParts(wasm, hub, o);
+    // the boom's pieces are the hub's: one piece, or rear and front when it's longer than the bed
+    R.parts.filter((p) => /^boom/.test(p.id)).forEach((p) => {
+      p.name = p.name.replace(/^Boom, section/, "Hub, section").replace(/^Rear boom/, "Hub, rear piece").replace(/^Front boom/, "Hub, front piece").replace(/^Boom$/, "Hub");
+      p.file = p.file.replace(/_boom(_\w+)?\.stl$/, (m, s) => `_hub${s || ""}.stl`);
+      p.id = p.id.replace(/^boom/, "hub");
+    });
+    R.arms = A;
+    R.hub = hub;
+    return R;
+  }
+
+  /** Notes to keep with the files. */
+  function notes(design, R) {
+    const A = R.arms, T = YS.twobeam.angleOf(design), L = [];
+    L.push(`${design.name}: a two-beam Yagi, beams ${T} degrees apart. EXPERIMENTAL: NOT YET PRINTED, BUILT OR SWEPT.`, "");
+    L.push("Parts:");
+    R.parts.forEach((p) => L.push(`- ${p.name}: ${p.size.map((v) => v.toFixed(0)).join(" x ")} mm. ${p.print}`));
+    const JT = J0(), grip = 2 * A.J.thick - JT.bolt.headDepth - JT.bolt.nutDepth + JT.bolt.nut, bolt = [20, 25, 30, 35, 40, 50].find((n) => n >= grip) || Math.ceil(grip);
+    L.push("", "Hardware:", `- 4 x M3 x ${bolt} socket head bolts with nuts: two across each arm's fork and the hub's tongue, as on Yagi Studio's booms; the heads in one prong's recesses, the nuts in the other's.`);
+    L.push("", "Assembly:",
+      "1. Solder the coax and the hairpin (if any) to the driven element's halves in the hub's window first; reach in through the slot at the back.",
+      `2. Slide each arm's fork onto its tongue on the hub until the V seats, and bolt it. The arms point ${T} degrees apart.`,
+      "3. Push the rods through and centre them, as on the DuvYagi. Arm A's and arm B's rods are cut to the same lengths.",
+      "4. Mount the hub's tail as any Yagi Studio boom's: the mast clamp holds the mast where the model has it.");
+    L.push("", `Each arm's joint: the tongue's tip ${A.t.toFixed(0)} mm out from the driven element, the fork's tips ${A.tips.toFixed(0)} mm out.`);
+    return L.join("\n");
+  }
+
+  YS.TWOBEAM_PARTS = { hubDesign, armPlan, build, notes, W, H };
+})(typeof self !== "undefined" ? self : globalThis);
 
 /*
  * Yagi Studio: the heavy calculations, as plain functions of plain data, so they can run in a Web
@@ -10174,12 +10492,16 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     update(design, metrics, pattern, colors) {
       if (!this.gl) return;
       this.colors = colors;
-      const el = design.elements.slice().sort((a, b) => a.x - b.x);
-      const x0 = el[0].x, x1 = el[el.length - 1].x;
+      // a two-beam Yagi (src/twobeam.js) has rods off the boom's line, in the solver's order, and its pattern starts at the
+      // corner, so it's drawn about the driven element; every other design about its boom's middle
+      const tb = design.kind === "twobeam" && YS.twobeam;
+      const el = tb ? YS.twobeam.order(design) : design.elements.slice().sort((a, b) => a.x - b.x);
+      const xs = el.map((e) => e.x), ys = el.map((e) => e.y || 0);
+      const x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
       const maxL = Math.max.apply(null, el.map((e) => e.L));
-      const span = Math.max(x1 - x0, maxL, 1);
+      const span = Math.max(x1 - x0, Math.max.apply(null, ys) - Math.min.apply(null, ys), maxL, 1);
       const scale = 1 / span;
-      const cx = (x0 + x1) / 2;
+      const cx = tb ? 0 : (x0 + x1) / 2;
       const T = (x, z, y) => [(x - cx) * scale, z * scale, (y || 0) * scale];
       this.scale = scale;
 
@@ -10204,7 +10526,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
             // a bent rod's tips, drawn where they really are, from where it leaves the boom
             const b = e.bend || {}, face = design.boomFace === undefined ? 10 : design.boomFace;
             const past = (z) => Math.max(0, Math.abs(z) - face) / Math.max(hs - face, 1);
-            const q = (a, z) => T(e.x + (z > 0 ? b.topF || 0 : b.botF || 0) * past(z) + r * Math.cos(a), z + (b.shift || 0), (z > 0 ? b.topS || 0 : b.botS || 0) * past(z) + r * Math.sin(a));
+            const q = (a, z) => T(e.x + (z > 0 ? b.topF || 0 : b.botF || 0) * past(z) + r * Math.cos(a), z + (b.shift || 0), (e.y || 0) + (z > 0 ? b.topS || 0 : b.botS || 0) * past(z) + r * Math.sin(a));
             const n = (a) => [Math.cos(a), 0, Math.sin(a)];
             const tri = [[a0, zs[i], c0], [a1, zs[i], c0], [a1, zs[i + 1], c1], [a0, zs[i], c0], [a1, zs[i + 1], c1], [a0, zs[i + 1], c1]];
             for (const [a, z, col] of tri) rodVerts.push(...q(a, z), ...n(a), ...col);
@@ -10221,13 +10543,29 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         f([P(xa, ya, za), P(xb, ya, za), P(xb, ya, zb), P(xa, ya, za), P(xb, ya, zb), P(xa, ya, zb)], [0, 0, -1]);
         f([P(xa, yb, za), P(xb, yb, za), P(xb, yb, zb), P(xa, yb, za), P(xb, yb, zb), P(xa, yb, zb)], [0, 0, 1]);
       };
-      box(x0 - pad, x1 + pad, -bw, bw, -bw, bw, bc, rodVerts);
+      /* a slim bar from (xa, ya) to (xb, yb) in plan, for a two-beam's arms and hub */
+      const bar = (xa, ya, xb, yb, col, out) => {
+        const n = Math.hypot(xb - xa, yb - ya) || 1, ux = (xb - xa) / n, uy = (yb - ya) / n, px = -uy * bw, py = ux * bw;
+        const c = [[xa + px, ya + py], [xb + px, yb + py], [xb - px, yb - py], [xa - px, ya - py]];
+        const f = (p, nn) => { for (const v of p) out.push(...T(v[0], v[2], v[1]), ...nn, ...col); };
+        for (const zz of [-bw, bw]) f([[...c[0], zz], [...c[1], zz], [...c[2], zz], [...c[0], zz], [...c[2], zz], [...c[3], zz]], [0, Math.sign(zz), 0]);
+        for (let k = 0; k < 4; k++) { const a = c[k], b2 = c[(k + 1) % 4]; f([[...a, -bw], [...b2, -bw], [...b2, bw], [...a, -bw], [...b2, bw], [...a, bw]], [b2[1] - a[1], 0, a[0] - b2[0]]); }
+      };
+      let mx = x0 - (design.mast ? design.mast.behind : 0), my = 0;
+      if (tb) {
+        const T2 = design.twobeam.angle * Math.PI / 180, h = T2 / 2, reach = (p) => Math.max.apply(null, el.filter((e) => e.role[0] === p).map((e) => Math.hypot(e.x, e.y))) + pad;
+        bar(0, 0, reach("A"), 0, bc, rodVerts);
+        bar(0, 0, reach("B") * Math.cos(T2), reach("B") * Math.sin(T2), bc, rodVerts);
+        const ahead = Math.max(pad, ...el.filter((e) => e.role === "yellow").map((e) => Math.hypot(e.x, e.y) + pad)), back = design.mast ? design.mast.behind : pad;
+        bar(-back * Math.cos(h), -back * Math.sin(h), ahead * Math.cos(h), ahead * Math.sin(h), bc, rodVerts);
+        mx = -back * Math.cos(h); my = -back * Math.sin(h);
+      } else box(x0 - pad, x1 + pad, -bw, bw, -bw, bw, bc, rodVerts);
       if (design.mast && design.mast.on) {
-        const mh = Math.min(design.mast.length / 2, span * 0.9), mr = design.mast.d / 2, mx = x0 - design.mast.behind;
+        const mh = Math.min(design.mast.length / 2, span * 0.9), mr = design.mast.d / 2;
         const mc = hexRgb(colors.pin);
         for (let s = 0; s < 16; s++) {
           const a0 = s / 16 * 2 * Math.PI, a1 = (s + 1) / 16 * 2 * Math.PI;
-          const q = (a, z) => T(mx + mr * Math.cos(a), z, mr * Math.sin(a));
+          const q = (a, z) => T(mx + mr * Math.cos(a), z, my + mr * Math.sin(a));
           for (const [a, z] of [[a0, -mh], [a1, -mh], [a1, mh], [a0, -mh], [a1, mh], [a0, mh]]) rodVerts.push(...q(a, z), Math.cos(a), 0, Math.sin(a), ...mc);
         }
       }
@@ -10248,7 +10586,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
           for (let j = 0; j < nph; j++) {
             const ph = 2 * Math.PI * j / (nph - 1), v = g[i * nph + j];
             const m = Math.max(0, 1 + (v - peak) / floor);
-            const r = m * size;
+            // sizeBy "power": the radius in proportion to the power that way, so 3 dB down is half the reach (the owner's
+            // point, 2026-11-28: drawn in dB, a lobe 9 dB down looked half as strong); else in dB above a floor 30 dB down
+            const r = (this.sizeBy === "power" ? Math.pow(10, (v - peak) / 10) : m) * size;
             pos[i * nph + j] = [r * Math.sin(th) * Math.cos(ph), r * Math.cos(th), r * Math.sin(th) * Math.sin(ph)];
             col[i * nph + j] = lowC.map((c, k) => c + (highC[k] - c) * m);
           }
@@ -11254,13 +11594,18 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
      each kind's screens show only what's about it (the owner's wish, 2026-11-17): a Yagi never sees a mast offset or a
      stub, a dipole never sees directors, boom lengths or F/B. New design is where the paths part. */
   A.KINDS = { yagi: { name: "Yagi", what: "a beam, aimed one way" }, dipole: { name: "Vertical dipole", what: "all round", experimental: true } };      // experimental: not built yet
-  A.kind = () => (YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi");
+  A.kind = () => (YS.twobeam && YS.twobeam.isTwoBeam(S.design) ? "twobeam" : YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi");     // twobeam: src/app-twobeam.js adds it to KINDS
+  /** The open tab's view: a two-beam Yagi has its own screens on each tab (src/app-twobeam.js). */
+  A.activeView = () => (A.kind() === "twobeam" && A.tbViews && A.tbViews[S.view]) || A.views[S.view];
   A.applyKind = () => {
     const k = A.kind(), app = $("#app"), badge = $("#kind-badge");
-    if (app && app.dataset.kind !== k) app.dataset.kind = k;
+    const was = app && app.dataset.kind;
+    if (app && was !== k) app.dataset.kind = k;
     if (badge) { badge.textContent = A.KINDS[k].name; badge.title = `This design is a ${A.KINDS[k].name.toLowerCase()}: ${A.KINDS[k].what}. New design starts another kind.`; }
     const exp = $("#exp-badge");
     if (exp) exp.hidden = !A.KINDS[k].experimental;      // on every tab while an untested kind is open
+    // a two-beam Yagi has screens of its own, so when the kind changes to or from it the open tab swaps its screen
+    if (A.ready && was && was !== k && (was === "twobeam" || k === "twobeam")) A.go(S.view);
   };
 
   /** Something in the design changed. full: redraw the forms as well. */
@@ -11269,14 +11614,15 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     if (S.rangeAuto) A.autoRange();
     if (!S.cursor) S.cursor = S.design.f0;
     A.renderChrome();
-    if (A.views[S.view] && A.views[S.view].refreshDesign) A.views[S.view].refreshDesign(full);
+    const view = A.activeView();
+    if (view && view.refreshDesign) view.refreshDesign(full);
     A.requestSolve(full ? "full" : "drag");
   };
 
   A.onResults = () => {
     const st = $("#status");
     if (st) st.textContent = `${S.solveMs.toFixed(0)} ms · ${S.solvedQuality}`;
-    const v = A.views[S.view];
+    const v = A.activeView();
     if (v && v.refreshResults) v.refreshResults();
   };
 
@@ -11450,13 +11796,23 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const DEFAULT_TX = 22;          // dBm: what most LoRa nodes send at full power
   const ALREADY_THERE = 1e-4;     // a move in frequency smaller than this share doesn't need new rods
   let cardKey = "";
+  // what a pick goes on to: the open design's rods (the Design tab's card), or a new design (New design asks the network
+  // first, so a Meshtastic or EU antenna starts on its own frequency rather than at a default to change later: the owner, 2026-11-27)
+  let onPick = stepRods, laterLabel = "Not now";
 
   /* ---------- the picker ---------- */
-  function open() {
+  function show() {
     A.modal(`<div id="radio-step"></div>`, (back, close) => {
       back.querySelector(".modal").classList.add("radio-modal");
       stepUse(back, close);
     });
+  }
+  function open() { onPick = stepRods; laterLabel = "Not now"; show(); }
+  /** For a new design: the same steps, and the choice goes to done(radio), leaving the open design as it is. */
+  function choose(done) {
+    onPick = (back, close, radio) => { close(); done(radio); };
+    laterLabel = "Cancel";
+    show();
   }
 
   const host = (back) => back.querySelector("#radio-step");
@@ -11470,7 +11826,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         <button class="pick" data-use="meshtastic"><b>Meshtastic</b><small>Your region and a modem preset, and local networks</small></button>
         <button class="pick" data-use="other"><b>Something else</b><small>Type a frequency, and LoRa settings if it uses LoRa</small></button>
       </div>
-      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="radio-later">Not now</button></div>`;
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="radio-later">${laterLabel}</button></div>`;
     $("#radio-later", back).onclick = close;
     $$("[data-use]", back).forEach((b) => {
       b.onclick = () => ({ meshcore: stepMeshCore, meshtastic: stepMeshtastic, other: stepOther })[b.dataset.use](back, close);
@@ -11506,7 +11862,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     $$("[data-kind]", back).forEach((b) => {
       b.onclick = () => {
         const e = (b.dataset.kind === "local" ? local : R.MESHCORE)[+b.dataset.i];
-        stepRods(back, close, YS.radioFromEntry(b.dataset.kind === "local" ? e : Object.assign({}, e)), () => stepMeshCore(back, close));
+        onPick(back, close, YS.radioFromEntry(b.dataset.kind === "local" ? e : Object.assign({}, e)), () => stepMeshCore(back, close));
       };
     });
   }
@@ -11538,8 +11894,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
           ? `<button class="pick" disabled><b>${esc(m.name)}</b><small>${r.bw} kHz is too wide for this region</small></button>`
           : `<button class="pick" data-modem="${m.id}"><b>${esc(m.name)}</b><small>${line(r)}</small></button>`;
       }).join("");
-      $$("[data-local]", back).forEach((b) => { b.onclick = () => stepRods(back, close, YS.radioFromEntry(here[+b.dataset.local]), () => stepMeshtastic(back, close)); });
-      $$("[data-modem]", back).forEach((b) => { b.onclick = () => stepRods(back, close, YS.meshtastic(lastRegion, b.dataset.modem, lastSlot), () => stepMeshtastic(back, close)); });
+      $$("[data-local]", back).forEach((b) => { b.onclick = () => onPick(back, close, YS.radioFromEntry(here[+b.dataset.local]), () => stepMeshtastic(back, close)); });
+      $$("[data-modem]", back).forEach((b) => { b.onclick = () => onPick(back, close, YS.meshtastic(lastRegion, b.dataset.modem, lastSlot), () => stepMeshtastic(back, close)); });
     };
     $("#radio-region", back).onchange = draw;
     $("#radio-slot", back).oninput = draw;
@@ -11569,7 +11925,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       if (!(f >= 1 && f <= 30000)) { $("#radio-other-err", back).textContent = "Enter a frequency in MHz, such as 146.52 or 910.525."; return; }
       const r = { use: "other", title: "Your own settings", f };
       if ($("#radio-lora", back).checked) Object.assign(r, { bw: +$("#radio-bw", back).value, sf: +$("#radio-sf", back).value, cr: +$("#radio-cr", back).value });
-      stepRods(back, close, r, () => stepOther(back, close));
+      onPick(back, close, r, () => stepOther(back, close));
     };
   }
 
@@ -11682,7 +12038,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return `<p><b>Your radio.</b> ${esc(USES[r.use])}, ${esc(r.title)}: ${esc(YS.describeRadio(r))}. ${how}</p>`;
   }
 
-  A.radio = { open, renderCard, update: updateLink, sheetLine };
+  A.radio = { open, choose, renderCard, update: updateLink, sheetLine };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
@@ -14667,6 +15023,301 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
+ * Yagi Studio app: the two-beam Yagi's path through the tabs (src/twobeam.js, src/twobeam-parts.js). EXPERIMENTAL: designed
+ * and checked on the computer, not built or swept (the owner's ask, 2026-11-29: a new section in the experimental region).
+ *
+ * Its rods aren't on one line, and most of the Yagi screens are written around a straight boom (sorted by x, forward along
+ * +x, one boom to print), so this kind has screens of its own on each tab. The solve loop is shared: YS.toSolver hands a
+ * two-beam design to twobeam.js, which keeps each rod's x and y, and S.rows and S.detail come back as for any design. Its
+ * designs are symmetric, so the gain toward arm A, which the solver reports as forward (+x), is the gain toward arm B too.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS, A = YS.app, S = A.S;
+  const { $, $$, esc } = A;
+  const TB = () => YS.twobeam;
+  const fmt = (v, d) => (v == null || !isFinite(v) ? "–" : (+v).toFixed(d));
+  const MASTS = [[25.4, "25.4 mm (1 in tube)"], [33.4, "33.4 mm (1 in pipe)"], [42, "42 mm (1 1/4 in pipe)"], [48.3, "48.3 mm (1 1/2 in pipe)"], [60.3, "60.3 mm (2 in pipe)"],
+    [88.9, "88.9 mm (3 in pipe)"], [127, "127 mm (5 in pole, a street light's)"], [0, "No mast"]];
+  // a pole this fat (0.4 wavelengths round) carries uneven current round it, which the solver's round rod can't: against nec2++
+  // with the pole as a wire cage (2026-11-29), the solver made a 127 mm pole's effect 2 to 3 times what it is
+  const FAT = 80;
+
+  A.KINDS.twobeam = { name: "Two-beam Yagi", what: "two beams at a set angle, to link two places", experimental: true };
+
+  /** A two-beam design made again from its presets, keeping the network, the mast and the name's frequency. */
+  function remake(change) {
+    const d = S.design, t = d.twobeam, o = Object.assign({ angle: t.angle, version: t.version, f0: d.f0, band: d.band, radio: d.radio, mastD: d.mast.d || 42 }, change);
+    if (change.angle && !change.version) o.version = TB().bestVersion(change.angle);
+    const made = YS.makeDesign(TB().make(o));
+    if (!d.mast.on) made.mast.on = false;
+    made.tune = d.tune;
+    A.loadDesign(made, true);
+  }
+
+  /** New design: a two-beam at the chosen network's frequency, at 90 degrees, its best version. */
+  A.newTwoBeam = (radio) => {
+    const made = YS.makeDesign(TB().make({ angle: 90, f0: radio.f, radio }));
+    A.loadDesign(made, true);
+    A.go("design");
+  };
+
+  /* ---------- Design ---------- */
+  let view3d = null, pmode = "3d", sizeBy = "power", inited = false;
+  function designHtml() {
+    const ang = TB().ANGLES.map((a) => `<button data-a="${a}">${a}°</button>`).join("");
+    return `<div class="tb-view">
+      <div class="card tb-intro"><div class="body stack">
+        <div class="row"><span class="exp-badge">Experimental</span><b>Two-beam Yagi</b><span class="note">Designed and checked on the computer only: not printed, built or swept. Sweep anything you build before you trust it.</span></div>
+        <div class="row tb-controls">
+          <span class="label-h">Beams apart</span><div class="seg" id="tb-angle" role="group" aria-label="Angle between the beams">${ang}</div>
+          <label class="row">Version <select id="tb-version"></select></label>
+          <label class="row">Mast <select id="tb-mast">${MASTS.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>
+        </div>
+        <p class="note" id="tb-what"></p>
+      </div></div>
+      <div class="tb-grid">
+        <div class="card"><div class="head"><h2>From above</h2><span class="note" id="tb-plan-note"></span></div><div class="body"><svg id="tb-plan" class="tb-plan" role="img" aria-label="The antenna from above"></svg></div></div>
+        <div class="card"><div class="head"><h2>Figures</h2><span class="note" id="tb-solve-note"></span></div><div class="kpis" id="tb-kpis"></div></div>
+        <div class="card"><div class="head"><h2>Pattern</h2>
+            <div class="row"><div class="seg" id="tb-pmode"><button data-m="3d">3D</button><button data-m="polar">From above</button></div>
+            <div class="seg" id="tb-size" title="How the 3D pattern's size is drawn"><button data-s="power">Power</button><button data-s="db">dB</button></div></div></div>
+          <div class="body"><div class="canvas-box tb-box"><canvas id="tb-gl"></canvas><canvas id="tb-polar"></canvas></div><p class="note" id="tb-pnote"></p></div></div>
+        <div class="card"><div class="head"><h2>Across the band</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="tb-sweep"></canvas></div></div></div>
+        <div class="card tb-wide"><div class="head"><h2>Rods</h2><span class="note">From the driven element, in the corner</span></div><div class="body scroll-x"><table class="tbl" id="tb-rods"></table><p class="note" id="tb-pin"></p></div></div>
+      </div></div>`;
+  }
+
+  function syncControls() {
+    const d = S.design, t = d.twobeam, P = TB().PRESETS[t.angle] || {};
+    $$("#tb-angle button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.a === t.angle));
+    $("#tb-version").innerHTML = Object.keys(TB().VERSIONS).filter((k) => P[k]).map((k) =>
+      `<option value="${k}"${k === t.version ? " selected" : ""}>${TB().VERSIONS[k].name}: ${fmt(P[k].worst, 2)} dBd${P[k].pin ? ", hairpin" : ""}</option>`).join("");
+    $("#tb-mast").value = String(d.mast.on ? d.mast.d : 0);
+    const p = P[t.version] || {};
+    const fat = d.mast.on && d.mast.d > FAT ? ` A mast this fat: the solver treats it as a round rod with even current round it, and against nec2++ with the pole as a wire cage it shows its effect 2 to 3 times what it is (2026-11-29). The clamp's V takes it with longer hose clamps, not tried.` : "";
+    $("#tb-what").textContent = `${TB().VERSIONS[t.version].what} Tuned at 910.525 MHz on a 42 mm mast held by the boom's mast clamp: ${fmt(p.worst, 2)} dBd toward each arm at worst over ±3.5 MHz, SWR ${fmt(p.swrBand, 2)} or better there.`
+      + ` The mast reflects: with no mast it gives about ${fmt(p.noMast, 1)} dBd.`
+      + fat + (t.scaledFrom ? ` This one is scaled to ${fmt(d.f0, 3)} MHz from those rods, which is close but not tuned.` : "");
+  }
+
+  function drawPlan() {
+    const svg = $("#tb-plan");
+    if (!svg) return;
+    const d = S.design, T = YS.tokens(), els = TB().order(d), h = d.twobeam.angle / 2 * Math.PI / 180;
+    const mx = d.mast.on ? -d.mast.behind * Math.cos(h) : null, my = d.mast.on ? -d.mast.behind * Math.sin(h) : null;
+    const xs = els.map((e) => e.x).concat(mx == null ? [] : [mx]), ys = els.map((e) => e.y).concat(my == null ? [] : [my]);
+    const pad = 44, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;   // room for the A and B labels
+    // drawn from above with +y up the screen: arm A to the right
+    svg.setAttribute("viewBox", `${x0} ${-y1} ${x1 - x0} ${y1 - y0}`);
+    const reach = (p) => Math.max(...els.filter((e) => e.role[0] === p).map((e) => Math.hypot(e.x, e.y))) + 10;
+    const line = (xa, ya, xb, yb, c, w) => `<line x1="${xa}" y1="${-ya}" x2="${xb}" y2="${-yb}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+    const T2 = 2 * h, ahead = Math.max(10, ...els.filter((e) => e.role === "yellow").map((e) => Math.hypot(e.x, e.y) + 10)), back = Math.max(20, d.mast.on ? d.mast.behind : 30);
+    let out = line(0, 0, reach("A"), 0, T.axis, 16) + line(0, 0, reach("B") * Math.cos(T2), reach("B") * Math.sin(T2), T.axis, 16) + line(-back * Math.cos(h), -back * Math.sin(h), ahead * Math.cos(h), ahead * Math.sin(h), T.axis, 16);
+    if (mx != null) out += `<circle cx="${mx}" cy="${-my}" r="${d.mast.d / 2}" fill="${T.pin}" opacity="0.7"/>`;
+    els.forEach((e) => {
+      const col = e.role === "driven" ? T.s2 : e.role === "centre" ? T.warn : e.role === "yellow" ? "#d4a72c" : T.s1;
+      out += `<circle cx="${e.x}" cy="${-e.y}" r="5" fill="${col}"><title>${esc(TB().roleName(e.role))}: ${fmt(e.L, 1)} mm, ${fmt(Math.hypot(e.x, e.y), 1)} mm from the corner</title></circle>`;
+    });
+    const lab = (txt, x, y) => `<text x="${x}" y="${-y}" font-size="16" fill="${T.ink2}" font-family="${T.sans}" text-anchor="middle">${txt}</text>`;
+    out += lab("A", reach("A") + 16, -5) + lab("B", (reach("B") + 16) * Math.cos(T2), (reach("B") + 16) * Math.sin(T2) - 5);
+    svg.innerHTML = out;
+    $("#tb-plan-note").textContent = `${d.twobeam.angle}° apart${d.mast.on ? ` · mast ${fmt(d.mast.behind, 0)} mm behind the corner` : ""}`;
+  }
+
+  function kpi(label, value, unit, sub) {
+    return `<div class="kpi"><div class="k">${label}</div><div class="v">${value}${unit ? `<small>${unit}</small>` : ""}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  }
+  function drawKpis() {
+    const el = $("#tb-kpis");
+    if (!el || !S.rows) return;
+    const d = S.design, f0 = d.f0, rows = S.rows, near = rows.reduce((a, b) => (Math.abs(b.f - f0) < Math.abs(a.f - f0) ? b : a));
+    const band = rows.filter((r) => Math.abs(r.f - f0) <= 3.5 * f0 / 910.525);
+    const worst = band.length ? Math.min(...band.map((r) => r.gainDbd)) : near.gainDbd;
+    const ok = rows.filter((r) => r.swr <= 1.5).map((r) => r.f);
+    const m = S.detail && S.detail.metrics, b = m && TB().beams(m, d);
+    const half = m && m.cuts ? (() => { const h = m.cuts.h, n = h.length, top = h[0]; let a = 0, c = 0; while (a < n / 2 && h[a] >= top - 3) a++; while (c < n / 2 && h[(n - c) % n] >= top - 3) c++; return (a + c - 1) / 2 * 360 / n; })() : null;
+    el.innerHTML = [
+      kpi("Toward each arm", fmt(near.gainDbd, 2), "dBd", `worst over ±3.5 MHz ${fmt(worst, 2)} dBd`),
+      kpi("SWR at " + fmt(f0, 3) + " MHz", fmt(near.swr, 2), "", ok.length ? `1.5 or better ${fmt(ok[0], 1)}–${fmt(ok[ok.length - 1], 1)} MHz` : "never 1.5 or better here"),
+      kpi("Between the beams", b ? fmt(b.between - b.a, 1) : "–", "dB", b ? `behind the corner ${fmt(b.behind - b.a, 1)} dB` : ""),
+      kpi("Beam width", half != null ? "±" + fmt(half, 0) + "°" : "–", "", "−3 dB, across"),
+    ].join("");
+    $("#tb-solve-note").textContent = S.solvedQuality ? `${S.solvedQuality}, ${fmt(S.solveMs, 0)} ms` : "";
+  }
+
+  function drawPattern() {
+    if (!S.detail) return;
+    const d = S.design, m = S.detail.metrics, T = YS.tokens();
+    $("#tb-gl").hidden = pmode !== "3d"; $("#tb-polar").hidden = pmode !== "polar";
+    $$("#tb-pmode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.m === pmode));
+    $$("#tb-size button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === sizeBy));
+    if (pmode === "3d") {
+      if (view3d && view3d.gl) {
+        view3d.sizeBy = sizeBy;
+        view3d.update(d, m, S.detail.pattern, { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, patHigh: T.s1, surface: T.panel });
+        $("#tb-pnote").textContent = sizeBy === "power" ? "Size in proportion to power: 3 dB down is half the reach. Drag to turn." : "Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Drag to turn.";
+      } else $("#tb-pnote").textContent = "3D needs WebGL, which this browser has turned off. From above shows the same pattern.";
+    } else if (m.cuts) {
+      YS.drawPolar($("#tb-polar"), { title: "Horizon, from above (dB, arm A to the right)", ref: m.gainDbi, series: [{ name: "Horizon", color: T.s1, angles: m.cuts.angles, db: m.cuts.h }] });
+      $("#tb-pnote").textContent = `Arm A at 0°, arm B at ${d.twobeam.angle}°.`;
+    }
+  }
+
+  function drawSweep() {
+    if (!S.rows || !$("#tb-sweep")) return;
+    const T = YS.tokens(), rows = S.rows, d = S.design;
+    const s = (key) => ({ name: d.name, color: T.s1, pts: rows.map((r) => [r.f, r[key]]) });
+    const maxSwr = Math.min(5, Math.max(3, 1.1 * Math.max(...rows.map((r) => Math.min(r.swr, 5)))));
+    YS.drawSweep($("#tb-sweep"), { xr: S.range, band: d.band, target: d.f0, targetLabel: "", cursor: S.cursor,
+      rows: [{ key: "swr", title: "SWR", yr: [1, maxSwr], ticks: [1, 1.5, 2, 3], series: [s("swr")] }, { key: "gain", title: "Toward each arm, dBd", series: [s("gainDbd")], minPad: 0.2 }] });
+  }
+
+  function drawRods() {
+    const d = S.design, t = $("#tb-rods");
+    if (!t) return;
+    t.innerHTML = "<thead><tr><th>Rod</th><th>Where</th><th>From the corner</th><th>Length</th><th>Rod</th></tr></thead><tbody>" +
+      TB().cutRows(d).map((r) => `<tr><td>${esc(r.name)}</td><td>${r.along}</td><td>${fmt(r.from, 1)} mm</td><td><b>${fmt(r.L, 1)} mm</b></td><td>${fmt(r.d, r.d === 3 ? 1 : 3)} mm ${r.material}</td></tr>`).join("") + "</tbody>";
+    $("#tb-pin").textContent = d.hairpin ? `Hairpin across the feed: ${fmt(d.hairpin.length, 1)} mm long, legs ${d.hairpin.spacing} mm apart, ${d.hairpin.d} mm wire.` : "No hairpin: the feed is already close to 50 ohm.";
+  }
+
+  function refreshAll() { if (!inited) return; syncControls(); drawPlan(); drawRods(); drawKpis(); drawPattern(); drawSweep(); }
+
+  A.tbViews = {};
+  A.tbViews.design = {
+    mount(host) {
+      host.innerHTML = designHtml();
+      $$("#tb-angle button").forEach((b) => { b.onclick = () => remake({ angle: +b.dataset.a }); });
+      $("#tb-version").onchange = (e) => remake({ version: e.target.value });
+      $("#tb-mast").onchange = (e) => {
+        const v = +e.target.value;
+        if (!v) { S.design.mast.on = false; } else { S.design.mast.on = true; S.design.mast.d = v; S.design.mast.behind = TB().mastAt(S.design); }
+        A.commit(); A.designChanged(true);
+      };
+      $$("#tb-pmode button").forEach((b) => { b.onclick = () => { pmode = b.dataset.m; drawPattern(); }; });
+      $$("#tb-size button").forEach((b) => { b.onclick = () => { sizeBy = b.dataset.s; drawPattern(); }; });
+      view3d = new YS.View3D($("#tb-gl"));
+      new ResizeObserver(() => { drawSweep(); if (pmode !== "3d") drawPattern(); }).observe($("#tb-sweep").parentElement);
+      inited = true;
+    },
+    show() { refreshAll(); },
+    refreshDesign() { refreshAll(); },
+    refreshResults() { refreshAll(); },
+    retheme() { refreshAll(); },
+  };
+
+  /* ---------- Build check and Tune: not yet for this kind ---------- */
+  const notYet = (what) => ({
+    mount(host) {
+      host.innerHTML = `<div class="tb-view"><div class="card"><div class="body stack"><div class="row"><span class="exp-badge">Experimental</span><b>${what} doesn't handle a two-beam Yagi yet</b></div>
+        <p class="note">Its rods aren't on one line, and this tab is written around a straight boom. The Design tab shows how the antenna does; once one is built, sweep it with the NanoVNA at the connector and compare the valley with the Design tab's SWR, as for the DuvYagi.</p></div></div></div>`;
+    },
+    show() {}, refreshDesign() {}, refreshResults() {}, retheme() {},
+  });
+  A.tbViews.check = notYet("Build check");
+  A.tbViews.tune = notYet("Tune my antenna");
+
+  /* ---------- Cut list ---------- */
+  A.tbViews.cut = {
+    mount(host) { host.innerHTML = `<div class="tb-view"><div class="card"><div class="head"><h2>Cut list</h2><button class="btn" id="tb-cut-save">Save as text</button></div><div class="body stack" id="tb-cut"></div></div></div>`; $("#tb-cut-save").onclick = () => A.download(`${S.design.name.replace(/[^\w-]+/g, "_")}_cut_list.txt`, cutText(), "text/plain"); },
+    show() { this.refreshDesign(); },
+    refreshDesign() {
+      const d = S.design, rows = TB().cutRows(d), el = $("#tb-cut");
+      if (!el) return;
+      const by = {};
+      rows.forEach((r) => { const k = `${r.L.toFixed(1)}|${r.d}|${r.material}`; (by[k] = by[k] || []).push(r); });
+      el.innerHTML = `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm; the printed hub and arms fix where each rod goes.</span></div>
+        <table class="tbl"><thead><tr><th>Cut</th><th>Length</th><th>Rod</th><th>For</th></tr></thead><tbody>${Object.values(by).map((g) => `<tr><td>${g.length} ×</td><td><b>${fmt(g[0].L, 1)} mm</b></td><td>${fmt(g[0].d, g[0].d === 3 ? 1 : 3)} mm ${g[0].material}</td><td>${g.map((r) => esc(r.name)).join(", ")}</td></tr>`).join("")}</tbody></table>
+        <p class="note">${d.hairpin ? `Hairpin: ${fmt(d.hairpin.length, 1)} mm long, legs ${d.hairpin.spacing} mm apart, ${d.hairpin.d} mm copper wire, soldered across the feed gap.` : "No hairpin: solder the coax straight to the driven element's halves."} The driven element is two halves with a ${d.gap} mm gap.</p>`;
+    },
+    refreshResults() {}, retheme() {},
+  };
+  function cutText() {
+    const d = S.design, L = [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `Beams ${d.twobeam.angle} degrees apart, ${TB().VERSIONS[d.twobeam.version].name}.`, ""];
+    TB().cutRows(d).forEach((r) => L.push(`${r.name.padEnd(18)} ${r.L.toFixed(1).padStart(6)} mm  ${r.d} mm ${r.material}, ${r.from.toFixed(1)} mm from the corner, ${r.along}`));
+    L.push("", d.hairpin ? `Hairpin: ${d.hairpin.length} mm long, legs ${d.hairpin.spacing} mm apart, ${d.hairpin.d} mm wire.` : "No hairpin.");
+    return L.join("\n");
+  }
+
+  /* ---------- 3D print ---------- */
+  let printed = null, shown = 0, yaw = 0.7, pitch = 0.55;
+  const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pod", "Node pod on the tail"], ["pole", "Painter pole"], ["grip", "Hand grip"], ["tripod", "Camera tripod"], ["none", "None"]];
+  A.tbViews.print = {
+    mount(host) {
+      host.innerHTML = `<div class="tb-view"><div class="tb-grid">
+        <div class="card"><div class="head"><h2>Parts</h2></div><div class="body stack">
+          <div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not printed yet. Check the fit with one arm and the hub before printing the rest.</span></div>
+          <label class="row">Mount <select id="tb-p-mount">${MOUNTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
+          <p class="note" id="tb-p-mastnote"></p>
+          <label class="row">Bed, mm <input id="tb-p-bed" type="number" value="256" min="150" max="500" step="1" style="width:6em"></label>
+          <div class="row"><button class="btn primary" id="tb-p-run">Make the parts</button><span class="note" id="tb-p-state"></span></div>
+          <p class="note">The hub is a Yagi boom along the line between the arms, so the mount for its tail is the same as for any Yagi Studio boom. Each arm bolts to a stub on the hub with a half lap and two M3s.</p>
+          <div id="tb-p-files" class="stack"></div></div></div>
+        <div class="card"><div class="head"><h2 id="tb-p-title">Preview</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="tb-p-view"></canvas></div><p class="note">Drag to turn.</p></div></div>
+      </div></div>`;
+      $("#tb-p-run").onclick = run;
+      $("#tb-p-mount").onchange = mastNote;
+      const c = $("#tb-p-view");
+      let drag = null;
+      c.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, yaw, pitch]; c.setPointerCapture(e.pointerId); });
+      c.addEventListener("pointermove", (e) => { if (!drag) return; yaw = drag[2] + (e.clientX - drag[0]) * 0.01; pitch = Math.max(-1.5, Math.min(1.5, drag[3] + (e.clientY - drag[1]) * 0.01)); drawPart(); });
+      c.addEventListener("pointerup", () => { drag = null; });
+    },
+    show() { if (printed && printed.key !== keyOf()) { printed = null; $("#tb-p-files").innerHTML = ""; } mastNote(); drawPart(); },
+    refreshDesign() { this.show(); }, refreshResults() {}, retheme() { drawPart(); },
+  };
+  /* the mast is part of this antenna: only the mast clamp puts it where the model has it */
+  function mastNote() {
+    const el = $("#tb-p-mastnote");
+    if (!el) return;
+    const d = S.design, p = (TB().PRESETS[d.twobeam.angle] || {})[d.twobeam.version] || {}, m = $("#tb-p-mount").value;
+    el.textContent = m === "mast"
+      ? `As modelled: the clamp holds a metal mast ${fmt(d.mast.behind, 0)} mm behind the corner, and the mast is part of the antenna (it reflects).`
+      : `Not modelled: with this mount there's no metal mast behind the corner where the model has one. With no mast at all this version gives about ${fmt(p.noMast, 1)} dBd toward each arm, against ${fmt(p.worst, 1)} on the mast. Set the Design tab's mast to match what you'll have.`;
+  }
+  const keyOf = () => JSON.stringify([S.design.elements, S.design.mast, S.design.hairpin, $("#tb-p-mount") && $("#tb-p-mount").value, $("#tb-p-bed") && $("#tb-p-bed").value]);
+  async function run() {
+    const st = $("#tb-p-state"), b = +$("#tb-p-bed").value || 256;
+    st.textContent = "Making the parts…";
+    try {
+      const wasm = await YS.loadManifold();
+      const R = YS.TWOBEAM_PARTS.build(wasm, S.design, { mount: $("#tb-p-mount").value, bed: { x: b, y: b, z: b, corner: true } });
+      printed = { R, key: keyOf() }; shown = 0;
+      const safe = S.design.name.replace(/[^\w-]+/g, "_");
+      $("#tb-p-files").innerHTML = R.parts.map((p, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(p.name)}</button><span class="note">${p.size.map((v) => v.toFixed(0)).join(" × ")} mm</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
+        + `<div class="row"><button class="btn" id="tb-p-notes">Build notes</button></div>`;
+      $$("[data-show]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { shown = +x.dataset.show; drawPart(); }; });
+      $$("[data-dl]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { const p = R.parts[+x.dataset.dl]; A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl"); }; });
+      $("#tb-p-notes").onclick = () => A.download(`${safe}_build_notes.txt`, YS.TWOBEAM_PARTS.notes(S.design, R), "text/plain");
+      st.textContent = `${R.parts.length} files.`;
+      drawPart();
+    } catch (e) { st.textContent = "Couldn't make the parts: " + e.message; }
+  }
+  function drawPart() {
+    const c = $("#tb-p-view");
+    if (!c) return;
+    const box = c.parentElement.getBoundingClientRect(), dpr = root.devicePixelRatio || 1, W = Math.max(40, box.width), H = Math.max(40, box.height);
+    c.width = W * dpr; c.height = H * dpr;
+    const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const p = printed && printed.R.parts[shown];
+    $("#tb-p-title").textContent = p ? p.name : "Preview";
+    if (!p) return;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), ctr = p.size.map((v) => v / 2);
+    const view = (v) => { const x = v[0] - ctr[0], y = v[1] - ctr[1], z = v[2] - ctr[2], a = x * cy - y * sy, b = x * sy + y * cy; return [a, b * sp + z * cp, -b * cp + z * sp]; };
+    const k = 0.94 * Math.min(W, H) / (Math.hypot(...p.size) || 1);
+    p.mesh.t.map((t) => {
+      const q = t.map(view), u = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], w = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
+      return { q, depth: (q[0][2] + q[1][2] + q[2][2]) / 3, front: n[2] / l, light: (n[0] * -0.35 + n[1] * 0.55 + n[2] * 0.76) / l };
+    }).filter((t) => t.front > 0).sort((a, b) => a.depth - b.depth).forEach((t) => {
+      const v = Math.round(90 + 130 * Math.max(0, t.light));
+      g.fillStyle = `rgb(${v},${Math.round(v * 0.86)},${Math.round(v * 0.55)})`;
+      g.beginPath(); t.q.forEach((q, i) => (i ? g.lineTo : g.moveTo).call(g, W / 2 + q[0] * k, H / 2 - q[1] * k)); g.closePath(); g.fill();
+    });
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
  * Yagi Studio app, part 5: the toolbar, routing between the views, opening and saving designs, and
  * starting up.
  */
@@ -14687,18 +15338,25 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   A.go = (view) => {
     if (!TABS.some((t) => t[0] === view)) view = "design";       // Optimize is part of Design now, so an old #optimize link lands there
     S.view = view;
+    // a two-beam Yagi (src/app-twobeam.js) has a screen of its own on each tab, in a host beside the tab's own
+    const tb = A.kind() === "twobeam" && A.tbViews && A.tbViews[view];
     TABS.forEach(([k]) => {
       const host = $("#host-" + k);
-      host.hidden = k !== view;
-      if (k === view && !mounted[k]) {
+      host.hidden = k !== view || !!tb;
+      if (k === view && !tb && !mounted[k]) {
         A.views[k].mount(host);
         mounted[k] = true;
       }
+      let th = $("#host-tb-" + k);
+      if (!th && tb && k === view) { th = document.createElement("div"); th.id = "host-tb-" + k; host.after(th); }
+      if (th) th.hidden = !(tb && k === view);
+      if (tb && k === view && !mounted["tb-" + k]) { A.tbViews[k].mount(th); mounted["tb-" + k] = true; }
     });
     renderTop();
     A.storage.write({ view });
     try { if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view); } catch (e) { /* some frames refuse */ }
-    A.views[view].show();
+    (tb || A.views[view]).show();
+    A.ready = true;
   };
 
   A.renderChrome = () => {
@@ -14871,51 +15529,64 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         <label class="check"><input type="checkbox" id="k-ok"> I understand this is untested</label>
         <div class="kind-pick">
           <button class="btn kind-card" id="k-dipole" disabled><b>A vertical dipole</b><span>All round, about 2 dBi, nothing to aim. For a node that talks to neighbours on every side. On an arm from the mast, or on top as a sleeve dipole or a collinear.</span></button>
+          <button class="btn kind-card" id="k-twobeam" disabled><b>A two-beam Yagi</b><span>Two beams from one node, 180 to 75 degrees apart, about 7 to 8 dBd each, to link two places. One hub, two arms, on the DuvYagi's mast clamp.</span></button>
         </div>
       </div>
       <div class="row" style="margin-top:8px"><button class="btn" id="k-no">Cancel</button></div>`, (b, close) => {
       $("#k-no", b).onclick = close;
-      $("#k-ok", b).onchange = (e) => { $("#k-dipole", b).disabled = !e.target.checked; };
-      $("#k-yagi", b).onclick = () => { close(); newYagiDialog(); };
-      $("#k-dipole", b).onclick = () => { close(); newDipole(); };
+      $("#k-ok", b).onchange = (e) => { $("#k-dipole", b).disabled = !e.target.checked; $("#k-twobeam", b).disabled = !e.target.checked; };
+      // then which network, so the new design starts on its frequency (the owner, 2026-11-27)
+      $("#k-yagi", b).onclick = () => { close(); A.radio.choose(newYagiDialog); };
+      $("#k-dipole", b).onclick = () => { close(); A.radio.choose(newDipole); };
+      $("#k-twobeam", b).onclick = () => { close(); A.radio.choose(A.newTwoBeam); };      // src/app-twobeam.js
     });
   }
 
-  /** A vertical dipole at the open design's frequency and network, its rod and match not yet sized: its start screen does that. */
-  function newDipole() {
-    const d = S.design, lam = 299792.458 / d.f0;
-    const made = YS.dipole.blank({ f0: d.f0, band: d.band.slice(), radio: d.radio, d: 3.175, material: "brass", gap: d.gap || 3, mast: { on: true, d: 42, behind: 250, length: 2000 } });
-    made.name = `Vertical dipole, ${Math.round(d.f0)} MHz`;
+  const bandAround = (f) => [Math.round(f * 0.992 * 1000) / 1000, Math.round(f * 1.008 * 1000) / 1000];   // as startingDesign's
+
+  /** A vertical dipole at the chosen network's frequency, its rod and match not yet sized: its start screen does that. */
+  function newDipole(radio) {
+    const f0 = radio.f, lam = 299792.458 / f0;
+    const made = YS.dipole.blank({ f0, band: bandAround(f0), radio, d: 3.175, material: "brass", gap: S.design.gap || 3, mast: { on: true, d: 42, behind: 250, length: 2000 } });
+    made.name = `Vertical dipole, ${Math.round(f0)} MHz`;
     made.elements[0].L = Math.round(0.47 * lam * 10) / 10;
     A.loadDesign(made, true);
     A.showStage("goals");
   }
 
-  function newYagiDialog() {
-    const metals = `<option value="aluminium">Aluminum</option><option value="brass">Brass</option><option value="copper">Copper</option><option value="steel">Stainless</option>`;
+  /**
+   * The new Yagi's rods, at the network's frequency. The rods start as every DuvYagi was built: 3.00 mm aluminum, with a
+   * 1/8 in (3.175 mm) brass driven element, which takes solder (the owner, 2026-11-27).
+   */
+  const NEW_RODS = { d: 3.0, material: "aluminium", drivenD: 3.175, drivenMaterial: "brass", count: 6 };
+  function newYagiDialog(radio) {
+    const metals = (sel) => [["aluminium", "Aluminum"], ["brass", "Brass"], ["copper", "Copper"], ["steel", "Stainless"]]
+      .map(([v, t]) => `<option value="${v}" ${v === sel ? "selected" : ""}>${t}</option>`).join("");
+    const R = NEW_RODS;
     A.modal(`<h2>Start a new Yagi</h2>
-      <p>This gives you a sensible starting point using a standard spacing recipe. Then polish it on the Design tab. To start from the gain you want instead, use Design an antenna for me there. Undo brings back the design you have open.</p>
+      <div class="radio-head"><span><b>${({ meshcore: "MeshCore", meshtastic: "Meshtastic" })[radio.use] || "Your own settings"}</b> · ${esc(radio.community && radio.name ? `${radio.community}, ${radio.name}` : radio.title)}</span><button class="btn small" id="n-net">Change network</button></div>
+      <p class="mono-line">${esc(YS.describeRadio(radio))}</p>
+      <p>This spaces the rods by a standard recipe, as a starting point, and you polish it on the Design tab. To start from the gain you want, use Design an antenna for me there instead. Undo brings back the design you have open.</p>
       <div class="field-grid">
-        <div class="field"><label for="n-f">Frequency, MHz</label><input class="num" id="n-f" value="915" inputmode="decimal"></div>
-        <div class="field"><label for="n-c">Rods</label><input class="num" id="n-c" value="6" inputmode="numeric"></div>
-        <div class="field"><label for="n-d">Other rods' diameter, mm</label><input class="num" id="n-d" value="3" inputmode="decimal"></div>
-        <div class="field"><label for="n-m">Other rods' metal ${A.help("metal")}</label><select class="sel" id="n-m">${metals}</select></div>
-        <div class="field"><label for="n-dd">Driven diameter, mm</label><input class="num" id="n-dd" value="3" inputmode="decimal"></div>
-        <div class="field"><label for="n-dm">Driven metal</label><select class="sel" id="n-dm">${metals}</select></div>
+        <div class="field"><label for="n-f">Frequency, MHz</label><input class="num" id="n-f" value="${radio.f}" inputmode="decimal"></div>
+        <div class="field"><label for="n-c">Rods</label><input class="num" id="n-c" value="${R.count}" inputmode="numeric"></div>
+        <div class="field"><label for="n-d">Other rods' diameter, mm</label><input class="num" id="n-d" value="${R.d.toFixed(2)}" inputmode="decimal"></div>
+        <div class="field"><label for="n-m">Other rods' metal ${A.help("metal")}</label><select class="sel" id="n-m">${metals(R.material)}</select></div>
+        <div class="field"><label for="n-dd">Driven diameter, mm (1/8 in is 3.175)</label><input class="num" id="n-dd" value="${R.drivenD}" inputmode="decimal"></div>
+        <div class="field"><label for="n-dm">Driven metal</label><select class="sel" id="n-dm">${metals(R.drivenMaterial)}</select></div>
       </div>
       <label class="check" style="margin-top:8px"><input type="checkbox" id="n-screws"> I'll hold the rods in the boom with M3 screws. You can change this on the 3D print tab.</label>
       <p class="note" id="n-err" style="margin-top:6px"></p>
       <div class="row" style="margin-top:8px"><button class="btn primary" id="n-go">Create it</button><button class="btn" id="n-no">Cancel</button></div>`, (b, close) => {
       $("#n-no", b).onclick = close;
-      // the driven element follows the other rods until it's changed, so that a plain design takes no extra typing
-      const follow = (from, to) => { $(from, b).addEventListener("input", () => { if (!$(to, b).dataset.own) $(to, b).value = $(from, b).value; }); $(to, b).addEventListener("input", () => { $(to, b).dataset.own = "1"; }); };
-      follow("#n-d", "#n-dd"); follow("#n-m", "#n-dm");
+      $("#n-net", b).onclick = () => { close(); A.radio.choose(newYagiDialog); };
       $("#n-go", b).onclick = () => {
         const f = parseFloat($("#n-f", b).value), c = parseInt($("#n-c", b).value, 10), d = A.parseLen($("#n-d", b).value), dd = A.parseLen($("#n-dd", b).value);
         if (!(f > 1) || !(c >= 2 && c <= 40) || !(d > 0) || !(dd > 0)) { $("#n-err", b).textContent = "Enter a frequency above 1 MHz, 2 to 40 rods, and both rod diameters."; return; }
         close();
         const made = YS.startingDesign(f, c, d, $("#n-m", b).value, { d: dd, material: $("#n-dm", b).value });
         made.screws = $("#n-screws", b).checked;
+        made.radio = radio;              // a frequency typed away from the network's shows on the Design tab's card as a different target
         A.loadDesign(made, true);
         A.go(S.view);
       };
@@ -14940,7 +15611,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   function setTheme(t) {
     if (t) document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme");
     A.storage.write({ theme: t || "" });
-    const v = A.views[S.view];
+    const v = A.activeView();
     if (v && v.retheme) v.retheme();
   }
   function isDark() {
@@ -14999,7 +15670,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     });
     window.addEventListener("hashchange", () => A.go(location.hash.slice(1)));
     const media = window.matchMedia && matchMedia("(prefers-color-scheme: dark)");
-    if (media && media.addEventListener) media.addEventListener("change", () => { const v = A.views[S.view]; if (v && v.retheme) v.retheme(); });
+    if (media && media.addEventListener) media.addEventListener("change", () => { const v = A.activeView(); if (v && v.retheme) v.retheme(); });
     const first = location.hash.slice(1) || store.view || "design";
     A.go(first);
     A.autoRange();

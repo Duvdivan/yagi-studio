@@ -133,6 +133,9 @@ node tests/pod.js            # the node pod, against cad/node_pod.py: every opti
 node tests/pod_tab.js chrome # the node pod's toggles, files and preview in the 3D print tab (needs playwright-core)
 node tests/tune_match.js     # the Tune tab offers a hairpin to a GCARC built without its coil (needs playwright-core)
 node tests/crooked.js        # what the gap and crooked rods do to the DuvYagi (a few minutes)
+node tests/twobeam.js        # the two-beam Yagi: the solver against nec2++ with rods off one line, its presets, its parts' fit
+node tests/twobeam_tab.js chrome   # the two-beam Yagi through the tabs (needs playwright-core)
+MAST=42 node tests/twobeam_tune.js preset 90 bis+yel out.json   # tune a two-beam preset again; tests/twobeam_presets.js writes the figures
 node tests/web_app.js chrome # the installable web app; the file says how to serve it, and webkit is the other choice
 python serve.py              # optional: adds a "Check with nec2++" button at http://localhost:8910
 ```
@@ -145,6 +148,10 @@ python serve.py              # optional: adds a "Check with nec2++" button at ht
 - `pod.js`: the node pod (Mount: Node pod), a sealed housing for a Heltec V4 node and its battery with the boom's socket, made step by
   step as `../cad/node_pod.py` makes it, with its toggles; that script is the reference. `pod-bee.js` is the bee raised on its nose,
   written by `python bee.py icons`.
+- `twobeam.js`, `twobeam-parts.js`, `app-twobeam.js`: the two-beam Yagi (experimental): two beams 180 to 75 degrees apart from one
+  driven element, tuned with the mast in the model; its hub is a `parts.js` boom along the line between the arms, so every mount
+  fits it, with stubs ending in the fork-and-tongue joint's tongue added through `buildParts`'s `alter` and `extra` hooks. Its rods aren't on one line, so it has
+  screens of its own on each tab (`A.tbViews`); Build check and Tune don't handle it yet.
 - `charts.js`, `view3d.js`, `layout2d.js`: drawing, with no libraries.
 - `app-*.js`, `body.html`, `style.css`: the interface.
 - `android-shim.js`: what a WebView lacks, in the Android app's page only. `../android/` is the app around it.

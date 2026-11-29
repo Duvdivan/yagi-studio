@@ -63,6 +63,8 @@
 
   /** The design as the solver sees it, with the rods sorted along the boom. */
   function toSolver(design, offsets) {
+    // a two-beam Yagi's rods aren't on one line, so it keeps each rod's y (src/twobeam.js)
+    if (design.kind === "twobeam" && YS.twobeam) return YS.twobeam.toSolver(design, offsets);
     const list = design.elements.slice().sort((a, b) => a.x - b.x);
     const feed = list.findIndex((e) => e.type === "driven");
     const off = offsets || design.asBuilt || null;

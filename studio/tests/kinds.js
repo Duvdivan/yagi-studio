@@ -29,7 +29,9 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
     await p.isDisabled("#k-dipole") && await p.isEnabled("#k-yagi") && /not built or tested/i.test(await p.textContent(".exp-zone")) && !(await seen("#exp-badge")));
   await p.check("#k-ok");
   ok("ticking it opens them", await p.isEnabled("#k-dipole"));
-  await p.click("#k-dipole"); await p.waitForTimeout(500);
+  await p.click("#k-dipole"); await p.waitForSelector("[data-use]");
+  ok("then it asks which network, before anything is made", await seen('[data-use="meshtastic"]') && /antenna for/.test(await p.textContent(".radio-modal h2")));
+  await p.click('[data-use="other"]'); await p.click("#radio-next"); await p.waitForTimeout(500);
   ok("the header says Experimental while a dipole is open", await seen("#exp-badge"));
   ok("a vertical dipole opens its own start screen", (await p.getAttribute("#app", "data-kind")) === "dipole" && await seen("#w-dip") && !(await seen("#w-yagi")) && /vertical dipole/.test(await p.textContent("#plan-goals h2:visible")));
   ok("with no Yagi goals on it (gain, F/B, rods, how hard to look)", !(await seen("#w-gain")) && !(await seen("#w-fb")) && !(await seen("#w-effort")));
@@ -51,7 +53,16 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   ok("and its words are the arm's", await seen("text=Rod-cutting gauge on top of the arm") && !(await seen("text=Rod-cutting gauge on top of the boom")));
 
   // back to a Yagi, and undo back to the dipole
-  await p.click("#new-design"); await p.waitForSelector("#k-yagi"); await p.click("#k-yagi"); await p.waitForSelector("#n-go"); await p.click("#n-go"); await p.waitForTimeout(1500);
+  await p.click("#new-design"); await p.waitForSelector("#k-yagi"); await p.click("#k-yagi"); await p.waitForSelector("[data-use]");
+  ok("a new Yagi asks which network first", await seen('[data-use="meshcore"]') && !(await seen("#n-go")));
+  await p.click('[data-use="meshtastic"]'); await p.selectOption("#radio-region", "US"); await p.click('[data-modem="LONG_FAST"]'); await p.waitForSelector("#n-go");
+  const lf = await p.evaluate(() => YS.meshtastic("US", "LONG_FAST", 0).f);
+  ok("its rods screen starts on that network's frequency, and says which network", +(await p.inputValue("#n-f")) === lf && /LongFast|Long Fast/i.test(await p.textContent(".modal")), `${await p.inputValue("#n-f")} against ${lf} MHz`);
+  ok("and the rods it's built with: 3.00 mm aluminum, and a 1/8 in brass driven element",
+    +(await p.inputValue("#n-d")) === 3 && (await p.inputValue("#n-m")) === "aluminium" && +(await p.inputValue("#n-dd")) === 3.175 && (await p.inputValue("#n-dm")) === "brass");
+  await p.click("#n-go"); await p.waitForTimeout(1500);
+  const made = await p.evaluate(() => { const d = YS.app.S.design, dr = d.elements.find((e) => e.type === "driven"); return { f0: d.f0, use: d.radio && d.radio.use, dd: dr.d, dm: dr.material }; });
+  ok("the new Yagi is set for Meshtastic at that frequency, with the brass driven element", made.f0 === lf && made.use === "meshtastic" && made.dd === 3.175 && made.dm === "brass", JSON.stringify(made));
   const all = await p.$$eval("#p-mount option", (o) => o.filter((q) => !q.hidden).length);
   ok("and the Experimental badge goes", !(await seen("#exp-badge")));
   ok("a new Yagi puts the Yagi path back, its every mount offered again", (await p.getAttribute("#app", "data-kind")) === "yagi" && all > 2 && await seen("text=Rod-cutting gauge on top of the boom"), `${all} mounts`);

@@ -20,7 +20,8 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length);
   const seen = (sel) => p.isVisible(sel);
 
-  await p.click("#new-design"); await p.waitForSelector("#k-dipole"); await p.check("#k-ok"); await p.click("#k-dipole"); await p.waitForTimeout(500);
+  await p.click("#new-design"); await p.waitForSelector("#k-dipole"); await p.check("#k-ok"); await p.click("#k-dipole");
+  await p.waitForSelector("[data-use]"); await p.click('[data-use="other"]'); await p.click("#radio-next"); await p.waitForTimeout(500);   // the network: the open design's frequency
   ok("the sections choice is hidden for the arm out from the mast", !(await seen("#w-sec")));
   await p.selectOption("#w-mount", "top"); await p.waitForTimeout(300);
   ok("and offered on top of a mast", await seen("#w-sec"));

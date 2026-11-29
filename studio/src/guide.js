@@ -49,6 +49,7 @@
 
   /** The channels a design needs: one for each different rod. Rods of the same length and size share. */
   function guideChannels(design, allowance) {
+    if (design.kind === "twobeam" && YS.twobeam) design = YS.twobeam.guideOf(design);      // a channel for each pair of the arms' rods
     const out = [];
     const add = (label, length, d, count) => {
       const same = out.find((c) => Math.abs(c.length - length) < 0.05 && Math.abs(c.d - d) < 0.01);
@@ -243,10 +244,34 @@
     return { fits: false, how: null, angle: 0, why: "size" };
   }
 
+  /**
+   * Where a part that isn't a bar goes on the bed (a two-beam hub's cross, the owner's catch, 2026-11-29: its box doesn't fit,
+   * but laid along one diagonal its stubs run along the other): its outline from above, as points, turned to each angle placeOn
+   * tries, fits if what it spans, plus margin each way, is inside the bed.
+   */
+  function placeShape(bed, pts, height, margin) {
+    const b = bedOf(bed);
+    if (height > b.z + 1e-9) return { fits: false, how: null, angle: 0, why: "height" };
+    const spans = (deg) => {
+      const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180);
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const [x, y] of pts) { const u = x * c - y * s, v = x * s + y * c; if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v; }
+      return x1 - x0 + margin <= b.x + 1e-9 && y1 - y0 + margin <= b.y + 1e-9;
+    };
+    if (spans(0)) return { fits: true, how: "x", angle: 0 };
+    if (spans(90)) return { fits: true, how: "y", angle: 90 };
+    if (b.corner) {
+      const ok = [];
+      for (let q = 1; q < 360; q++) if (q * CORNER_STEP < 180 && spans(q * CORNER_STEP)) ok.push(q * CORNER_STEP);
+      if (ok.length) return { fits: true, how: "corner", angle: ok[Math.floor(ok.length / 2)] };
+    }
+    return { fits: false, how: null, angle: 0, why: "size" };
+  }
+
   /** Whether the guide fits a printer's bed, with a little room to spare. */
   function guideFits(guide, bed) {
     return placeOn(bed, guide.modelLength + 4, guide.modelWidth + 4, 0).fits;
   }
 
-  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, guideFits, bedOf, longestOn, placeOn });
+  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, guideFits, bedOf, longestOn, placeOn, placeShape });
 })(typeof globalThis !== "undefined" ? globalThis : this);

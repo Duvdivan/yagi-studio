@@ -92,11 +92,12 @@ function nec(rods, feed, f, azimuths, segs = 121) {
   for (const T of TB.ANGLES) {
     const version = TB.bestVersion(T), d = YS.makeDesign(TB.make({ angle: T, version }));
     let R, P;
-    try { R = YS.TWOBEAM_PARTS.build(wasm, d, { mount: "mast", bed: BED, coupon: false }); P = YS.TWOBEAM_PARTS.build(wasm, d, { mount: "mast", bed: BED, coupon: false, inPlace: true }); }
+    const bed = BED;   // the hub's pieces with the stubs are placed by their outline, a cross that fits where its box doesn't
+    try { R = YS.TWOBEAM_PARTS.build(wasm, d, { mount: "mast", bed, coupon: false }); P = YS.TWOBEAM_PARTS.build(wasm, d, { mount: "mast", bed, coupon: false, inPlace: true }); }
     catch (e) { truth(`${T} degrees, ${version}: the parts build`, false, e.message); continue; }
     truth(`${T} degrees, ${version}: the parts build as solids`, R.parts.length >= 3, R.parts.map((q) => `${q.id} ${q.size.map((v) => v.toFixed(0)).join("x")}`).join(", "));
-    const fit = R.parts.every((q) => q.place);
-    truth(`${T} degrees: every part fits the 256 mm bed`, fit, R.parts.filter((q) => !q.place).map((q) => q.id).join(", "));
+    const fit = R.parts.every((q) => q.place && q.place.fits);
+    truth(`${T} degrees: every part fits the ${bed.x} mm bed`, fit, R.parts.map((q) => `${q.id} ${q.place && q.place.fits ? q.place.how || "straight" : "DOESN'T FIT"}`).join(", "));
     const hubs = P.parts.filter((q) => q.id.startsWith("hub")), hub = hubs.map(solidOf).reduce((a, b) => a.add(b));
     const armB = solidOf(P.parts.find((q) => q.id === "arm")), armA = solidOf(P.parts.find((q) => q.id === "arm_a"));
     const over = Math.max(Manifold.intersection(hub, armA).volume(), Manifold.intersection(hub, armB).volume(), Manifold.intersection(armA, armB).volume());

@@ -3,7 +3,8 @@
  *
  * One driven element at a corner, two arms of three directors, their beams a set angle apart (180, 150, 120, 90 or 75
  * degrees), to link two places from one node. Optionally a reflector behind the corner ("centre") and a short rod in front
- * of it ("yellow", after the owner's sketch, 2026-11-28), both on the line halfway between the arms. The owner's study of
+ * of it ("yellow" in the code, after the owner's sketch of 2026-11-28; shown as the centre director, as it's shorter than the
+ * driven element and both beams share it: the owner asked for an industry name, 2026-11-29), both on the line halfway between the arms. The owner's study of
  * 2026-11-28/29: a straight boom with directors both ways (180) first, then bent and swung; each angle needs its own rods.
  *
  * Frame: z up the rods; arm A along +x, arm B at the angle T from it toward +y, the driven element at the origin; the
@@ -31,8 +32,8 @@
   const PIN = { spacing: 8, d: 1 };          // mm: the hairpin's legs apart, its wire
   const VERSIONS = {
     none: { name: "Arms only", what: "Three directors on each arm and the driven element in the corner." },
-    bis: { name: "Centre reflector", what: "A reflector behind the corner, on the line halfway between the arms." },
-    "bis+yel": { name: "Centre + yellow", what: "A reflector behind the corner and a short rod ahead of it, between the arms." },
+    bis: { name: "Reflector", what: "A reflector behind the corner, on the line halfway between the arms." },
+    "bis+yel": { name: "Reflector + centre director", what: "A reflector behind the corner, and a centre director ahead of it, between the arms: a rod shorter than the driven element that both beams share." },
   };
   /* The tuned vectors: [A1/B1, A2/B2, A3/B3 lengths, spacing scale, driven length, (centre: distance, length), (yellow:
      distance, length)] in mm, and what they give at the solver's "fine" quality as the app makes them (worst gain toward each
@@ -131,7 +132,13 @@
     return order(design).map((e) => ({ role: e.role, name: roleName(e.role), from: Math.hypot(e.x, e.y), L: e.L, d: e.d, material: e.material,
       along: e.role[0] === "A" ? "arm A" : e.role[0] === "B" ? "arm B" : e.role === "centre" ? "behind the corner" : e.role === "yellow" ? "ahead of the corner" : "at the corner" }));
   }
-  const roleName = (r) => ({ driven: "Driven element", centre: "Centre reflector", yellow: "Yellow rod" }[r] || `Director ${r}`);
+  /** The rods as the cutting guide and the hub's gauge want them: one of each pair (both arms' rods are the same), named as on a Yagi. */
+  function guideOf(design) {
+    const by = (r) => design.elements.find((e) => e.role === r), c = by("centre"), y = by("yellow"), dr = by("driven");
+    const named = (e, name, x) => ({ type: e.type, x, L: e.L, d: e.d, name });
+    return { gap: design.gap, elements: [...(c ? [named(c, "Reflector", -1)] : []), named(dr, "DE", 0), ...[1, 2, 3].map((i) => named(by("A" + i), "D" + i, i)), ...(y ? [named(y, "CD", 4)] : [])] };
+  }
+  const roleName = (r) => ({ driven: "Driven element", centre: "Reflector", yellow: "Centre director" }[r] || `Director ${r}`);
 
-  YS.twobeam = { F_REF, ANGLES, ARM, MAST, PIN, VERSIONS, PRESETS, isTwoBeam, rodsFor, bestVersion, make, mastAt, toSolver, beams, cutRows, order, roleName, angleOf };
+  YS.twobeam = { F_REF, ANGLES, ARM, MAST, PIN, VERSIONS, PRESETS, isTwoBeam, rodsFor, bestVersion, make, mastAt, toSolver, beams, cutRows, guideOf, order, roleName, angleOf };
 })(typeof self !== "undefined" ? self : globalThis);

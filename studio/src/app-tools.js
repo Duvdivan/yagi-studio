@@ -1126,8 +1126,8 @@
 
   /* ---------- the printed cutting guide ---------- */
   /** Calibrate first: nothing here offers a guide until the test bar has been printed and measured. */
-  function renderGuide() {
-    const box = $("#c-guide");
+  function renderGuide(sel = "#c-guide", at = "g") {
+    const box = $(sel);
     if (!box) return;
     const st = A.storage.read().guide || {};
     const cal = YS.guideScale(st.measured);
@@ -1146,29 +1146,29 @@
           <li>Type that here. If your slicer already corrects for shrinkage, leave that on, and measure anyway.</li>
         </ol>
         <div class="row" style="align-items:flex-end">
-          <button class="btn" id="g-bar">Download the test bar</button>
-          <div class="field"><label for="g-measured">It measures, mm</label><input class="num" id="g-measured" inputmode="decimal" style="max-width:110px" placeholder="100.00"></div>
+          <button class="btn" id="${at}-bar">Download the test bar</button>
+          <div class="field"><label for="${at}-measured">It measures, mm</label><input class="num" id="${at}-measured" inputmode="decimal" style="max-width:110px" placeholder="100.00"></div>
         </div>
-        <p class="note" id="g-cal" style="margin-top:6px"></p>
+        <p class="note" id="${at}-cal" style="margin-top:6px"></p>
       </div>
       <div>
         <div style="font-weight:600;margin-bottom:3px">2. Print the guide</div>
         <p class="note">${guide.channels.length} channels: ${esc(guide.channels.map((c) => `${c.label} ${fmt(c.length, 1)}`).join(", "))} mm. Print it flat, channels up, with no supports, in the same filament and settings as the bar.</p>
-        <div class="row" style="margin-top:4px"><button class="btn primary" id="g-guide" ${cal && fits ? "" : "disabled"}>Download the guide</button></div>
-        <p class="note" id="g-why" style="margin-top:6px">${!cal ? "This unlocks once you've entered what the test bar measures." : !fits ? `It would be ${fmt(guide.modelLength, 0)} mm long, too long for a ${bed.x} x ${bed.y} mm bed. For rods this long, use a tape and a stop block instead.` : `It's made ${fmt(guide.modelLength, 1)} mm long so that it prints at ${fmt(guide.length, 1)} mm. ${esc(YS.partPlacing(lay, bed))}`}</p>
-        <div style="margin-top:6px">${bedFields("g")}</div>
+        <div class="row" style="margin-top:4px"><button class="btn primary" id="${at}-guide" ${cal && fits ? "" : "disabled"}>Download the guide</button></div>
+        <p class="note" id="${at}-why" style="margin-top:6px">${!cal ? "This unlocks once you've entered what the test bar measures." : !fits ? `It would be ${fmt(guide.modelLength, 0)} mm long, too long for a ${bed.x} x ${bed.y} mm bed. For rods this long, use a tape and a stop block instead.` : `It's made ${fmt(guide.modelLength, 1)} mm long so that it prints at ${fmt(guide.length, 1)} mm. ${esc(YS.partPlacing(lay, bed))}`}</p>
+        <div style="margin-top:6px">${bedFields(at)}</div>
       </div>
       <div>
         <div style="font-weight:600;margin-bottom:3px">3. Check it before you trust it</div>
         <p class="note">Measure the printed guide's length. It should be <b>${fmt(guide.length, 1)} mm</b>, within about 0.2 mm. If it isn't, enter a new bar measurement, or scale by what you found. Then cut the first rod, measure it, and only then cut the rest.</p>
       </div>`;
     const barStl = () => YS.meshToStl(YS.buildBar().mesh, "test-bar");
-    $("#g-bar").onclick = () => A.download("calibration-bar-100mm.stl", barStl(), "model/stl");
+    $(`#${at}-bar`).onclick = () => A.download("calibration-bar-100mm.stl", barStl(), "model/stl");
     const save = (o) => { A.storage.write({ guide: Object.assign({}, A.storage.read().guide, o) }); };
-    const input = $("#g-measured");
+    const input = $(`#${at}-measured`);
     if (st.measured) input.value = st.measured;
     const showCal = (c) => {
-      $("#g-cal").innerHTML = !c ? "" : c.suspicious
+      $(`#${at}-cal`).innerHTML = !c ? "" : c.suspicious
         ? `<span class="pill warn">Check that</span> That's ${fmt(Math.abs(c.percent - 100), 2)}% off, far more than plastic shrinks. Measure it again, and enter the bar's length in mm. It should be close to 100.`
         : `Your printer makes it ${fmt(100 / c.scale, 2)} mm, so the guide is scaled by ${fmt(c.percent, 2)}%.`;
     };
@@ -1176,14 +1176,17 @@
     input.onchange = () => {
       const v = parseFloat(input.value);
       save({ measured: v > 0 ? v : null });
-      renderGuide();
+      renderGuide(sel, at);
     };
-    bindBed("g", () => renderGuide());
-    $("#g-guide").onclick = () => {
+    bindBed(at, () => renderGuide(sel, at));
+    $(`#${at}-guide`).onclick = () => {
       const name = `${S.design.name.replace(/[^\w-]+/g, "_")}_cutting_guide.stl`;
       A.download(name, YS.meshToStl(guide.mesh, "cutting-guide"), "model/stl");
     };
   }
+
+  /* the two-beam Yagi's Cut list (src/app-twobeam.js) has the same guide, in its own box */
+  A.renderGuide = renderGuide;
 
   function renderFiles() {
     const d = S.design, base = d.name.replace(/[^\w-]+/g, "_");
@@ -1234,6 +1237,9 @@
     return { bed: bedNow(), scale, fit: PRINT.fit, allowance: CUT.allowance, gauge: PRINT.gauge, notches: PRINT.notches, label: PRINT.label, brand: PRINT.brand, lengths: PRINT.lengths, customText: S.design.boomText || "", mount: PRINT.mount, nut: PRINT.nut, screws: !!S.design.screws, pilot: PRINT.pilot, pod: Object.assign({}, PRINT.pod),
       radome: YS.dipole.isSleeve(S.design) && PRINT.mount === "mast" ? PRINT.radome : "none" };
   }
+  /* the two-beam Yagi's 3D print tab (src/app-twobeam.js) has the same choices, kept in the same place, so they carry over */
+  A.printShared = { PRINT, printOptions, bedFields, bindBed, bedNow, saveGuide: (o) => A.storage.write({ guide: Object.assign({}, A.storage.read().guide, o) }) };
+
   /* What the files on show were made from: when this changes, they're out of date. */
   const printKey = () => JSON.stringify([S.design.elements, S.design.polarization, S.design.gap, printOptions()]);
 
@@ -1266,7 +1272,7 @@
             <label class="check"><input type="checkbox" id="p-notches"> <span>Check notches on top of the <span data-for="yagi">boom</span><span data-for="dipole">arm</span>, 100 mm apart ${A.help("printcheck")}</span></label>
             <label class="check"><input type="checkbox" id="p-label"> <span>Up arrows on both sides of the <span data-for="yagi">boom</span><span data-for="dipole">arm</span>, and TOP on its top</span></label>
             <label class="check"><input type="checkbox" id="p-lengths"> <span><span data-for="yagi">Each rod's length on the boom's side, beside its hole</span><span data-for="dipole">The dipole's length on the arm's side, beside its hole</span></span></label>
-            <label class="check"><input type="checkbox" id="p-brand"> <span>Yagi Studio on the <span data-for="yagi">boom's</span><span data-for="dipole">arm's</span> side</span></label>
+            <label class="check"><input type="checkbox" id="p-brand"> <span>Yagi Studio's bee and name on the <span data-for="yagi">boom's</span><span data-for="dipole">arm's</span> side</span></label>
             <div class="field"><label for="p-text">Your own text on the <span data-for="yagi">boom's</span><span data-for="dipole">arm's</span> side ${A.help("boomtext")}</label><input class="txt-in" id="p-text" maxlength="60" placeholder="Name, call sign, phone number, club…" autocomplete="off"></div>
             <label class="check"><input type="checkbox" id="p-screws"> Holes for M3 screws to hold the rods ${A.help("printscrews")}</label>
             <div class="field-grid" id="p-pilot-wrap"><div class="field"><label for="p-pilot">Screw holes, mm</label><select class="sel" id="p-pilot">${YS.PARTS.SCREW.pilots.map((v) => `<option value="${v}">${v.toFixed(1)}</option>`).join("")}</select></div></div>

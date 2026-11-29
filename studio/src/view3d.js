@@ -229,9 +229,10 @@
           for (let j = 0; j < nph; j++) {
             const ph = 2 * Math.PI * j / (nph - 1), v = g[i * nph + j];
             const m = Math.max(0, 1 + (v - peak) / floor);
-            // sizeBy "power": the radius in proportion to the power that way, so 3 dB down is half the reach (the owner's
-            // point, 2026-11-28: drawn in dB, a lobe 9 dB down looked half as strong); else in dB above a floor 30 dB down
-            const r = (this.sizeBy === "power" ? Math.pow(10, (v - peak) / 10) : m) * size;
+            // By power, as standard: the radius in proportion to the power that way, so 3 dB down is half the reach (the
+            // owner's point, 2026-11-28: drawn in dB, a lobe 9 dB down looked half as strong). sizeBy "db": in dB above a
+            // floor 30 dB down, which shows the weak lobes. The colour runs in dB either way.
+            const r = (this.sizeBy === "db" ? m : Math.pow(10, (v - peak) / 10)) * size;
             pos[i * nph + j] = [r * Math.sin(th) * Math.cos(ph), r * Math.cos(th), r * Math.sin(th) * Math.sin(ph)];
             col[i * nph + j] = lowC.map((c, k) => c + (highC[k] - c) * m);
           }

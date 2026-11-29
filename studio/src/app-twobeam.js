@@ -195,7 +195,12 @@
 
   /* ---------- Cut list ---------- */
   A.tbViews.cut = {
-    mount(host) { host.innerHTML = `<div class="tb-view"><div class="card"><div class="head"><h2>Cut list</h2><button class="btn" id="tb-cut-save">Save as text</button></div><div class="body stack" id="tb-cut"></div></div></div>`; $("#tb-cut-save").onclick = () => A.download(`${S.design.name.replace(/[^\w-]+/g, "_")}_cut_list.txt`, cutText(), "text/plain"); },
+    mount(host) {
+      host.innerHTML = `<div class="tb-view"><div class="tb-grid">
+        <div class="card"><div class="head"><h2>Cut list</h2><button class="btn" id="tb-cut-save">Save as text</button></div><div class="body stack" id="tb-cut"></div></div>
+        <div class="card"><div class="head"><h2>A printed cutting guide</h2></div><div class="body stack" id="tb-guide"></div></div></div></div>`;
+      $("#tb-cut-save").onclick = () => A.download(`${S.design.name.replace(/[^\w-]+/g, "_")}_cut_list.txt`, cutText(), "text/plain");
+    },
     show() { this.refreshDesign(); },
     refreshDesign() {
       const d = S.design, rows = TB().cutRows(d), el = $("#tb-cut");
@@ -204,7 +209,9 @@
       rows.forEach((r) => { const k = `${r.L.toFixed(1)}|${r.d}|${r.material}`; (by[k] = by[k] || []).push(r); });
       el.innerHTML = `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm; the printed hub and arms fix where each rod goes.</span></div>
         <table class="tbl"><thead><tr><th>Cut</th><th>Length</th><th>Rod</th><th>For</th></tr></thead><tbody>${Object.values(by).map((g) => `<tr><td>${g.length} ×</td><td><b>${fmt(g[0].L, 1)} mm</b></td><td>${fmt(g[0].d, g[0].d === 3 ? 1 : 3)} mm ${g[0].material}</td><td>${g.map((r) => esc(r.name)).join(", ")}</td></tr>`).join("")}</tbody></table>
+        <p class="note">Both arms' rods are the same: D1 is A1 and B1, D2 is A2 and B2, D3 is A3 and B3${d.elements.some((e) => e.role === "yellow") ? ", and CD is the centre director, ahead of the corner between the arms" : ""}. The printed guide and the hub's gauge use those names.</p>
         <p class="note">${d.hairpin ? `Hairpin: ${fmt(d.hairpin.length, 1)} mm long, legs ${d.hairpin.spacing} mm apart, ${d.hairpin.d} mm copper wire, soldered across the feed gap.` : "No hairpin: solder the coax straight to the driven element's halves."} The driven element is two halves with a ${d.gap} mm gap.</p>`;
+      if (A.renderGuide) A.renderGuide("#tb-guide", "tbg");
     },
     refreshResults() {}, retheme() {},
   };
@@ -218,49 +225,104 @@
   /* ---------- 3D print ---------- */
   let printed = null, shown = 0, yaw = 0.7, pitch = 0.55;
   const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pod", "Node pod on the tail"], ["pole", "Painter pole"], ["grip", "Hand grip"], ["tripod", "Camera tripod"], ["none", "None"]];
+  const SH = () => A.printShared;
+  /* The same choices as a Yagi's 3D print tab, kept in the same place (A.printShared), so they carry over between the two. */
+  function optionsHtml() {
+    const P = YS.PARTS, box = (id, text, help) => `<label class="check"><input type="checkbox" id="tb-p-${id}"> <span>${text}${help ? " " + A.help(help) : ""}</span></label>`;
+    return `
+          <div class="field-grid">
+            <div class="field"><label for="tb-p-mount">Mount</label><select class="sel" id="tb-p-mount">${MOUNTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>
+            <div class="field"><label for="tb-p-nut">Nuts in the hub's tail</label><select class="sel" id="tb-p-nut">${Object.keys(P.NUTS).map((k) => `<option value="${k}">${esc(P.NUTS[k].name)}</option>`).join("")}</select></div>
+            <div class="field"><label for="tb-p-fit">Rod holes over the rod, mm ${A.help("printfit")}</label><input class="num" id="tb-p-fit" inputmode="decimal"></div>
+            <div class="field"><label for="tb-p-shrink">Shrinkage</label><select class="sel" id="tb-p-shrink"><option value="slicer">My slicer handles it</option><option value="bar">Scale from a test bar</option></select></div>
+            <div class="field" id="tb-p-bar-wrap"><label for="tb-p-bar">Test bar measures, mm</label><input class="num" id="tb-p-bar" inputmode="decimal"></div>
+          </div>
+          <p class="note" id="tb-p-mastnote"></p>
+          <div class="stack">
+            ${box("gauge", "Rod-cutting gauge on top of the hub, with a mark for every rod, the arms' too", "printgauge")}
+            ${box("notches", "Check notches on top of the hub, 100 mm apart", "printcheck")}
+            ${box("label", "Up arrows on the sides of the hub and the arms, and TOP on their tops")}
+            ${box("lengths", "Each rod's length on the side, beside its hole, on the hub and the arms")}
+            ${box("brand", "Yagi Studio's bee and name on the arms' side")}
+            <div class="field"><label for="tb-p-text">Your own text on the arms' side ${A.help("boomtext")}</label><input class="txt-in" id="tb-p-text" maxlength="60" placeholder="Name, call sign, phone number, club…" autocomplete="off"></div>
+            ${box("screws", "Holes for M3 screws to hold the rods", "printscrews")}
+            <div class="field-grid" id="tb-p-pilot-wrap"><div class="field"><label for="tb-p-pilot">Screw holes, mm</label><select class="sel" id="tb-p-pilot">${P.SCREW.pilots.map((v) => `<option value="${v}">${v.toFixed(1)}</option>`).join("")}</select></div></div>
+          </div>`;
+  }
   A.tbViews.print = {
     mount(host) {
       host.innerHTML = `<div class="tb-view"><div class="tb-grid">
         <div class="card"><div class="head"><h2>Parts</h2></div><div class="body stack">
           <div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not printed yet. Check the fit with one arm and the hub before printing the rest.</span></div>
-          <label class="row">Mount <select id="tb-p-mount">${MOUNTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></label>
-          <p class="note" id="tb-p-mastnote"></p>
-          <label class="row">Bed, mm <input id="tb-p-bed" type="number" value="256" min="150" max="500" step="1" style="width:6em"></label>
+          <div>${SH().bedFields("tb-p")}</div>
+          ${optionsHtml()}
           <div class="row"><button class="btn primary" id="tb-p-run">Make the parts</button><span class="note" id="tb-p-state"></span></div>
-          <p class="note">The hub is a Yagi boom along the line between the arms, so the mount for its tail is the same as for any Yagi Studio boom. Each arm bolts to a stub on the hub with a half lap and two M3s.</p>
+          <p class="note">The hub is a Yagi boom along the line between the arms, so the mount for its tail is the same as for any Yagi Studio boom. Each arm slides onto a tongue on the hub with the fork of Yagi Studio's tested boom joint, and two M3 bolts. The arms are made as a boom's front piece is, so they have the same screws, lengths and writing. The driven element's halves have no screws: the arms' stubs cover the hub's sides there.</p>
+          <div id="tb-p-warn" class="stack"></div>
           <div id="tb-p-files" class="stack"></div></div></div>
         <div class="card"><div class="head"><h2 id="tb-p-title">Preview</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="tb-p-view"></canvas></div><p class="note">Drag to turn.</p></div></div>
       </div></div>`;
+      const PR = SH().PRINT, changed = () => { syncOptions(); stale(); };
       $("#tb-p-run").onclick = run;
-      $("#tb-p-mount").onchange = mastNote;
+      $("#tb-p-mount").onchange = (e) => { PR.mount = e.target.value; changed(); };
+      $("#tb-p-nut").onchange = (e) => { PR.nut = e.target.value; changed(); };
+      A.bindNum($("#tb-p-fit"), { get: () => PR.fit, min: -0.3, max: 1, decimals: 2, set: (v) => { PR.fit = v; changed(); } });
+      A.bindNum($("#tb-p-bar"), { get: () => (A.storage.read().guide || {}).measured || NaN, min: 0, max: 200, decimals: 2, parse: (t) => (t.trim() === "" ? 0 : A.parseLen(t)), set: (v) => { SH().saveGuide({ measured: v > 0 ? v : null }); changed(); } });
+      $("#tb-p-shrink").onchange = (e) => { PR.useBar = e.target.value === "bar"; changed(); };
+      ["gauge", "notches", "label", "brand", "lengths"].forEach((k) => { $(`#tb-p-${k}`).onchange = (e) => { PR[k] = e.target.checked; changed(); }; });
+      // the screws and the text belong to the design, as on a Yagi's tab, so each antenna keeps its own
+      $("#tb-p-screws").onchange = (e) => { S.design.screws = e.target.checked; A.commit(); changed(); };
+      $("#tb-p-text").onchange = (e) => { S.design.boomText = e.target.value.trim(); A.commit(); changed(); };
+      $("#tb-p-pilot").onchange = (e) => { PR.pilot = +e.target.value; changed(); };
+      SH().bindBed("tb-p", changed);
       const c = $("#tb-p-view");
       let drag = null;
       c.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, yaw, pitch]; c.setPointerCapture(e.pointerId); });
       c.addEventListener("pointermove", (e) => { if (!drag) return; yaw = drag[2] + (e.clientX - drag[0]) * 0.01; pitch = Math.max(-1.5, Math.min(1.5, drag[3] + (e.clientY - drag[1]) * 0.01)); drawPart(); });
       c.addEventListener("pointerup", () => { drag = null; });
+      c.style.touchAction = "none";
     },
-    show() { if (printed && printed.key !== keyOf()) { printed = null; $("#tb-p-files").innerHTML = ""; } mastNote(); drawPart(); },
+    show() { syncOptions(); stale(); drawPart(); },
     refreshDesign() { this.show(); }, refreshResults() {}, retheme() { drawPart(); },
   };
+  /* The controls from the shared settings, which the Yagi's tab may have changed. */
+  function syncOptions() {
+    if (!$("#tb-p-mount")) return;
+    const PR = SH().PRINT, d = S.design;
+    if (!MOUNTS.some(([k]) => k === PR.mount)) PR.mount = "mast";
+    $("#tb-p-mount").value = PR.mount; $("#tb-p-nut").value = PR.nut; $("#tb-p-shrink").value = PR.useBar ? "bar" : "slicer";
+    $("#tb-p-bar-wrap").hidden = !PR.useBar;
+    ["gauge", "notches", "label", "brand", "lengths"].forEach((k) => { $(`#tb-p-${k}`).checked = !!PR[k]; });
+    $("#tb-p-screws").checked = !!d.screws; $("#tb-p-pilot").value = String(PR.pilot); $("#tb-p-pilot-wrap").hidden = !d.screws;
+    if (document.activeElement !== $("#tb-p-text")) $("#tb-p-text").value = d.boomText || "";
+    ["#tb-p-fit", "#tb-p-bar", "#tb-p-bed", "#tb-p-bed-y", "#tb-p-bed-z"].forEach((q) => { const el = $(q); if (el && el._refresh) el._refresh(); });
+    $("#tb-p-corner").checked = SH().bedNow().corner;
+    mastNote();
+  }
+  /* Files made from other choices are out of date. */
+  function stale() { if (printed && printed.key !== keyOf()) { printed = null; $("#tb-p-files").innerHTML = ""; $("#tb-p-warn").innerHTML = ""; $("#tb-p-state").textContent = "Your choices changed: make the parts again."; drawPart(); } }
   /* the mast is part of this antenna: only the mast clamp puts it where the model has it */
   function mastNote() {
     const el = $("#tb-p-mastnote");
     if (!el) return;
-    const d = S.design, p = (TB().PRESETS[d.twobeam.angle] || {})[d.twobeam.version] || {}, m = $("#tb-p-mount").value;
+    const d = S.design, p = (TB().PRESETS[d.twobeam.angle] || {})[d.twobeam.version] || {}, m = SH().PRINT.mount;
     el.textContent = m === "mast"
       ? `As modelled: the clamp holds a metal mast ${fmt(d.mast.behind, 0)} mm behind the corner, and the mast is part of the antenna (it reflects).`
       : `Not modelled: with this mount there's no metal mast behind the corner where the model has one. With no mast at all this version gives about ${fmt(p.noMast, 1)} dBd toward each arm, against ${fmt(p.worst, 1)} on the mast. Set the Design tab's mast to match what you'll have.`;
   }
-  const keyOf = () => JSON.stringify([S.design.elements, S.design.mast, S.design.hairpin, $("#tb-p-mount") && $("#tb-p-mount").value, $("#tb-p-bed") && $("#tb-p-bed").value]);
+  const options = () => Object.assign(SH().printOptions(), { mount: SH().PRINT.mount });
+  const keyOf = () => JSON.stringify([S.design.elements, S.design.mast, S.design.hairpin, options()]);
   async function run() {
-    const st = $("#tb-p-state"), b = +$("#tb-p-bed").value || 256;
+    const st = $("#tb-p-state");
     st.textContent = "Making the parts…";
+    $("#tb-p-warn").innerHTML = "";
     try {
       const wasm = await YS.loadManifold();
-      const R = YS.TWOBEAM_PARTS.build(wasm, S.design, { mount: $("#tb-p-mount").value, bed: { x: b, y: b, z: b, corner: true } });
+      const R = YS.TWOBEAM_PARTS.build(wasm, S.design, options());
       printed = { R, key: keyOf() }; shown = 0;
       const safe = S.design.name.replace(/[^\w-]+/g, "_");
-      $("#tb-p-files").innerHTML = R.parts.map((p, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(p.name)}</button><span class="note">${p.size.map((v) => v.toFixed(0)).join(" × ")} mm</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
+      $("#tb-p-warn").innerHTML = (R.warnings || []).map((w) => `<p class="note"><span class="pill warn">Note</span> ${esc(w)}</p>`).join("");
+      $("#tb-p-files").innerHTML = R.parts.map((p, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(p.name)}</button><span class="note">${p.size.map((v) => v.toFixed(0)).join(" × ")} mm${p.placing ? " · " + esc(p.placing) : ""}</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
         + `<div class="row"><button class="btn" id="tb-p-notes">Build notes</button></div>`;
       $$("[data-show]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { shown = +x.dataset.show; drawPart(); }; });
       $$("[data-dl]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { const p = R.parts[+x.dataset.dl]; A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl"); }; });

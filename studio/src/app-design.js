@@ -143,6 +143,7 @@
             <div class="seg" role="group" aria-label="Pattern view" id="pattern-seg">
               <button data-mode="3d">3D</button><button data-mode="polar">Cuts</button><button data-mode="ground" id="ground-tab">Over ground</button>
             </div>
+            <div class="seg" role="group" aria-label="How the 3D pattern's size is drawn" id="pattern-size" title="How the 3D pattern's size is drawn"><button data-s="power">Power</button><button data-s="db">dB</button></div>
           </div>
           <div class="body">
             <div id="pattern-3d" style="position:relative;height:270px">
@@ -537,6 +538,8 @@
     if (!on && S.patternMode === "ground") S.patternMode = "3d";
     $$("#pattern-seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === S.patternMode)));
     $("#pattern-3d").hidden = S.patternMode !== "3d";
+    $("#pattern-size").hidden = S.patternMode !== "3d";
+    $$("#pattern-size button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === (S.patternSize || "power"))));
     $("#pattern-polar").hidden = S.patternMode !== "polar";
     $("#pattern-ground").hidden = S.patternMode !== "ground";
   }
@@ -547,8 +550,11 @@
     const T = YS.tokens(), m = S.detail.metrics, d = S.design;
     if (S.patternMode === "3d") {
       if (view3d && view3d.gl) {
+        view3d.sizeBy = S.patternSize || "power";
         view3d.update(d, m, S.detail.pattern, colors());
-        $("#gl-note").textContent = `Peak ${fmt(view3d.peak, 1)} dBi, 30 dB range. Orange rods carry the most current. Drag to turn.`;
+        $("#gl-note").textContent = view3d.sizeBy === "db"
+          ? `Peak ${fmt(view3d.peak, 1)} dBi. Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Orange rods carry the most current. Drag to turn.`
+          : `Peak ${fmt(view3d.peak, 1)} dBi. Size in proportion to power: 3 dB down is half the reach. Orange rods carry the most current. Drag to turn.`;
       } else {
         $("#gl-note").textContent = "3D needs WebGL, which this browser has turned off. The Cuts view shows the same pattern.";
       }
@@ -608,6 +614,7 @@
         onHover: (id) => { $$("#rods tr").forEach((t) => t.classList.toggle("hot", t.dataset.id === id)); },
       });
       view3d = new YS.View3D($("#gl"));
+      $$("#pattern-size button").forEach((b) => { b.onclick = () => { S.patternSize = b.dataset.s; syncPatternTabs(); drawPattern(); }; });
       const ro = new ResizeObserver(() => { drawSweep(); drawSmith(); if (S.patternMode !== "3d") drawPattern(); });
       ro.observe($("#sweep-box"));
       ro.observe($("#smith"));

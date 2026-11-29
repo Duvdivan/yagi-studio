@@ -17,8 +17,8 @@ android {
         applicationId = "com.duvdivan.duvyagistudio"
         minSdk = 26             // Android 8: a WebView that updates, and adaptive icons
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
 
     signingConfigs {

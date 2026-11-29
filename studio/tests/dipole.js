@@ -98,7 +98,9 @@ function nec(wires, dia, feed, f) {
   const res = YS.buildParts(wasm, d, { mount: "mast", bed, coupon: false });
   const boom = res.parts.find((p) => p.id === "boom"), clamp = res.parts.find((p) => p.id === "mast_mount");
   truth("the arm and the clamp are made, each fits the bed", boom && clamp && boom.place.fits && clamp.place.fits, res.parts.map((p) => `${p.id} ${p.size.map((v) => v.toFixed(0)).join("x")}`).join(", "));
-  truth("the arm is a level bar as tall as every tail, 38.3 mm", Math.abs(res.plan.taper.Ht - 38.3) < 0.06 && res.plan.taper.m === 0 && Math.abs(boom.size[2] - 38.3) < 0.1, `${boom.size[2].toFixed(2)} mm`);
+  // TOP stands 0.6 mm up from the top (raised, the owner, 2026-11-29), away from the clamp's socket
+  const topUp = res.plan.faces && res.plan.faces.top ? 0.6 : 0;
+  truth("the arm is a level bar as tall as every tail, 38.3 mm", Math.abs(res.plan.taper.Ht - 38.3) < 0.06 && res.plan.taper.m === 0 && Math.abs(boom.size[2] - topUp - 38.3) < 0.1, `${boom.size[2].toFixed(2)} mm with TOP's ${topUp} mm`);
   truth("the clamp is the owner's tested one, its socket cut to this tail", clamp.owners === true);
   const driven = res.plan.rods[0];
   truth("its window runs past the hairpin, with room to move the short", driven.winBack >= d.hairpin.length + 6 - 1e-9, `${driven.winBack.toFixed(1)} mm behind the rod for a ${d.hairpin.length} mm hairpin`);

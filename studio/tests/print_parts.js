@@ -7,7 +7,7 @@
  * every rod at the right place, joints clear of the rods, and marks at the right lengths. Exits non-zero on a failure.
  */
 const fs = require("fs"), path = require("path");
-for (const f of ["solver", "rf", "guide", "pole-socket", "mast-clamp", "parts"]) require(path.join(__dirname, "..", "src", f + ".js"));
+for (const f of ["solver", "rf", "guide", "pole-socket", "mast-clamp", "pod-bee", "parts"]) require(path.join(__dirname, "..", "src", f + ".js"));
 const YS = globalThis.YS;
 
 let failed = 0;
@@ -173,8 +173,9 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     const L = here.plan.lengths.labels, FM = by(here, "boom_front").mesh, yS = -S.w / 2 + 0.3;
     const want = { Reflector: "158.6", Driven: "73.0", D1: "142.3", D2: "140.8", D4: "136.1" };
     truth("every rod but D3 has its length planned, the driven element twice", Object.entries(want).every(([n, t]) => L.filter((l) => l.rod === n).length === (n === "Driven" ? 2 : 1) && L.find((l) => l.rod === n).text === t), L.map((l) => `${l.rod} ${l.text}`).join(", "));
-    const cut = (l) => { const M = l.sec === 0 ? R0 : FM; let n = 0; for (let x = l.x - l.W / 2; x <= l.x + l.W / 2; x += 0.2) for (let z = l.z0; z <= l.z0 + l.H; z += 0.25) if (!inside(M, x, yS, z)) n++; return n; };
-    truth("each is cut in the side, below its screw's head, and the driven element's between its screws", L.every((l) => cut(l) > 25 && (l.driven ? l.z0 + l.H < T.zs - 3 && l.z0 > -T.zs + 3 : l.z0 + l.H <= -3.8 + 1e-9)), L.map((l) => `${l.rod} ${cut(l)}`).join(", "));
+    // raised (the owner, 2026-11-29): plastic just outside the screws' side, where each length is written
+    const yOut = -S.w / 2 - 0.15, cut = (l) => { const M = l.sec === 0 ? R0 : FM; let n = 0; for (let x = l.x - l.W / 2; x <= l.x + l.W / 2; x += 0.2) for (let z = l.z0; z <= l.z0 + l.H; z += 0.25) if (inside(M, x, yOut, z)) n++; return n; };
+    truth("each stands out of the side, below its screw's head, and the driven element's between its screws", L.every((l) => cut(l) > 25 && (l.driven ? l.z0 + l.H < T.zs - 3 && l.z0 > -T.zs + 3 : l.z0 + l.H <= -3.8 + 1e-9)), L.map((l) => `${l.rod} ${cut(l)}`).join(", "));
     truth("the reflector's slides clear of the socket's mouth, still reaching the rod", (() => { const l = L.find((q) => q.rod === "Reflector"); return l.x - l.W / 2 >= MOUTH && l.x - l.W / 2 < 0; })());
     const off = YS.planParts(duv, { bed: BED, screws: true, lengths: false });
     truth("they can be left off, and then D3 isn't mentioned", !off.lengths && off.warnings.length === 0, off.warnings.join(" | "));
@@ -190,8 +191,9 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     truth("your own text is planned in capitals, with what can't be written left out and said", C && C.text === "KD9XYZ DAN (555) 012-3456" && P && withText.plan.warnings.some((w) => /can't include @/.test(w)), JSON.stringify(C));
     const M = by(withText, P.section === 0 ? "boom_rear" : "boom_front").mesh, yS = P.side * (S.w / 2 - 0.3);
     let cut = 0;
-    for (let x = P.x - P.W / 2; x <= P.x + P.W / 2; x += 0.25) for (let z = -2.5 * P.k; z <= 2.5 * P.k; z += 0.25) if (!inside(M, x, yS, z)) cut++;
-    truth("and cut into that side", cut > 200, `${cut} probes open, ${P.side > 0 ? "+y" : "-y"} of piece ${P.section}, at x ${P.x.toFixed(1)}`);
+    const yOut = P.side * (S.w / 2 + 0.2);
+    for (let x = P.x - P.W / 2; x <= P.x + P.W / 2; x += 0.25) for (let z = -2.5 * P.k; z <= 2.5 * P.k; z += 0.25) if (inside(M, x, yOut, z)) cut++;
+    truth("and stands out of that side", cut > 200, `${cut} probes in plastic, ${P.side > 0 ? "+y" : "-y"} of piece ${P.section}, at x ${P.x.toFixed(1)}`);
     // on the coax's side: clear of the driven element's window, the coax's groove behind it, and the joint. Rods' holes run
     // through the middle, 6.5 mm in from a side, so text can pass them; the screws' heads are on the other side.
     const dx = duv.elements.find((e) => e.type === "driven").x, x0 = P.x - P.W / 2, x1 = P.x + P.W / 2;
@@ -203,10 +205,14 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
   {
     const Fc = here.plan.faces, FM = by(here, "boom_front").mesh, yS = S.w / 2 - 0.3, h2 = S.h / 2;
     truth("the arrows, TOP and the name are planned on the front piece", Fc && Fc.section === 1 && Fc.arrows.length === 2 && Fc.top && Fc.brand && onlyD3(here.plan.warnings), JSON.stringify(Fc && { arrows: Fc.arrows.map((a) => [a.side, a.x.toFixed(1)]), top: Fc.top && Fc.top.x.toFixed(1), brand: Fc.brand && [Fc.brand.side, Fc.brand.x.toFixed(1)] }));
-    truth("an arrow's shaft is cut in each side, pointing up to the top", Fc.arrows.every((a) => !inside(FM, a.x, a.side * yS, 0) && !inside(FM, a.x, a.side * yS, a.half - 0.5) && inside(FM, a.x + 2, a.side * yS, 0) && inside(FM, a.x, a.side * yS, -a.half - 1) && !inside(FM, a.x + 3.5 * 0.86 / 2, a.side * yS, a.half - 3.5 / 2)));
+    // raised (the owner, 2026-11-29): probed just outside each side's face
+    const yO = S.w / 2 + 0.2;
+    truth("an arrow's shaft stands out of each side, pointing up to the top", Fc.arrows.every((a) => inside(FM, a.x, a.side * yO, 0) && inside(FM, a.x, a.side * yO, a.half - 1) && !inside(FM, a.x + 2, a.side * yO, 0) && !inside(FM, a.x, a.side * yO, -a.half - 1) && inside(FM, a.x + 3.5 * 0.86 / 2, a.side * yO, a.half - 3.5 / 2)));
     const someOpen = (x0, x1, f) => { for (let x = x0; x <= x1; x += 0.2) if (f(x)) return true; return false; };
-    truth("TOP is cut in the top", someOpen(Fc.top.x - Fc.top.W / 2, Fc.top.x + Fc.top.W / 2, (x) => !inside(FM, x, Fc.top.y0 + 0.4, h2 - 0.3)));
-    truth("and Yagi Studio on a side", someOpen(Fc.brand.x - Fc.brand.W / 2, Fc.brand.x + Fc.brand.W / 2, (x) => !inside(FM, x, Fc.brand.side * yS, 0)));
+    truth("TOP stands up from the top", someOpen(Fc.top.x - Fc.top.W / 2, Fc.top.x + Fc.top.W / 2, (x) => inside(FM, x, Fc.top.y0 + 0.4, h2 + 0.3)));
+    // raised (the owner, 2026-11-29): there's plastic just outside the side's face, along the name and its bee
+    const out = Fc.brand.side * (Math.abs(yS) + 0.3) * Math.sign(yS);
+    truth("and Yagi Studio's bee and name stand out of a side", someOpen(Fc.brand.x - Fc.brand.W / 2, Fc.brand.x + Fc.brand.W / 2, (x) => inside(FM, x, out, 0)) && someOpen(Fc.brand.x - Fc.brand.W / 2, Fc.brand.x - Fc.brand.W / 2 + Fc.brand.bee.w, (x) => inside(FM, x, out, 0)));
     const off = (o) => YS.planParts(duv, Object.assign({ bed: BED, screws: true }, o)).faces;
     truth("each can be left off", (() => { const a = off({ label: false }), b = off({ brand: false }); return a.arrows.length === 0 && !a.top && a.brand && b.arrows.length === 2 && b.top && !b.brand && off({ label: false, brand: false }) === null; })());
   }

@@ -67,6 +67,9 @@
   const MARK_FROM = 1;             // the first a mark can be from the boom's rear end, where the V runs off it
   const TICK = 0.6;                // a length mark's width: the narrowest a 0.4 mm nozzle draws cleanly
   const DEEP = 0.6;                // how deep marks are cut: three 0.2 mm layers
+  const BRAND_BEE = { h: 1.7, gap: 2.2, wings: 0.4 };   // Yagi Studio's bee before its name (the owner, 2026-11-29): its height in letter heights, the gap to the name in mm, and how far its wings stand out, under the body's RAISE, so they read apart
+  const RAISE = 0.6;               // mm raised writing stands out from a side, its undersides at 45 degrees so it needs no supports (the owner, 2026-11-29)
+  const RAISE_SMALL = 0.4;         // mm for the rods' lengths, whose smaller letters would be mostly slope at RAISE
   const CAL_SPAN = 100;            // between the notches' inner walls, across the land between them, to check with calipers' outside jaws
   const CAL_NOTCH = [4, 2.5];      // each notch's width (x) and depth (z)
   const NOTCH_CLEAR = 2;           // mm of top face kept between a notch and a rod's hole
@@ -136,6 +139,12 @@
         const p0 = [x0 - ux * w / 2, y0 - uy * w / 2], p1 = [x1 + ux * w / 2, y1 + uy * w / 2];
         return K.prism([[p0[0] + a, p0[1] + b], [p1[0] + a, p1[1] + b], [p1[0] - a, p1[1] - b], [p0[0] - a, p0[1] - b]], z0, z1);
       },
+      /* Closed loops, holes and all (even-odd), as a solid from z0 to z1: Yagi Studio's bee. */
+      region: (loops, z0, z1) => { const cs = keep(new CrossSection(loops, "EvenOdd")); return K.at(keep(cs.extrude(z1 - z0)), [0, 0, z0]); },
+      /* Sheared: x and y each move by their factor times z, as a raised mark's undersides are sloped. */
+      shear: (m, ax, ay) => keep(m.transform([1, 0, 0, 0, 0, 1, 0, 0, ax, ay, 1, 0, 0, 0, 0, 1])),
+      /* Its separate solids. */
+      pieces: (m) => m.decompose().map(keep),
       word: (text, x0, y0, k, z0, z1, w, pitch) => {
         const out = [];
         String(text).split("").forEach((ch, i) => {
@@ -261,17 +270,29 @@
    * cleanFirst, a place with no rod in the tongue comes first, however far back that is, and a rod goes through the tongue only
    * if there's none. Without it, the joint goes as far forward as it can, rod or no rod. planParts tries both and chooses.
    */
-  function planSections(rods, bed, scale, sizes, rearLess = 0, cleanFirst = true) {
-    const J = jointY(sizes.w), front = rods[rods.length - 1].x + FRONT;
+  function planSections(rods, bed, scale, sizes, rearLess = 0, cleanFirst = true, wide = null) {
+    const J = jointY(sizes.w), front = rods[rods.length - 1].x + (sizes.front || FRONT);
     const usableFor = (w) => (YS.longestOn(bed, w * scale + BRIM) - BRIM) / scale;
     const rear = usableFor(sizes.w) - rearLess, rest = usableFor(2 * J.thick);   // rearLess: what the first piece's lean on the bed takes
     const size = YS.bedOf(bed);
     if (rear <= 0) throw new Error(`A boom ${sizes.w} mm wide doesn't fit a bed ${size.x} x ${size.y} mm, with room for a brim.`);
     const joints = [];
+    // wide (a two-beam hub, src/twobeam-parts.js): where something on the boom widens it. A piece holds all of it or none, and a
+    // piece that holds it must fit the bed at its real size. wide(x0, x1, hasPrev, rods, hasNext) gives null for none, false for part, or { pts }, its outline from above.
+    const spanOK = (x0, x1, usable, first, bw, last) => {
+      const e = wide ? wide(x0, x1, !first, rods, !last) : null;
+      if (e === false) return false;
+      if (!e) return x1 - x0 <= usable;
+      // the piece's outline from above, the stubs and all, at any angle the bed allows (a cross fits where its box doesn't)
+      const pts = [[x0 - (first ? rearLess : 0), -bw / 2], [x1, -bw / 2], [x1, bw / 2], [x0 - (first ? rearLess : 0), bw / 2], ...e.pts].map(([x, y]) => [x * scale, y * scale]);
+      return YS.placeShape(size, pts, 0, BRIM).fits;
+    };
+    // and the next piece's fork, which starts at the prongs' tips, mustn't land on it either
+    const forkOnWide = (t) => !!wide && wide(t - JOINT.forkTip - prongTipR(J, t), Infinity, true, rods, false) === false;
     let x0 = REAR, usable = rear, floor = rods[0].x + JOINT.sectionMin + JOINT.flare[0];
-    while (front - x0 > usable) {
-      const top = Math.min(x0 + usable - 0.2, front - JOINT.down[1] - 2);
-      const scan = (clean) => { for (let t = top; t >= floor; t -= 0.5) { const j = jointAt(t, rods, J, clean); if (j) return j; } return null; };
+    while (!spanOK(x0, front, usable, !joints.length, joints.length ? 2 * J.thick : sizes.w, true)) {
+      const top = Math.min(x0 + usable - 0.2, front - JOINT.down[1] - 2), first = !joints.length, bw = first ? sizes.w : 2 * J.thick;
+      const scan = (clean) => { for (let t = top; t >= floor; t -= 0.5) { if (!spanOK(x0, t, usable, first, bw)) continue; const j = jointAt(t, rods, J, clean); if (j && !forkOnWide(t)) return j; } return null; };
       const j = rest > 0 ? (cleanFirst ? scan(true) || scan(false) : scan(false)) : null;
       if (!j) throw new Error(`There's nowhere to join the boom within a ${size.x} x ${size.y} mm bed: a section can't reach far enough, the driven element's window is in the way, or the rods leave no room for the joint's two bolts. Try a bigger bed, corner to corner printing, or wider spacing.`);
       joints.push(j);
@@ -292,7 +313,7 @@
    * with leaders from the marks, and a mark whose leader would hit a rod's hole keeps only its tick.
    */
   function planGauge(design, rods, section, sizes, allowance, taper, screws, lengths) {
-    const channels = YS.guideChannels(design, allowance);
+    const channels = YS.guideChannels(design.guideOf || design, allowance);
     // a rod butts against the wall at the V's front end, and the V runs off the boom's rear end, so that an uncut rod of any length lies in it
     const end = (section.next === null ? section.x1 : section.next.t - JOINT.flare[0]) - GAUGE_WALL;
     // On a tapered boom the top slopes, so everything here is laid out flat, along the slope, as if the top were level, and turned
@@ -342,7 +363,8 @@
     }
     // and so are the rods' lengths, in the level layout too
     const boxes = labelBlocks(lengths, section.i, 2.5).map(      // well clear, so that no name reads as a length's: R over the driven element's 73.0 did
-      ([x0, x1, z0, z1]) => { const xm = (x0 + x1) / 2, d = taper.hz(xm); return [flat(x0), flat(x1), top - (d - z0), top - (d - z1)]; });
+      ([x0, x1, z0, z1]) => { const xm = (x0 + x1) / 2, d = taper.hz(xm); return [flat(x0), flat(x1), top - (d - z0), top - (d - z1)]; })
+      .concat(keepOut(design, rods).map(([x0, x1, zt]) => [flat(x0) - 1, flat(x1) + 1, -1e3, zt == null ? 1e3 : top - (Math.min(taper.hz(x0), taper.hz(x1)) - zt)]));
     const clear = (x0, x1, z0, z1) => heads.every(([hx, hz]) => x1 < hx - c || x0 > hx + c || z1 < hz - c || z0 > hz + c) && boxes.every(([p0, p1, q0, q1]) => x1 < p0 || x0 > p1 || z1 < q0 || z0 > q1);
     const inRange = (m, lx) => lx - m.width / 2 > stop && lx + m.width / 2 < end + GAUGE_WALL - 2;
     // the leader is a slanting line, so it's checked along its length rather than by the box round it
@@ -408,6 +430,7 @@
         // centred on the rod, or slid along to keep off a joint or the socket's mouth, as long as it still reaches the rod
         const x = Math.min(Math.max(r.x, a + W / 2), b - W / 2);
         if (k < 0.5 || b - a < W || Math.abs(x - r.x) > W / 2 - 1) return;
+        if (keepOut(design, rods).some(([p, q]) => x + W / 2 > p - 1 && x - W / 2 < q + 1)) return;
         const z0s = r.driven ? [1.5, -1.5 - H] : [-under - H];      // the halves' two well apart, so their points don't read as a colon
         z0s.forEach((z0) => out.push({ sec: sec.i, rod: r.name, driven: r.driven, x, z0, text, k, pitch, W, H }));
       });
@@ -415,6 +438,9 @@
     rods.forEach((r) => { if (!out.some((l) => l.rod === r.name)) missed.push(r.name); });
     return { labels: out, missed };
   }
+  /* Stretches of the boom's sides where nothing is written, as x ranges: where a two-beam hub's arms' stubs join it
+     (src/twobeam-parts.js), which would bury it. design.keepClear gives them from the driven element. */
+  const keepOut = (design, rods) => { const d = rods.find((r) => r.driven); return d ? (design.keepClear || []).map(([a, b, zt]) => [d.x + a, d.x + b, zt]) : []; };
   const labelBlocks = (L, sec, m) => (L ? L.labels.filter((l) => l.sec === sec).map((l) => [l.x - l.W / 2 - m, l.x + l.W / 2 + m, l.z0 - m, l.z0 + l.H + m]) : []);
 
   /** The two notches, placed in the gauge's level layout. Carries the layout's tilt, to cut them with or without the gauge. */
@@ -504,9 +530,14 @@
   const arc = (cx, cy, r, a0, a1, n) => steps(a0, a1, n).map((d) => [cx + r * Math.cos(d * Math.PI / 180), cy + r * Math.sin(d * Math.PI / 180)]);
 
   /* The tongue, from the boom's full width at its root to its round tip, with a ridge on each face to centre it in the prongs' grooves. */
-  function tongue(K, t, J, z) {
+  /* The tongue's outline from above, from its root to its round tip: also a two-beam hub's keel under it (src/twobeam-parts.js). */
+  function tongueOutline(t, J) {
     const from = t - JOINT.flare[0] - 1, r = t - J.tongue, side = (s) => steps(from, r, 90).map((x) => [x, s * tongueY(J, t, x)]);
-    const body = K.prism([...side(-1), ...arc(r, 0, J.tongue, -90, 90, 16), ...side(1).reverse()], -z, z);
+    return [...side(-1), ...arc(r, 0, J.tongue, -90, 90, 16), ...side(1).reverse()];
+  }
+  function tongue(K, t, J, z) {
+    const r = t - J.tongue;
+    const body = K.prism(tongueOutline(t, J), -z, z);
     const V = JOINT.v, seat = J.tongue + V.gap, base = J.tongue - 0.3, hb = V.half + (seat - base), ht = V.half - (J.tongue + V.tipOut - seat);
     const ridge = (s) => {
       const at = (x) => [[x, s * base, hb], [x, s * base, -hb], [x, s * (J.tongue + V.tipOut), ht], [x, s * (J.tongue + V.tipOut), -ht]];
@@ -630,13 +661,16 @@
     }
     s = K.cut(s, cuts);
     if (sec.i === 0 && (opts.gauge || opts.notches)) s = K.cut(s, gaugeCuts(K, opts.gauge, opts.notches, sizes));
-    if (opts.faces && opts.faces.section === sec.i) s = K.cut(s, faceCuts(K, opts.faces, sizes));
-    if (opts.custom && opts.custom.placed && opts.custom.placed.section === sec.i) s = K.cut(s, [customCut(K, opts.custom, sizes)]);
+    // the writing stands out of the sides (the owner, 2026-11-29); the gauge and the check notches above stay cut in, as they measure
+    const raised = [];
+    if (opts.faces && opts.faces.section === sec.i) raised.push(faceAdds(K, opts.faces, sizes));
+    if (opts.custom && opts.custom.placed && opts.custom.placed.section === sec.i) raised.push(customAdd(K, opts.custom, sizes));
     if (opts.lengths) {
-      // drawn in (x, z) on the -y face, pushed in along y, and turned onto it, as the gauge's names are
-      const mine = opts.lengths.labels.filter((l) => l.sec === sec.i), Z0 = w / 2 - DEEP, Z1 = w / 2 + 1;
-      if (mine.length) s = K.cut(s, [K.turn(K.fuse(mine.flatMap((l) => K.word(l.text, l.x - l.W / 2, l.z0, l.k, Z0, Z1, ROD_TEXT.stroke, l.pitch))), [90, 0, 0])]);
+      // drawn in (x, z) on the -y face, standing out of it, and turned onto it, lower than the rest as the letters are smaller
+      const mine = opts.lengths.labels.filter((l) => l.sec === sec.i);
+      if (mine.length) raised.push(K.turn(raisedOn(K, mine.flatMap((l) => K.word(l.text, l.x - l.W / 2, l.z0, l.k, -0.3, RAISE_SMALL, ROD_TEXT.stroke, l.pitch)), w), [90, 0, 0]));
     }
+    if (raised.some(Boolean)) s = K.fuse([s, ...raised.filter(Boolean)]);
     return s;
   }
 
@@ -694,6 +728,7 @@
     const a = sec.prev ? sec.prev.t + JOINT.down[1] + 1 : MOUTH + 2, b = sec.next ? sec.next.t - JOINT.flare[0] - 1 : sec.x1 - 1;
     const driven = rods.find((r) => r.driven), through = sec.next ? sec.next.through : [];
     const blocks = { "-1": labelBlocks(o.lengthLabels, sec.i, 1.5), 1: [], top: [] };
+    (o.keepOut || []).forEach(([p, q]) => ["-1", 1].forEach((k) => blocks[k].push([p - 2, q + 2, -all, all])));
     if (o.screws) sectionRods(rods, sec).forEach((r) => {
       if (through.includes(r)) return;
       (r.driven ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0]).forEach((zc) => blocks["-1"].push([r.x - c, r.x + c, zc - c, zc + c]));
@@ -724,11 +759,12 @@
     if (o.brand) {
       // full size on either side, or a little smaller if it must
       for (const k of [SIDE_TEXT.k, 0.8 * SIDE_TEXT.k]) {
-        const pitch = 4.4 * k, W = textWidth(BRAND, k, pitch), zh = 2.5 * k + 0.6;
+        // the bee, as tall as BRAND_BEE.h letters, before the name: together they're W long
+        const pitch = 4.4 * k, tw = textWidth(BRAND, k, pitch), bee = beeSize(5 * k * BRAND_BEE.h), W = (bee ? bee.w + BRAND_BEE.gap : 0) + tw, zh = Math.max(2.5 * k, bee ? bee.h / 2 : 0) + 0.6;
         for (const side of [1, -1]) {
           const x = near(mid).find((q) => onSide(side, q - W / 2 - 1, q + W / 2 + 1, -zh, zh));
           if (x === undefined) continue;
-          out.brand = { side, x, k, pitch, W };
+          out.brand = { side, x, k, pitch, W, tw, bee };
           blocks[side].push([x - W / 2 - 3, x + W / 2 + 3, -all, all]);
           break;
         }
@@ -772,7 +808,8 @@
       for (const sec of sections.slice().reverse()) {
         const F = faceSpace(sec, rods, sizes, T, gauge, notches, o);
         if (faces && faces.section === sec.i) {
-          if (faces.brand) F.blocks[faces.brand.side].push([faces.brand.x - faces.brand.W / 2 - 3, faces.brand.x + faces.brand.W / 2 + 3, -1e3, 1e3]);
+          // well apart from Yagi Studio's name, so the two don't read as one line
+          if (faces.brand) F.blocks[faces.brand.side].push([faces.brand.x - faces.brand.W / 2 - 10, faces.brand.x + faces.brand.W / 2 + 10, -1e3, 1e3]);
           faces.arrows.forEach((A) => F.blocks[A.side].push([A.x - ARROW.width / 2 - 3, A.x + ARROW.width / 2 + 3, -1e3, 1e3]));
         }
         const pitch = 4.4 * k, W = textWidth(text, k, pitch), zh = 2.5 * k + 0.6;
@@ -786,30 +823,68 @@
     return out;
   }
 
-  /* The owner's text, cut as the name is: drawn on the -y face, and turned half round for the +y face. */
-  function customCut(K, C, sizes) {
-    const P = C.placed, Z0 = sizes.w / 2 - DEEP, Z1 = sizes.w / 2 + 1;
-    const m = K.turn(K.fuse(K.word(C.text, -P.W / 2, -2.5 * P.k, P.k, Z0, Z1, SIDE_TEXT.stroke, P.pitch)), [90, 0, 0]);
-    return K.at(P.side < 0 ? m : K.turn(m, [0, 0, 180]), [P.x, 0, 0]);
+  /* Yagi Studio's bee (src/pod-bee.js, from bee.py: y up, facing left), its size at a height, or null if it isn't loaded. */
+  function beeSize(h) {
+    const B = YS.POD_BEE;
+    if (!B) return null;
+    const b = B.bounds, k = h / (b[3] - b[1]);
+    return { h, w: (b[2] - b[0]) * k, k };
+  }
+  /* The bee drawn as the writing is, in (x, y) with the face at z = 0, centred on (cx, cy), standing out of it: its body RAISE,
+     its wings less, so the two read apart, as the pod's raised bee's do. From a little inside the wall, so they fuse. */
+  function beeRaised(K, S, cx, cy) {
+    const B = YS.POD_BEE, b = B.bounds, mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2;
+    const loops = (list) => list.map((lp) => { const out = []; for (let i = 0; i < lp.length; i += 2) out.push([cx + (lp[i] - mx) * S.k, cy + (lp[i + 1] - my) * S.k]); return out; });
+    return [K.region(loops(B.body), -0.3, RAISE), K.region(loops(B.wings), -0.3, BRAND_BEE.wings)];
+  }
+  /*
+   * Raised writing, drawn in (x, y) with y up and the face at z = 0, made printable on a standing wall: kept only where there's
+   * as much of it below, toward the face, as it stands out, so every underside slopes at 45 degrees and needs no supports (as
+   * the pod's raised bee does). Then moved out onto a side's face, w / 2 from the middle.
+   */
+  function raisedOn(K, parts, w) {
+    // checked halfway out as well as at full height, so a bit of one stroke isn't kept for another stroke below it with a
+    // gap between; and any speck that still doesn't stand on the wall is dropped (the pod's bee does the same)
+    const straight = K.fuse(parts), relief = K.meet(K.meet(straight, K.shear(straight, 0, 1)), K.shear(straight, 0, 0.5));
+    const kept = K.pieces(relief).filter((q) => q.boundingBox().min[2] < -0.25);
+    return K.at(kept.length ? K.fuse(kept) : relief, [0, 0, w / 2]);
+  }
+
+  /* A side's raised writing, drawn in (x, y) about x = 0 with the face at z = 0, onto the -y side at x, or turned half round for +y. */
+  const onSideRaised = (K, side, x, parts, w, h) => { const m = K.turn(raisedOn(K, parts, w), [90, 0, 0]); return K.at(side < 0 ? m : K.turn(m, [0, 0, 180]), [x, 0, 0]); };
+
+  /*
+   * What stands out of a piece: the up arrows, TOP, and Yagi Studio's bee and name, as planFaces placed them, all raised (the
+   * owner, 2026-11-29: raised writing prints well on the standing sides, with 45 degree undersides, and holds no dirt), or null.
+   * Writing on a side is drawn on the -y face, reading from outside it, and turned half round about z for the +y face.
+   */
+  function faceAdds(K, F, sizes) {
+    const out = [], w = sizes.w;
+    F.arrows.forEach((A) => {
+      const { head, stroke } = ARROW, L = A.half;
+      out.push(onSideRaised(K, A.side, A.x, [K.bar(0, -L, 0, L, -0.3, RAISE, stroke), K.bar(0, L, -head * 0.86, L - head, -0.3, RAISE, stroke), K.bar(0, L, head * 0.86, L - head, -0.3, RAISE, stroke)], w));
+    });
+    if (F.top) {
+      // on the top, standing up from it: nothing hangs, so it's a plain extrusion; on a tapered piece, turned onto its sloped top
+      const T = F.top, m = K.fuse(K.word("TOP", T.x - T.W / 2, T.y0, T.k, T.z - 0.3, T.z + RAISE, SIDE_TEXT.stroke, T.pitch));
+      out.push(T.ang ? K.tilt(m, T.x, T.z, T.ang) : m);
+    }
+    if (F.brand) {
+      const B = F.brand, parts = K.word(BRAND, B.W / 2 - B.tw, -2.5 * B.k, B.k, -0.3, RAISE, SIDE_TEXT.stroke, B.pitch);
+      if (B.bee) parts.push(...beeRaised(K, B.bee, -B.W / 2 + B.bee.w / 2, 0));
+      out.push(onSideRaised(K, B.side, B.x, parts, w));
+    }
+    return out.length ? K.fuse(out) : null;
+  }
+
+  /* The owner's text, raised as the name is: drawn on the -y face, and turned half round for the +y face. */
+  function customAdd(K, C, sizes) {
+    const P = C.placed;
+    return onSideRaised(K, P.side, P.x, K.word(C.text, -P.W / 2, -2.5 * P.k, P.k, -0.3, RAISE, SIDE_TEXT.stroke, P.pitch), sizes.w);
   }
 
   /* The arrows, TOP and the name, as planFaces placed them. Writing on a side is drawn on the -y face, reading from outside it,
      and turned half round about z for the +y face, so that it reads from outside that one too. */
-  function faceCuts(K, F, sizes) {
-    const Z0 = sizes.w / 2 - DEEP, Z1 = sizes.w / 2 + 1, out = [];
-    const onSide = (side, x, parts) => { const m = K.turn(K.fuse(parts), [90, 0, 0]); return K.at(side < 0 ? m : K.turn(m, [0, 0, 180]), [x, 0, 0]); };
-    if (F.brand) { const B = F.brand; out.push(onSide(B.side, B.x, K.word(BRAND, -B.W / 2, -2.5 * B.k, B.k, Z0, Z1, SIDE_TEXT.stroke, B.pitch))); }
-    F.arrows.forEach((A) => {
-      const { head, stroke } = ARROW, L = A.half;
-      out.push(onSide(A.side, A.x, [K.bar(0, -L, 0, L, Z0, Z1, stroke), K.bar(0, L, -head * 0.86, L - head, Z0, Z1, stroke), K.bar(0, L, head * 0.86, L - head, Z0, Z1, stroke)]));
-    });
-    if (F.top) {
-      const T = F.top, m = K.fuse(K.word("TOP", T.x - T.W / 2, T.y0, T.k, T.z - DEEP, T.z + 1, SIDE_TEXT.stroke, T.pitch));
-      out.push(T.ang ? K.tilt(m, T.x, T.z, T.ang) : m);      // on a tapered piece, turned onto its sloped top
-    }
-    return out;
-  }
-
   /* ---------- mounts ----------
      Every socket prints standing, its opening up. The DuvYagi's handle adapter, printed flat with its socket's roof
      bridged, snapped along the layers at that roof when the boom was pushed in. Standing, the walls run the whole way
@@ -1084,6 +1159,8 @@
     }
     const o = Object.assign({ bed: 256, fit: FIT, scale: 1, allowance: 0, gauge: true, notches: true, label: true, brand: true, lengths: true, customText: "", mount: "mast", screws: false, pilot: SCREW.pilot, nut: "standard" }, opts);
     const rods = rodsOf(design, o.fit), sizes = boomSizes(rods), warnings = [];
+    sizes.front = Math.max(FRONT, design.frontRoom || 0);      // a two-beam hub ending at its driven element runs on past it, for its taper
+    o.keepOut = keepOut(design, rods);
     // a vertical dipole's arm has no rods ahead of its one to taper over, so it's a level bar as tall as every tail (TAIL_H):
     // each half of the rod passes through more plastic than a Yagi's driven element, and the owner's tested clamp takes it
     if (YS.dipole && YS.dipole.isDipole(design)) { sizes.h = Math.max(sizes.h, Math.ceil(TAIL_H * 10) / 10); sizes.dipole = true; }
@@ -1095,13 +1172,18 @@
     if (sizes.h > bed.z) throw new Error(`The boom stands ${sizes.h} mm tall as it prints, and your printer's height is ${bed.z} mm.`);
     // the taper depends on where the first joint goes, and the first piece's lean on the bed on the taper, so plan again with room for it
     const layout = (b, cleanFirst) => {
-      let sections = planSections(rods, b, o.scale, sizes, 0, cleanFirst), taper = planTaper(rods, sections, sizes), less = 0;
+      let sections = planSections(rods, b, o.scale, sizes, 0, cleanFirst, o.wide), taper = planTaper(rods, sections, sizes), less = 0;
+      // a two-beam hub: its arms' stubs cover the sides where they'd go in, so it makes its own, through a stub's corner; drivenRoom
+      // keeps whether there's height for them
+      const noDE = () => { if (design.noDrivenScrews && !("drivenRoom" in taper)) { taper.drivenRoom = !!taper.drivenScrews; taper.drivenScrews = false; } };
+      noDE();
       for (let i = 0; i < 4; i++) {
         const over = leanLength(taper, sections[0], sizes.h) - (sections[0].x1 - sections[0].x0);
         if (sections.length === 1 || over <= less + 1e-6) break;
         less = over + 0.2;
-        sections = planSections(rods, b, o.scale, sizes, less, cleanFirst);
+        sections = planSections(rods, b, o.scale, sizes, less, cleanFirst, o.wide);
         taper = planTaper(rods, sections, sizes);
+        noDE();
       }
       return { sections, taper };
     };
@@ -1128,14 +1210,14 @@
     if (driven0 && sections.some((s) => s.next && s.next.t < driven0.x)) warnings.push("A joint falls behind the driven element, so the coax's groove stops at it. Tape the coax along the outside of the joint.");
     if (driven0 && driven0.x >= taper.end) warnings.push("The driven element isn't on the boom's first piece, so the boom doesn't widen for it, and its halves pass through less plastic. A bigger bed would put it there.");
     else if (driven0 && taper.capped) warnings.push(`The driven element is close to ${sections.length > 1 ? "the joint" : "the boom's front end"}, so the boom can only widen to ${Math.round(2 * taper.hzD)} mm there, and each half of it passes through ${taper.grip.toFixed(0)} mm of plastic.`);
-    if (o.screws && driven0 && !taper.drivenScrews) warnings.push("There's no room for screws in the driven element's halves, so they have none. The silicone in the window, or glue, holds them.");
+    if (o.screws && driven0 && !taper.drivenScrews && !design.noDrivenScrews) warnings.push("There's no room for screws in the driven element's halves, so they have none. The silicone in the window, or glue, holds them.");
     if (o.screws && sections.some((s) => s.next && s.next.through.length)) warnings.push("A rod through a joint's tongue has no screw hole, as the prongs are in the way. Glue it.");
     // what the other choice would do, so the page can say when corner to corner is worth trying
     let cornerPieces = null;
     if (!bed.corner) {
       try { cornerPieces = choose(Object.assign({}, bed, { corner: true })).sections.length; } catch (e) { cornerPieces = null; }
     }
-    const boom = rods[rods.length - 1].x - REAR + FRONT;
+    const boom = rods[rods.length - 1].x - REAR + (sizes.front || FRONT);
     if (boom > FLOPPY) warnings.push(`At ${Math.round(boom)} mm, a printed boom will sag and flex. A metal or fibreglass boom suits this better, and metal changes the tuning.`);
     if (sizes.w > BOOM_W) warnings.push(`These rods are thick, so the boom grows to ${sizes.w} x ${sizes.h} mm, a size nobody has printed and tried yet.`);
     // the gauge and the notches are separate choices; the notches use the gauge's layout, and its labels only if it's on
@@ -1153,6 +1235,27 @@
     if (custom) warnings.push(...custom.warnings);
     if (o.notches && !notches) warnings.push(`There's no clear ${CAL_SPAN} mm stretch on the first piece's top for the check notches, away from the rods and the driven element's window. To check the print's size instead, measure with calipers between the outsides of two rods' holes far apart, and compare with their spacing plus a hole's width.`);
     return { o, rods, sizes, sections, taper, gauge: gauge && gauge.fits ? gauge : null, notches, faces, lengths, custom, warnings, boom, bed, cornerPieces, onePiece: boom * o.scale + BRIM };
+  }
+
+  /**
+   * A straight piece with a joint's fork at its root and rods along it, made exactly as a boom's front piece is, with the same
+   * choices: the screws, each rod's length, the up arrows, Yagi Studio's name and the owner's text. A two-beam Yagi's arm
+   * (src/twobeam-parts.js) is one. plan: the boom's plan, for its sizes and options; rods: as rodsOf gives them, x out along the
+   * piece; prev: the joint, { t, bolts }; end: the piece's far end. Returns the solid, in the boom's frame, and any warnings.
+   */
+  function forkPiece(K, plan, rods, prev, end, opts) {
+    const o = Object.assign({}, plan.o, opts, { keepOut: [] }), sizes = plan.sizes, T = plan.taper, J = jointY(sizes.w);
+    const sec = { i: 1, x0: prev.t - JOINT.forkTip - prongTipR(J, prev.t), x1: end, prev: { t: prev.t, bolts: prev.bolts, through: [] }, next: null, wide: 2 * J.thick };
+    const warnings = [], name = o.pieceName || "the piece";
+    const lengths = o.lengths ? planRodLabels({ gap: 0 }, [sec], rods, sizes, T, o.screws, o.allowance) : null;
+    if (lengths && lengths.missed.length) warnings.push(`On ${name}, ${lengths.missed.join(" and ")} ${lengths.missed.length > 1 ? "have" : "has"} no length written beside ${lengths.missed.length > 1 ? "them" : "it"}: ${lengths.missed.length > 1 ? "they're" : "it's"} in the joint's fork. The Cut list has every length.`);
+    const withL = Object.assign({}, o, { lengthLabels: lengths });
+    const faces = planFaces([sec], rods, sizes, T, null, null, withL);
+    if (faces) warnings.push(...faces.warnings.map((w) => w.replace("the boom's", `${name}'s`)));
+    const custom = planCustom([sec], rods, sizes, T, null, null, withL, faces);
+    if (custom) warnings.push(...custom.warnings.map((w) => w.replace("the boom's", `${name}'s`)));
+    const solid = boomSection(K, sec, rods, sizes, { lengths, faces, custom, screws: o.screws, pilot: o.pilot, nut: o.nut });
+    return { solid, warnings };
   }
 
   /** How to lay a part on the bed, in words, when the file as it opens won't do. Files always lie along x. */
@@ -1390,7 +1493,7 @@
 
   Object.assign(YS, { PARTS: { MOUNTS, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, LETTERS, JOINT,
     // the fork-and-tongue joint's pieces, for another module's booms (src/twobeam-parts.js: a two-beam hub's arms)
-    joint: { y: jointY, tongue, fork, teardrop, hexUp, outerY, prongTipR } }, planParts, buildParts, partsNotes, mastBehind, loadManifold, partPlacing: placing });
+    joint: { y: jointY, tongue, tongueOutline, fork, teardrop, hexUp, outerY, prongTipR }, screwHole, SCREW_RELIEF, BRIM }, planParts, buildParts, partsNotes, forkPiece, mastBehind, loadManifold, partPlacing: placing });
   // a vertical dipole's arm: the closest it can stand to a 42 mm mast's middle in the clamp, and the arm for a design
   YS.ARM = { min: Math.ceil(mastBehind(42) + ARM_MIN), of: armOf };
   YS.PARTS.JOINT = JOINT;

@@ -1286,7 +1286,7 @@
       </div>
       <div class="col">
         <section class="card grow tall-md" aria-label="Preview">
-          <div class="head"><h2 id="p-title">Preview</h2><span class="note">Drag to turn</span></div>
+          <div class="head"><h2 id="p-title">Preview</h2><span class="note">Drag to turn, scroll to zoom, double-click for the whole part</span></div>
           <div class="canvas-box" style="margin:4px"><canvas id="p-view" aria-label="A picture of the part, as it sits on the printer's bed"></canvas></div>
         </section>
       </div>
@@ -1430,6 +1430,7 @@
   }
 
   /* The part, drawn back to front with flat shading: enough to see what it is, and with no library. */
+  let zoom = null;      // the preview's zoom, from A.zoomView
   function drawPart() {
     const c = $("#p-view");
     if (!c) return;
@@ -1448,7 +1449,8 @@
       const a = x * cy - y * sy, b = x * sy + y * cy;
       return [a, b * sp + z * cp, -b * cp + z * sp];
     };
-    const reach = Math.hypot(p.size[0], p.size[1], p.size[2]) / 2 || 1, k = 0.94 * Math.min(W, H) / (2 * reach);
+    if (zoom) zoom.check();
+    const Z = zoom || { z: 1, ox: 0, oy: 0 }, reach = Math.hypot(p.size[0], p.size[1], p.size[2]) / 2 || 1, k = Z.z * 0.94 * Math.min(W, H) / (2 * reach);
     const tris = p.mesh.t.map((t) => {
       const q = t.map(view), u = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], w = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
       const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
@@ -1458,7 +1460,7 @@
       const v = Math.round(90 + 130 * Math.max(0, t.light)), col = `rgb(${v},${Math.round(v * 0.86)},${Math.round(v * 0.55)})`;
       g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 0.5;
       g.beginPath();
-      t.q.forEach((a, i) => { const x = W / 2 + a[0] * k, y = H / 2 - a[1] * k; if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      t.q.forEach((a, i) => { const x = W / 2 + Z.ox + a[0] * k, y = H / 2 + Z.oy - a[1] * k; if (i) g.lineTo(x, y); else g.moveTo(x, y); });
       g.closePath(); g.fill(); g.stroke();
     });
   }
@@ -1521,6 +1523,7 @@
         drawPart();
       });
       c.addEventListener("pointerup", () => { from = null; });
+      zoom = A.zoomView(c, drawPart, () => { const R = PRINT.result; return R && PRINT.key === printKey() ? R.parts[PRINT.shown] : null; });
       c.style.touchAction = "none";
       c.style.width = "100%"; c.style.height = "100%";
       if (root.ResizeObserver) new ResizeObserver(() => { if (S.view === "print") drawPart(); }).observe(c.parentElement);

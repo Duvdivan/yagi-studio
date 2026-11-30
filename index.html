@@ -11924,6 +11924,28 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   };
 
   /**
+   * Zoom for a part's preview drawn on a canvas (the owner, 2026-11-29): the mouse wheel zooms toward the point under the
+   * pointer, so any end of a long boom can be looked at closely, and a double click goes back to the whole part. Returns the
+   * view's state, which the drawing applies as screen = middle + (ox, oy) + z times its own scale. A new part (part()) starts
+   * whole again.
+   */
+  A.zoomView = (c, draw, part) => {
+    const st = { z: 1, ox: 0, oy: 0, of: null };
+    st.check = () => { const p = part(); if (p !== st.of) { st.of = p; st.z = 1; st.ox = 0; st.oy = 0; } };
+    c.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const r = c.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1);
+      const z = Math.max(1, Math.min(20, st.z * Math.exp(-dy * 0.0015)));
+      // the point under the pointer stays there
+      st.ox = z === 1 ? 0 : mx - (mx - st.ox) * z / st.z; st.oy = z === 1 ? 0 : my - (my - st.oy) * z / st.z; st.z = z;
+      draw();
+    }, { passive: false });
+    c.addEventListener("dblclick", () => { st.z = 1; st.ox = 0; st.oy = 0; draw(); });
+    return st;
+  };
+
+  /**
    * Wires a number box: updates as you type, commits on Enter or leaving the box, and steps with the
    * arrow keys (0.1; Shift 1; Alt 0.01). Returns nothing; get and set work on the live model.
    */
@@ -13096,8 +13118,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         view3d.sizeBy = S.patternSize || "power";
         view3d.update(d, m, S.detail.pattern, colors());
         $("#gl-note").textContent = view3d.sizeBy === "db"
-          ? `Peak ${fmt(view3d.peak, 1)} dBi. Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Orange rods carry the most current. Drag to turn.`
-          : `Peak ${fmt(view3d.peak, 1)} dBi. Size in proportion to power: 3 dB down is half the reach. Orange rods carry the most current. Drag to turn.`;
+          ? `Peak ${fmt(view3d.peak, 1)} dBi. Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Orange rods carry the most current. Drag to turn, scroll to zoom.`
+          : `Peak ${fmt(view3d.peak, 1)} dBi. Size in proportion to power: 3 dB down is half the reach. Orange rods carry the most current. Drag to turn, scroll to zoom.`;
       } else {
         $("#gl-note").textContent = "3D needs WebGL, which this browser has turned off. The Cuts view shows the same pattern.";
       }
@@ -15271,7 +15293,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       </div>
       <div class="col">
         <section class="card grow tall-md" aria-label="Preview">
-          <div class="head"><h2 id="p-title">Preview</h2><span class="note">Drag to turn</span></div>
+          <div class="head"><h2 id="p-title">Preview</h2><span class="note">Drag to turn, scroll to zoom, double-click for the whole part</span></div>
           <div class="canvas-box" style="margin:4px"><canvas id="p-view" aria-label="A picture of the part, as it sits on the printer's bed"></canvas></div>
         </section>
       </div>
@@ -15415,6 +15437,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   }
 
   /* The part, drawn back to front with flat shading: enough to see what it is, and with no library. */
+  let zoom = null;      // the preview's zoom, from A.zoomView
   function drawPart() {
     const c = $("#p-view");
     if (!c) return;
@@ -15433,7 +15456,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const a = x * cy - y * sy, b = x * sy + y * cy;
       return [a, b * sp + z * cp, -b * cp + z * sp];
     };
-    const reach = Math.hypot(p.size[0], p.size[1], p.size[2]) / 2 || 1, k = 0.94 * Math.min(W, H) / (2 * reach);
+    if (zoom) zoom.check();
+    const Z = zoom || { z: 1, ox: 0, oy: 0 }, reach = Math.hypot(p.size[0], p.size[1], p.size[2]) / 2 || 1, k = Z.z * 0.94 * Math.min(W, H) / (2 * reach);
     const tris = p.mesh.t.map((t) => {
       const q = t.map(view), u = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], w = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
       const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
@@ -15443,7 +15467,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const v = Math.round(90 + 130 * Math.max(0, t.light)), col = `rgb(${v},${Math.round(v * 0.86)},${Math.round(v * 0.55)})`;
       g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 0.5;
       g.beginPath();
-      t.q.forEach((a, i) => { const x = W / 2 + a[0] * k, y = H / 2 - a[1] * k; if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      t.q.forEach((a, i) => { const x = W / 2 + Z.ox + a[0] * k, y = H / 2 + Z.oy - a[1] * k; if (i) g.lineTo(x, y); else g.moveTo(x, y); });
       g.closePath(); g.fill(); g.stroke();
     });
   }
@@ -15506,6 +15530,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         drawPart();
       });
       c.addEventListener("pointerup", () => { from = null; });
+      zoom = A.zoomView(c, drawPart, () => { const R = PRINT.result; return R && PRINT.key === printKey() ? R.parts[PRINT.shown] : null; });
       c.style.touchAction = "none";
       c.style.width = "100%"; c.style.height = "100%";
       if (root.ResizeObserver) new ResizeObserver(() => { if (S.view === "print") drawPart(); }).observe(c.parentElement);
@@ -15669,7 +15694,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       if (view3d && view3d.gl) {
         view3d.sizeBy = sizeBy;
         view3d.update(d, m, S.detail.pattern, { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, patHigh: T.s1, surface: T.panel });
-        $("#tb-pnote").textContent = sizeBy === "power" ? "Size in proportion to power: 3 dB down is half the reach. Drag to turn." : "Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Drag to turn.";
+        $("#tb-pnote").textContent = sizeBy === "power" ? "Size in proportion to power: 3 dB down is half the reach. Drag to turn, scroll to zoom." : "Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Drag to turn, scroll to zoom.";
       } else $("#tb-pnote").textContent = "3D needs WebGL, which this browser has turned off. From above shows the same pattern.";
     } else if (m.cuts) {
       YS.drawPolar($("#tb-polar"), { title: "Horizon, from above (dB, arm A to the right)", ref: m.gainDbi, series: [{ name: "Horizon", color: T.s1, angles: m.cuts.angles, db: m.cuts.h }] });
@@ -15797,7 +15822,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
           <p class="note">The hub is a Yagi boom along the line between the arms, so the mount for its tail is the same as for any Yagi Studio boom. Each arm slides onto a tongue on the hub with the fork of Yagi Studio's tested boom joint, and two M3 bolts. The arms are made as a boom's front piece is, so they have the same screws, lengths and writing; Yagi Studio's bee and name go on the hub, your text on the arms. The driven element's halves have no screws: the arms' stubs cover the hub's sides there.</p>
           <div id="tb-p-warn" class="stack"></div>
           <div id="tb-p-files" class="stack"></div></div></div>
-        <div class="card"><div class="head"><h2 id="tb-p-title">Preview</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="tb-p-view"></canvas></div><p class="note">Drag to turn.</p></div></div>
+        <div class="card"><div class="head"><h2 id="tb-p-title">Preview</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="tb-p-view" aria-label="The part. Drag to turn, scroll to zoom."></canvas></div><p class="note">Drag to turn, scroll to zoom, double-click for the whole part.</p></div></div>
       </div></div>`;
       const PR = SH().PRINT, changed = () => { syncOptions(); stale(); };
       $("#tb-p-run").onclick = run;
@@ -15817,6 +15842,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       c.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, yaw, pitch]; c.setPointerCapture(e.pointerId); });
       c.addEventListener("pointermove", (e) => { if (!drag) return; yaw = drag[2] + (e.clientX - drag[0]) * 0.01; pitch = Math.max(-1.5, Math.min(1.5, drag[3] + (e.clientY - drag[1]) * 0.01)); drawPart(); });
       c.addEventListener("pointerup", () => { drag = null; });
+      zoom = A.zoomView(c, drawPart, () => printed && printed.R.parts[shown]);
       c.style.touchAction = "none";
     },
     show() { syncOptions(); stale(); drawPart(); },
@@ -15868,6 +15894,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       drawPart();
     } catch (e) { st.textContent = "Couldn't make the parts: " + e.message; }
   }
+  let zoom = null;      // the preview's zoom, from A.zoomView
   function drawPart() {
     const c = $("#tb-p-view");
     if (!c) return;
@@ -15879,7 +15906,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     if (!p) return;
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), ctr = p.size.map((v) => v / 2);
     const view = (v) => { const x = v[0] - ctr[0], y = v[1] - ctr[1], z = v[2] - ctr[2], a = x * cy - y * sy, b = x * sy + y * cy; return [a, b * sp + z * cp, -b * cp + z * sp]; };
-    const k = 0.94 * Math.min(W, H) / (Math.hypot(...p.size) || 1);
+    if (zoom) zoom.check();
+    const Z = zoom || { z: 1, ox: 0, oy: 0 }, k = Z.z * 0.94 * Math.min(W, H) / (Math.hypot(...p.size) || 1);
     p.mesh.t.map((t) => {
       const q = t.map(view), u = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], w = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
       const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
@@ -15887,7 +15915,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     }).filter((t) => t.front > 0).sort((a, b) => a.depth - b.depth).forEach((t) => {
       const v = Math.round(90 + 130 * Math.max(0, t.light));
       g.fillStyle = `rgb(${v},${Math.round(v * 0.86)},${Math.round(v * 0.55)})`;
-      g.beginPath(); t.q.forEach((q, i) => (i ? g.lineTo : g.moveTo).call(g, W / 2 + q[0] * k, H / 2 - q[1] * k)); g.closePath(); g.fill();
+      g.beginPath(); t.q.forEach((q, i) => (i ? g.lineTo : g.moveTo).call(g, W / 2 + Z.ox + q[0] * k, H / 2 + Z.oy - q[1] * k)); g.closePath(); g.fill();
     });
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);

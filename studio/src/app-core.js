@@ -146,6 +146,28 @@
   };
 
   /**
+   * Zoom for a part's preview drawn on a canvas (the owner, 2026-11-29): the mouse wheel zooms toward the point under the
+   * pointer, so any end of a long boom can be looked at closely, and a double click goes back to the whole part. Returns the
+   * view's state, which the drawing applies as screen = middle + (ox, oy) + z times its own scale. A new part (part()) starts
+   * whole again.
+   */
+  A.zoomView = (c, draw, part) => {
+    const st = { z: 1, ox: 0, oy: 0, of: null };
+    st.check = () => { const p = part(); if (p !== st.of) { st.of = p; st.z = 1; st.ox = 0; st.oy = 0; } };
+    c.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const r = c.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1);
+      const z = Math.max(1, Math.min(20, st.z * Math.exp(-dy * 0.0015)));
+      // the point under the pointer stays there
+      st.ox = z === 1 ? 0 : mx - (mx - st.ox) * z / st.z; st.oy = z === 1 ? 0 : my - (my - st.oy) * z / st.z; st.z = z;
+      draw();
+    }, { passive: false });
+    c.addEventListener("dblclick", () => { st.z = 1; st.ox = 0; st.oy = 0; draw(); });
+    return st;
+  };
+
+  /**
    * Wires a number box: updates as you type, commits on Enter or leaving the box, and steps with the
    * arrow keys (0.1; Shift 1; Alt 0.01). Returns nothing; get and set work on the live model.
    */

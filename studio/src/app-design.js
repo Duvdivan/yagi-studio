@@ -553,8 +553,8 @@
         view3d.sizeBy = S.patternSize || "power";
         view3d.update(d, m, S.detail.pattern, colors());
         $("#gl-note").textContent = view3d.sizeBy === "db"
-          ? `Peak ${fmt(view3d.peak, 1)} dBi. Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Orange rods carry the most current. Drag to turn.`
-          : `Peak ${fmt(view3d.peak, 1)} dBi. Size in proportion to power: 3 dB down is half the reach. Orange rods carry the most current. Drag to turn.`;
+          ? `Peak ${fmt(view3d.peak, 1)} dBi. Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Orange rods carry the most current. Drag to turn, scroll to zoom.`
+          : `Peak ${fmt(view3d.peak, 1)} dBi. Size in proportion to power: 3 dB down is half the reach. Orange rods carry the most current. Drag to turn, scroll to zoom.`;
       } else {
         $("#gl-note").textContent = "3D needs WebGL, which this browser has turned off. The Cuts view shows the same pattern.";
       }

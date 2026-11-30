@@ -41,10 +41,10 @@
     if (OPT.goals && OPT.goals.forDesign === d.name && OPT.goals.bandWas !== d.f0 + ":" + d.band) {
       // the target or the band moved, so what's searched follows it
       const lam = 299792.458 / d.f0;
-      Object.assign(OPT.goals, { band: d.band.slice(), bandWas: d.f0 + ":" + d.band, minGap: Math.round(0.05 * lam), boomFrom: Math.round(0.4 * lam), boomTo: Math.round(2 * lam) });
+      Object.assign(OPT.goals, { band: d.band.slice(), bandWas: d.f0 + ":" + d.band, margin: YS.marginFor(d.f0), minGap: Math.round(0.05 * lam), boomFrom: Math.round(0.4 * lam), boomTo: Math.round(2 * lam) });
     }
     if (!OPT.goals || OPT.goals.forDesign !== d.name) {
-      OPT.goals = { forDesign: d.name, band: d.band.slice(), bandWas: d.f0 + ":" + d.band, fbMin: 15, swrMax: 1.5, boomMax: Math.round(YS.boomLength(d)), limitBoom: true,
+      OPT.goals = { forDesign: d.name, band: d.band.slice(), bandWas: d.f0 + ":" + d.band, fbMin: 15, swrMax: 1.5, margin: YS.marginFor(d.f0), boomMax: Math.round(YS.boomLength(d)), limitBoom: true,
         favor: "gain", changeLengths: true, changeSpacing: true, minGap: Math.round(0.05 * 299792.458 / d.f0), range: "near", effort: "normal", locks: {},
         rodsFrom: 4, rodsTo: 8, boomFrom: Math.round(0.4 * 299792.458 / d.f0), boomTo: Math.round(2 * 299792.458 / d.f0), boomSteps: 6 };
     }
@@ -66,7 +66,7 @@
   /** The goals in a line, for the screens that show them. */
   function goalsLine() {
     const g = goals();
-    return `${fmt(FIND.target, 2)} dBd or more, ${FAVOR_NAMES[g.favor]}. SWR under ${fmt(g.swrMax, 2)} and F/B over ${fmt(g.fbMin, 1)} dB across ${fmt(g.band[0], 3)} to ${fmt(g.band[1], 3)} MHz.`;
+    return `${fmt(FIND.target, 2)} dBd or more, ${FAVOR_NAMES[g.favor]}. SWR under ${fmt(g.swrMax, 2)} and F/B over ${fmt(g.fbMin, 1)} dB across ${fmt(g.band[0], 3)} to ${fmt(g.band[1], 3)} MHz${g.margin > 0 ? ` and ${fmt(g.margin, 1)} MHz past each end` : ""}.`;
   }
 
   /** How the design open now does against the goals, across the band. */
@@ -75,7 +75,10 @@
     const rows = S.rows || [];
     const inBand = rows.filter((r) => r.f >= g.band[0] && r.f <= g.band[1]);
     if (!inBand.length) return null;
-    return { worstGain: Math.min.apply(null, inBand.map((r) => r.gainDbd)), worstSwr: Math.max.apply(null, inBand.map((r) => r.swr)), minFb: Math.min.apply(null, inBand.map((r) => r.fb)), boom: YS.boomLength(d) };
+    const m = g.margin || 0, wide = rows.filter((r) => r.f >= g.band[0] - m - 1e-6 && r.f <= g.band[1] + m + 1e-6);
+    return { worstGain: Math.min.apply(null, inBand.map((r) => r.gainDbd)), worstSwr: Math.max.apply(null, inBand.map((r) => r.swr)), minFb: Math.min.apply(null, inBand.map((r) => r.fb)),
+      limitSwr: Math.max.apply(null, wide.map((r) => r.swr)), limitFb: Math.min.apply(null, wide.map((r) => r.fb)),
+      worstReal: Math.min.apply(null, inBand.map((r) => r.gainDbd + 10 * Math.log10(Math.max(1 - ((r.swr - 1) / (r.swr + 1)) ** 2, 1e-6)))), boom: YS.boomLength(d) };
   }
   // A polish works at draft accuracy and finishes finer, and a design polished right up to a limit can read a hair past it at
   // the accuracy on show: 1.51 against 1.50. That's within the model's own accuracy, so it still counts as meeting it.
@@ -84,8 +87,12 @@
     const g = goals(), out = [];
     if (!c) return out;
     if (c.worstGain < FIND.target - SLACK.gain) out.push(`its gain dips to ${fmt(c.worstGain, 2)} dBd, under your ${fmt(FIND.target, 2)}`);
+    // the limits hold past the band's ends too, by the margin, when the figures for it are there
+    const past = g.margin > 0 ? ` within ${fmt(g.margin, 1)} MHz of your band` : "";
     if (c.worstSwr > g.swrMax + SLACK.swr) out.push(`SWR reaches ${fmt(c.worstSwr, 2)}, over your ${fmt(g.swrMax, 2)}`);
+    else if (c.limitSwr > g.swrMax + SLACK.swr) out.push(`SWR reaches ${fmt(c.limitSwr, 2)}${past}, over your ${fmt(g.swrMax, 2)}`);
     if (c.minFb < g.fbMin - SLACK.fb) out.push(`F/B drops to ${fmt(c.minFb, 1)} dB, under your ${fmt(g.fbMin, 1)}`);
+    else if (c.limitFb < g.fbMin - SLACK.fb) out.push(`F/B drops to ${fmt(c.limitFb, 1)} dB${past}, under your ${fmt(g.fbMin, 1)}`);
     return out;
   }
 
@@ -119,6 +126,7 @@
             <div class="field-grid plan-four">
               <div class="field"><label for="w-swr">SWR under, across the band ${A.help("swr")}</label><input class="num" id="w-swr" inputmode="decimal"></div>
               <div class="field"><label for="w-fb">F/B over, dB ${A.help("fb")}</label><input class="num" id="w-fb" inputmode="decimal"></div>
+              <div class="field"><label for="w-margin">and past the band, ± MHz ${A.help("margin")}</label><input class="num" id="w-margin" inputmode="decimal"></div>
               <div class="field" id="w-top-wrap"><label for="w-top">Longest boom, mm</label><input class="num" id="w-top" inputmode="decimal" placeholder="any"></div>
               <div class="field"><label for="w-gap">Closest rods, mm</label><input class="num" id="w-gap" inputmode="decimal"></div>
             </div>
@@ -242,6 +250,7 @@
     $("#w-favor").onchange = (e) => { g().favor = e.target.value; syncGoals(); };
     A.bindNum($("#w-swr"), { get: () => g().swrMax, min: 1.01, max: 20, decimals: 2, set: (v) => { g().swrMax = v; } });
     A.bindNum($("#w-fb"), { get: () => g().fbMin, min: 0, max: 60, decimals: 1, set: (v) => { g().fbMin = v; } });
+    A.bindNum($("#w-margin"), { get: () => g().margin, min: 0, max: 100, decimals: 1, set: (v) => { g().margin = v; } });
     A.bindNum($("#w-top"), Object.assign(optionalNum(() => FIND.boomTop, (v) => { FIND.boomTop = v; }), { decimals: 0 }));
     A.bindNum($("#w-gap"), { get: () => g().minGap, min: 1, decimals: 0, set: (v) => { g().minGap = v; } });
     A.bindNum($("#w-rod"), { get: rodSize, min: 0.1, max: 100, decimals: 3, set: (v) => { FIND.rod = v; FIND.rodFor = S.design.name; } });
@@ -297,7 +306,7 @@
       : dip
       ? `<li><b>It sizes the dipole.</b> The rod's length, and the hairpin and capacitor that match it, for the best SWR across your band, with the mast in the model.</li><li><b>You open it.</b> See its pattern round the mast, change anything by hand, and print its arm on the 3D print tab.</li>`
       : `<li><b>It finds.</b> A quick search for each number of rods: the design that reaches your gain within your limits, as you asked.</li><li><b>It polishes.</b> Each one found is then tuned carefully, so what you open is finished, not rough. You can watch the rods move as it works.</li><li><b>You choose.</b> Open the one you like. You can still change any rod by hand, and polish it again.</li>`;
-    ["#w-f0", "#w-lo", "#w-hi", "#w-gain", "#w-to", "#w-swr", "#w-fb", "#w-top", "#w-gap", "#w-rod", "#w-driven"].forEach((q) => { const i = $(q); if (i && document.activeElement !== i) i._refresh(); });
+    ["#w-f0", "#w-lo", "#w-hi", "#w-gain", "#w-to", "#w-swr", "#w-fb", "#w-margin", "#w-top", "#w-gap", "#w-rod", "#w-driven"].forEach((q) => { const i = $(q); if (i && document.activeElement !== i) i._refresh(); });
     $("#w-favor").value = g.favor;
     $("#w-top-wrap").hidden = g.favor === "gain";
     $("#w-metal").value = rodMetal();
@@ -361,7 +370,7 @@
       const settings = {};
       ["f0", "z0", "polarization", "endCap", "feedWire", "boomFace", "mast", "cable", "ground", "radio"].forEach((k) => { if (d[k] !== undefined) settings[k] = JSON.parse(JSON.stringify(d[k])); });
       const res = await YS.findForGain(A.pool, { f0: d.f0, d: rodSize(), material: rodMetal(), gap: d.gap, driven: { d: drivenSize(), material: drivenMetal() }, settings },
-        { band: g.band.slice(), fbMin: g.fbMin, swrMax: g.swrMax, minGap: g.minGap, changeLengths: true, changeSpacing: true, seed: 7, favor: g.favor, gainMax: FIND.gainTo, boomTop: FIND.boomTop }, FIND.target, {
+        { band: g.band.slice(), fbMin: g.fbMin, swrMax: g.swrMax, margin: g.margin, minGap: g.minGap, changeLengths: true, changeSpacing: true, seed: 7, favor: g.favor, gainMax: FIND.gainTo, boomTop: FIND.boomTop }, FIND.target, {
           cancelled: () => OPT.cancel,
           onProgress: (p) => {
             FIND.rows = p.rows.slice();
@@ -415,7 +424,7 @@
   /** The polished one that best fits what was asked: of those meeting every limit, the shortest boom or the best of what's favoured. */
   function bestFit() {
     const g = goals(), done = (OPT.list || []).map((e, i) => ({ e, i })).filter(({ e }) => e.state === "polished");
-    const meets = done.filter(({ e }) => !shortfalls({ worstGain: e.polished.parts.worstGain, worstSwr: e.polished.parts.worstSwr, minFb: e.polished.parts.minFb }).length);
+    const meets = done.filter(({ e }) => !shortfalls(e.polished.parts).length);
     const pool = meets.length ? meets : done;
     if (!pool.length) return -1;
     const score = ({ e }) => { const p = e.polished.parts; return g.favor === "swr" ? p.worstSwr : g.favor === "fb" ? -p.minFb : g.favor === "both" ? p.worstSwr - p.minFb / 20 : YS.boomLength(e.polished.design); };
@@ -668,6 +677,8 @@
         ${cmp("Worst gain, dBd", c && c.worstGain, R.parts.worstGain, 2, true)}
         ${cmp("Worst SWR", c && c.worstSwr, R.parts.worstSwr, 2, false)}
         ${cmp("Lowest F/B, dB", c && c.minFb, R.parts.minFb, 1, true)}
+        ${R.parts.limitSwr !== undefined && goals().margin > 0 ? cmp(`Worst SWR, band ± ${fmt(goals().margin, 1)} MHz`, c && c.limitSwr, R.parts.limitSwr, 2, false) + cmp(`Lowest F/B, band ± ${fmt(goals().margin, 1)} MHz`, c && c.limitFb, R.parts.limitFb, 1, true) : ""}
+        ${cmp("Gain at the radio, dBd", c && c.worstReal, R.parts.worstReal, 2, true)}
         ${cmp("Boom, mm", c && c.boom, boom, 1, false)}
       </tbody></table></div>
       <div class="row">
@@ -781,7 +792,7 @@
     const started = performance.now();
     try {
       const res = await YS.exploreBooms(A.pool, { f0: d.f0, d: rodSize(), material: rodMetal(), gap: d.gap, driven: { d: drivenSize(), material: drivenMetal() } },
-        { band: g.band, fbMin: g.fbMin, swrMax: g.swrMax, minGap: g.minGap, changeLengths: true, changeSpacing: true, seed: 7 },
+        { band: g.band, fbMin: g.fbMin, swrMax: g.swrMax, margin: g.margin, minGap: g.minGap, changeLengths: true, changeSpacing: true, seed: 7 },
         { rods, booms, gens: 90 }, {
           cancelled: () => OPT.cancel,
           onProgress: (p) => {

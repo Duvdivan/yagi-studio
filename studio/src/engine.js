@@ -105,6 +105,17 @@
     return fs.filter((f, i) => i === 0 || f - fs[i - 1] > 1e-6);
   }
 
+  /* How far past each end of the band the SWR and F/B limits still hold, as a part of the target frequency: room for a build
+     that comes out a little off the model, which a driven element trimmed on a VNA can't fully take back, as it moves the SWR's
+     valley but not the F/B. Without it the search spends every bit of margin on gain and leaves the limits on a knife edge. */
+  const MARGIN = 0.005;
+  const marginFor = (f0) => Math.round(MARGIN * f0 * 10) / 10;
+  /** The two frequencies just outside the band where the limits must still hold, or none. */
+  function wideFreqs(goals, f0) {
+    const m = goals.margin === undefined || goals.margin === null ? marginFor(f0) : goals.margin;
+    return m > 0 ? [goals.band[0] - m, goals.band[1] + m] : [];
+  }
+
   function makeContext(design, goals) {
     const solver = YS.toSolver(design);
     const lam = 299792.458 / design.f0;
@@ -128,7 +139,8 @@
       base: solver,
       vars,
       freqs: bandFreqs(goals.band, design.f0),
-      goals: { fbMin: goals.fbMin, swrMax: goals.swrMax, fbWeight: 0.15, swrWeight: 3, gainWeight: 1,
+      wide: wideFreqs(goals, design.f0),
+      goals: { band: goals.band.slice(), fbMin: goals.fbMin, swrMax: goals.swrMax, fbWeight: 0.15, swrWeight: 3, gainWeight: 1,
         boomMax: goals.boomMax || 0, boomFixed: goals.boomFixed || 0, minGap: goals.minGap,
         lam, favor: goals.favor || "gain", gainMin: goals.gainMin || 0, gainMax: goals.gainMax || 0 },
       counts: YS.buildWires(solver, { quality: "draft" }).map((w) => w.m),
@@ -233,7 +245,8 @@
     start.band = goals.band;
     start.gap = template.gap;
     const res = await optimise(pool, start, Object.assign({}, goals, { boomFixed: top ? 0 : boom, boomMax: top || 0, range: "wide" }), { gens, patience: 30, polish: 80 }, { cancelled: hooks.cancelled });
-    return { rods: n, boom: top ? YS.boomLength(res.design) : boom, gain: res.parts.worstGain, swr: res.parts.worstSwr, fb: res.parts.minFb, cost: res.parts.cost, design: res.design };
+    // swr and fb are the worst across the band and its margin, as those are what the limits hold to
+    return { rods: n, boom: top ? YS.boomLength(res.design) : boom, gain: res.parts.worstGain, swr: res.parts.limitSwr, fb: res.parts.limitFb, cost: res.parts.cost, design: res.design };
   }
 
   /** The best gain each (rods, boom) pair can hold over the band: for picking the shortest boom. */
@@ -441,5 +454,5 @@
     }
   }
 
-  Object.assign(YS, { Pool, optimise, exploreBooms, findForGain, applyToDesign, makeContext, bandFreqs, NanoVNA });
+  Object.assign(YS, { Pool, optimise, exploreBooms, findForGain, applyToDesign, makeContext, bandFreqs, marginFor, NanoVNA });
 })(typeof globalThis !== "undefined" ? globalThis : this);

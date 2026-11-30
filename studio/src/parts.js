@@ -529,12 +529,17 @@
       m = (want - h2) / (end - driven.x);
       const most = Math.tan(TAPER_MAX * Math.PI / 180);
       if (m > most) { m = most; capped = true; }
+      // A capped top (a two-beam hub) that would still be lower than the tail at the socket's mouth slopes more, so it reaches the
+      // tail's height right there: no step up in the middle of its top, or of the gauge's V along it (the owner, 2026-11-29).
+      // It bends there as a Yagi's boom does, so the gauge stays on top; a hub that's as tall sooner bends in front of the mouth.
+      const tail = Math.max(TAIL_H, 2 * (h2 + m * (end - driven.x))), need = (tail / 2 - h2) / (end - MOUTH);
+      if (sizes.capTop && need > m) { m = Math.min(need, most); capped = m === most; }
       win = Math.min(WINDOW[1], Math.max(WINDOW_SHORT, 2 * (h2 + m * (end - driven.x)) - sizes.h));
     }
     const hz = (x) => h2 + m * Math.max(0, end - x), zb = (x) => -hz(x);
     const Ht = m ? Math.max(TAIL_H, 2 * hz(driven.x)) : 2 * h2, top = zb(MOUTH) + Ht;      // the tail's height, and its top at the mouth
     // where a capped top bends: where the boom is as tall as the tail, if that's in front of the socket's mouth
-    const xc = m && sizes.capTop ? end - (Ht / 2 - h2) / m : null, xk = xc !== null && xc > MOUTH ? xc : null;
+    const xc = m && sizes.capTop ? end - (Ht / 2 - h2) / m : null, xk = xc !== null && xc > MOUTH + 0.5 ? xc : null;      // one that meets the tail at the mouth bends there, as uncapped
     const zt = (x) => (x < (xk !== null ? xk : MOUTH) ? zb(x) + Ht : hz(x));
     const t = { m, end, ang: Math.atan(m) * 180 / Math.PI, hz, zb, zt, xk, Ht, top, win, capped, dipole: !!sizes.dipole, half: Math.max(hz(REAR), top), peak: Math.max(sizes.h, Ht, xk !== null ? 0 : 2 * hz(MOUTH)) };
     if (driven && driven.x < end) {

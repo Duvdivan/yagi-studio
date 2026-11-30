@@ -2878,21 +2878,35 @@ input::placeholder { color: var(--muted); opacity: .75; }
   const RL_ENOUGH = 34;       // dB of return loss, SWR 1.04: no one can build or measure a better match than this
   const FB_ENOUGH = 40;       // dB of F/B: past this it's a sharp null that the mast or a bent rod will fill in
   const FAVOR_BOOM = 1.5;     // dB a wavelength of boom has to earn, so that it doesn't grow for nothing
+  const FB_WORTH = 0.05;      // dB of gain that each dB of F/B is worth, once the limits hold: 10 dB more F/B for 0.5 dB of gain
+  const FB_COUNTS = 30;       // dB of F/B: past this it's a sharp null behind that the mast and the roof will fill in
   /* SWR as return loss, dB, so that it can be set beside F/B. */
   const returnLoss = (swr) => -20 * Math.log10(Math.max((swr - 1) / (swr + 1), 1e-3));
 
+  /* Gain as it reaches the radio: the solver's gain already counts the power lost in the rods (its efficiency), and this
+     takes off the power the SWR sends back down the cable too, so a better match and a better efficiency both raise it. */
+  const realGain = (r) => r.gainDbd + 10 * Math.log10(Math.max(1 - ((r.swr - 1) / (r.swr + 1)) ** 2, 1e-6));
+
   const costParts = (ctx, run, s) => {
     const g = ctx.goals;
-    let worstGain = Infinity, worstSwr = 0, minFb = Infinity, penalty = 0;
+    let worstGain = Infinity, worstSwr = 0, minFb = Infinity, worstReal = Infinity, limitSwr = 0, limitFb = Infinity, penalty = 0;
     const at = run.fixed(s);
-    for (const f of ctx.freqs) {
-      const r = at(f);
-      if (r.gainDbd < worstGain) worstGain = r.gainDbd;
-      if (r.swr > worstSwr) worstSwr = r.swr;
-      if (r.fb < minFb) minFb = r.fb;
+    // the limits hold across the band and its margin either side, ctx.wide, so that a build a little off still keeps them
+    for (const f of ctx.freqs.concat(ctx.wide || [])) {
+      const r = at(f), inBand = f >= g.band[0] - 1e-6 && f <= g.band[1] + 1e-6;
+      if (inBand) {
+        if (r.gainDbd < worstGain) worstGain = r.gainDbd;
+        if (r.swr > worstSwr) worstSwr = r.swr;
+        if (r.fb < minFb) minFb = r.fb;
+        const real = realGain(r);
+        if (real < worstReal) worstReal = real;
+      }
+      if (r.swr > limitSwr) limitSwr = r.swr;
+      if (r.fb < limitFb) limitFb = r.fb;
       if (r.swr > g.swrMax) penalty += g.swrWeight * Math.min(r.swr - g.swrMax, 30);
       if (r.fb < g.fbMin) penalty += g.fbWeight * (g.fbMin - r.fb);
     }
+    const figures = { worstGain, worstSwr, minFb, limitSwr, limitFb, worstReal };
     // rods packed very closely break the model's assumptions and are hard to build
     for (let i = 0; i + 1 < s.elements.length; i++) {
       const gap = s.elements[i + 1].x - s.elements[i].x;
@@ -2902,14 +2916,16 @@ input::placeholder { color: var(--muted); opacity: .75; }
       // the gain and the limits come first: a design that misses one always loses to one that meets them all
       if (worstGain < g.gainMin) penalty += FAVOR_GAIN * (g.gainMin - worstGain);
       if (g.gainMax && worstGain > g.gainMax) penalty += FAVOR_GAIN * (worstGain - g.gainMax);
-      if (penalty > 0) return { worstGain, worstSwr, minFb, cost: FAVOR_UNMET + penalty };
+      if (penalty > 0) return Object.assign(figures, { cost: FAVOR_UNMET + penalty });
       const rl = Math.min(returnLoss(worstSwr), RL_ENOUGH), fb = Math.min(minFb, FB_ENOUGH);
       const aim = g.favor === "swr" ? rl : g.favor === "fb" ? fb : Math.min(rl, fb) + 0.1 * Math.max(rl, fb);
       const boom = s.elements[s.elements.length - 1].x - s.elements[0].x;
-      return { worstGain, worstSwr, minFb, cost: -aim + FAVOR_BOOM * boom / g.lam };
+      return Object.assign(figures, { cost: -aim + FAVOR_BOOM * boom / g.lam });
     }
     if (g.gainMax && worstGain > g.gainMax) penalty += FAVOR_GAIN * (worstGain - g.gainMax);
-    return { worstGain, worstSwr, minFb, cost: -(g.gainWeight || 1) * worstGain + penalty };
+    // within the limits: the most gain at the radio across the band, and some F/B beside it (the owner, 2026-11-29)
+    const best = worstReal + FB_WORTH * Math.min(minFb, FB_COUNTS);
+    return Object.assign(figures, { cost: -(g.gainWeight || 1) * best + penalty });
   };
 
   let liveCtx = null, liveRun = null;
@@ -6868,12 +6884,17 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       m = (want - h2) / (end - driven.x);
       const most = Math.tan(TAPER_MAX * Math.PI / 180);
       if (m > most) { m = most; capped = true; }
+      // A capped top (a two-beam hub) that would still be lower than the tail at the socket's mouth slopes more, so it reaches the
+      // tail's height right there: no step up in the middle of its top, or of the gauge's V along it (the owner, 2026-11-29).
+      // It bends there as a Yagi's boom does, so the gauge stays on top; a hub that's as tall sooner bends in front of the mouth.
+      const tail = Math.max(TAIL_H, 2 * (h2 + m * (end - driven.x))), need = (tail / 2 - h2) / (end - MOUTH);
+      if (sizes.capTop && need > m) { m = Math.min(need, most); capped = m === most; }
       win = Math.min(WINDOW[1], Math.max(WINDOW_SHORT, 2 * (h2 + m * (end - driven.x)) - sizes.h));
     }
     const hz = (x) => h2 + m * Math.max(0, end - x), zb = (x) => -hz(x);
     const Ht = m ? Math.max(TAIL_H, 2 * hz(driven.x)) : 2 * h2, top = zb(MOUTH) + Ht;      // the tail's height, and its top at the mouth
     // where a capped top bends: where the boom is as tall as the tail, if that's in front of the socket's mouth
-    const xc = m && sizes.capTop ? end - (Ht / 2 - h2) / m : null, xk = xc !== null && xc > MOUTH ? xc : null;
+    const xc = m && sizes.capTop ? end - (Ht / 2 - h2) / m : null, xk = xc !== null && xc > MOUTH + 0.5 ? xc : null;      // one that meets the tail at the mouth bends there, as uncapped
     const zt = (x) => (x < (xk !== null ? xk : MOUTH) ? zb(x) + Ht : hz(x));
     const t = { m, end, ang: Math.atan(m) * 180 / Math.PI, hz, zb, zt, xk, Ht, top, win, capped, dipole: !!sizes.dipole, half: Math.max(hz(REAR), top), peak: Math.max(sizes.h, Ht, xk !== null ? 0 : 2 * hz(MOUTH)) };
     if (driven && driven.x < end) {
@@ -9406,6 +9427,11 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         // reaching a little back into the hub and the stub from the corner, so the pieces overlap rather than touch
         const into = [c[0] - 0.4 * (d1[0] + d2[0]) / bl, c[1] - 0.4 * (d1[1] + d2[1]) / bl];
         parts.push(K.prism([into, ...arc], -120, H / 2));
+        // In the sharp corner the fillet runs on past the stub's full section, beside the tongue's flare, which narrows: the stub
+        // is carried out full on that side to where the fillet ends, still 1 mm short of the fork's tips, so no slit is left
+        // between the fillet and the flare (the owner's catch, 2026-11-29).
+        const rEnd = rc + L, k = i ? 1 : -1;
+        if (rEnd > root + 0.5) parts.push(onLine(K, K.prism(k > 0 ? [[root, 0], [rEnd, 0], [rEnd, W / 2], [root, W / 2]] : [[root, -W / 2], [rEnd, -W / 2], [rEnd, 0], [root, 0]], -120, H / 2), xd, phi));
         if (sy < 0 && d1[0] < 0) back = { C, R };
       });
       return keepAbove(K.fuse(parts));
@@ -9710,21 +9736,35 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const RL_ENOUGH = 34;       // dB of return loss, SWR 1.04: no one can build or measure a better match than this
   const FB_ENOUGH = 40;       // dB of F/B: past this it's a sharp null that the mast or a bent rod will fill in
   const FAVOR_BOOM = 1.5;     // dB a wavelength of boom has to earn, so that it doesn't grow for nothing
+  const FB_WORTH = 0.05;      // dB of gain that each dB of F/B is worth, once the limits hold: 10 dB more F/B for 0.5 dB of gain
+  const FB_COUNTS = 30;       // dB of F/B: past this it's a sharp null behind that the mast and the roof will fill in
   /* SWR as return loss, dB, so that it can be set beside F/B. */
   const returnLoss = (swr) => -20 * Math.log10(Math.max((swr - 1) / (swr + 1), 1e-3));
 
+  /* Gain as it reaches the radio: the solver's gain already counts the power lost in the rods (its efficiency), and this
+     takes off the power the SWR sends back down the cable too, so a better match and a better efficiency both raise it. */
+  const realGain = (r) => r.gainDbd + 10 * Math.log10(Math.max(1 - ((r.swr - 1) / (r.swr + 1)) ** 2, 1e-6));
+
   const costParts = (ctx, run, s) => {
     const g = ctx.goals;
-    let worstGain = Infinity, worstSwr = 0, minFb = Infinity, penalty = 0;
+    let worstGain = Infinity, worstSwr = 0, minFb = Infinity, worstReal = Infinity, limitSwr = 0, limitFb = Infinity, penalty = 0;
     const at = run.fixed(s);
-    for (const f of ctx.freqs) {
-      const r = at(f);
-      if (r.gainDbd < worstGain) worstGain = r.gainDbd;
-      if (r.swr > worstSwr) worstSwr = r.swr;
-      if (r.fb < minFb) minFb = r.fb;
+    // the limits hold across the band and its margin either side, ctx.wide, so that a build a little off still keeps them
+    for (const f of ctx.freqs.concat(ctx.wide || [])) {
+      const r = at(f), inBand = f >= g.band[0] - 1e-6 && f <= g.band[1] + 1e-6;
+      if (inBand) {
+        if (r.gainDbd < worstGain) worstGain = r.gainDbd;
+        if (r.swr > worstSwr) worstSwr = r.swr;
+        if (r.fb < minFb) minFb = r.fb;
+        const real = realGain(r);
+        if (real < worstReal) worstReal = real;
+      }
+      if (r.swr > limitSwr) limitSwr = r.swr;
+      if (r.fb < limitFb) limitFb = r.fb;
       if (r.swr > g.swrMax) penalty += g.swrWeight * Math.min(r.swr - g.swrMax, 30);
       if (r.fb < g.fbMin) penalty += g.fbWeight * (g.fbMin - r.fb);
     }
+    const figures = { worstGain, worstSwr, minFb, limitSwr, limitFb, worstReal };
     // rods packed very closely break the model's assumptions and are hard to build
     for (let i = 0; i + 1 < s.elements.length; i++) {
       const gap = s.elements[i + 1].x - s.elements[i].x;
@@ -9734,14 +9774,16 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       // the gain and the limits come first: a design that misses one always loses to one that meets them all
       if (worstGain < g.gainMin) penalty += FAVOR_GAIN * (g.gainMin - worstGain);
       if (g.gainMax && worstGain > g.gainMax) penalty += FAVOR_GAIN * (worstGain - g.gainMax);
-      if (penalty > 0) return { worstGain, worstSwr, minFb, cost: FAVOR_UNMET + penalty };
+      if (penalty > 0) return Object.assign(figures, { cost: FAVOR_UNMET + penalty });
       const rl = Math.min(returnLoss(worstSwr), RL_ENOUGH), fb = Math.min(minFb, FB_ENOUGH);
       const aim = g.favor === "swr" ? rl : g.favor === "fb" ? fb : Math.min(rl, fb) + 0.1 * Math.max(rl, fb);
       const boom = s.elements[s.elements.length - 1].x - s.elements[0].x;
-      return { worstGain, worstSwr, minFb, cost: -aim + FAVOR_BOOM * boom / g.lam };
+      return Object.assign(figures, { cost: -aim + FAVOR_BOOM * boom / g.lam });
     }
     if (g.gainMax && worstGain > g.gainMax) penalty += FAVOR_GAIN * (worstGain - g.gainMax);
-    return { worstGain, worstSwr, minFb, cost: -(g.gainWeight || 1) * worstGain + penalty };
+    // within the limits: the most gain at the radio across the band, and some F/B beside it (the owner, 2026-11-29)
+    const best = worstReal + FB_WORTH * Math.min(minFb, FB_COUNTS);
+    return Object.assign(figures, { cost: -(g.gainWeight || 1) * best + penalty });
   };
 
   let liveCtx = null, liveRun = null;
@@ -11307,6 +11349,17 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return fs.filter((f, i) => i === 0 || f - fs[i - 1] > 1e-6);
   }
 
+  /* How far past each end of the band the SWR and F/B limits still hold, as a part of the target frequency: room for a build
+     that comes out a little off the model, which a driven element trimmed on a VNA can't fully take back, as it moves the SWR's
+     valley but not the F/B. Without it the search spends every bit of margin on gain and leaves the limits on a knife edge. */
+  const MARGIN = 0.005;
+  const marginFor = (f0) => Math.round(MARGIN * f0 * 10) / 10;
+  /** The two frequencies just outside the band where the limits must still hold, or none. */
+  function wideFreqs(goals, f0) {
+    const m = goals.margin === undefined || goals.margin === null ? marginFor(f0) : goals.margin;
+    return m > 0 ? [goals.band[0] - m, goals.band[1] + m] : [];
+  }
+
   function makeContext(design, goals) {
     const solver = YS.toSolver(design);
     const lam = 299792.458 / design.f0;
@@ -11330,7 +11383,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       base: solver,
       vars,
       freqs: bandFreqs(goals.band, design.f0),
-      goals: { fbMin: goals.fbMin, swrMax: goals.swrMax, fbWeight: 0.15, swrWeight: 3, gainWeight: 1,
+      wide: wideFreqs(goals, design.f0),
+      goals: { band: goals.band.slice(), fbMin: goals.fbMin, swrMax: goals.swrMax, fbWeight: 0.15, swrWeight: 3, gainWeight: 1,
         boomMax: goals.boomMax || 0, boomFixed: goals.boomFixed || 0, minGap: goals.minGap,
         lam, favor: goals.favor || "gain", gainMin: goals.gainMin || 0, gainMax: goals.gainMax || 0 },
       counts: YS.buildWires(solver, { quality: "draft" }).map((w) => w.m),
@@ -11435,7 +11489,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     start.band = goals.band;
     start.gap = template.gap;
     const res = await optimise(pool, start, Object.assign({}, goals, { boomFixed: top ? 0 : boom, boomMax: top || 0, range: "wide" }), { gens, patience: 30, polish: 80 }, { cancelled: hooks.cancelled });
-    return { rods: n, boom: top ? YS.boomLength(res.design) : boom, gain: res.parts.worstGain, swr: res.parts.worstSwr, fb: res.parts.minFb, cost: res.parts.cost, design: res.design };
+    // swr and fb are the worst across the band and its margin, as those are what the limits hold to
+    return { rods: n, boom: top ? YS.boomLength(res.design) : boom, gain: res.parts.worstGain, swr: res.parts.limitSwr, fb: res.parts.limitFb, cost: res.parts.cost, design: res.design };
   }
 
   /** The best gain each (rods, boom) pair can hold over the band: for picking the shortest boom. */
@@ -11643,7 +11698,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     }
   }
 
-  Object.assign(YS, { Pool, optimise, exploreBooms, findForGain, applyToDesign, makeContext, bandFreqs, NanoVNA });
+  Object.assign(YS, { Pool, optimise, exploreBooms, findForGain, applyToDesign, makeContext, bandFreqs, marginFor, NanoVNA });
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
@@ -11679,7 +11734,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     printscrews: ["Screws holding the rods", "A hole in the boom's back at each rod's middle, a little under M3, so that an M3 x 8 screw cuts its own thread in the plastic and presses on the rod. The driven element's two halves get one each, either side of the solder window. Print the coupon first and try the three screw holes on its end, with a rod in place: use the smallest one the screw goes into without splitting the plastic. In the models, a screw at a rod's middle changes nothing, because it sits where the rod's field across it is zero. The two on the driven element move the tuning by about 1 MHz, so fit them before you trim on the VNA, and leave them in."],
     printgauge: ["The rod-cutting gauge", "A V along the top of the boom with a mark for each rod's length. Lay a rod in the V against the wall at its front end, by the 0, and cut it at the middle of its mark: each mark is 0.6 mm wide, so its edges are 0.3 mm short and 0.3 mm long. The marks come from the design's lengths when you make the files, so make the boom again if tuning changes a rod. Leave it off to cut with calipers or the Cut list's guide instead."],
     printcheck: ["The check notches", "Two notches on the top of the boom, 100 mm apart between their inner walls. Set your calipers' outside jaws into the notches and close them on the top between them. If it reads 100.00 mm, within about 0.15 mm, the print is true and so are the gauge's marks. They're open to the boom's edge so that hole compensation can't move them."],
-    favor: ["Make the best of", "Once a design has the gain you asked for and stays within your limits, this is what the search spends what's left on. Lowest SWR gives the best match. Highest F/B rejects most from behind. Both raises whichever of the two is worse, with SWR counted as return loss. A longer boom or another rod pays for them. SWR stops counting at 1.04 and F/B at 40 dB, as past those a real build can't hold on to them."],
+    margin: ["Past the band", "How far beyond each end of your band the SWR and F/B limits must still hold. A real antenna comes out a little off the model, from the plastic, the coax and the model itself: the first DuvYagi's came out 9 MHz off. Trimming the driven element on a VNA moves the SWR's valley back, but not the F/B, so this room is what keeps a build that's a little off within your limits. It starts at 0.5% of the target, about 4.6 MHz at 915 MHz. 0 holds the limits only inside the band, which lets the search spend all the room on gain and leaves a design on a knife edge."],
+    favor: ["Make the best of", "Once a design has the gain you asked for and stays within your limits, this is what the search spends what's left on. Shortest boom finds the shortest boom that holds your gain, and on that boom the most gain at the radio across the band (the gain less what the rods lose as heat and what the SWR sends back), with a little credit for F/B: each dB of it counts as 0.05 dB of gain, up to 30 dB. Polishing does the same on the boom you have. Lowest SWR gives the best match. Highest F/B rejects most from behind. Both raises whichever of the two is worse, with SWR counted as return loss. A longer boom or another rod pays for them. SWR stops counting at 1.04 and F/B at 40 dB, as past those a real build can't hold on to them."],
     boomtext: ["Your own text", "Anything you'd like on the boom: your name, call sign, a phone number, a club or the antenna's name. It's cut into a side wherever there's a clear stretch, 5 mm tall, smaller if it must be to fit. Capitals, digits, spaces and - . , : ' / ( ) # + only: lowercase is written as capitals, and anything else is left out. Up to 40 characters."],
     forgiving: ["Forgiving?", "A short Build check of each polished design: 48 simulated builds with every rod cut and placed about 0.3 mm off, and the driven element trimmed on a VNA, as you would. Yes means 9 in 10 or more keep SWR under your limit at the target, Mostly 6 in 10 or more, and Fussy fewer: build that one with more care. The Build check tab does the full version."],
     gain: ["Gain", "How much stronger the signal is straight ahead than from a reference antenna. dBd compares with a plain dipole, dBi with an ideal point source; dBi is always 2.15 higher. Every 3 dB doubles the power."],
@@ -13918,10 +13974,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     if (OPT.goals && OPT.goals.forDesign === d.name && OPT.goals.bandWas !== d.f0 + ":" + d.band) {
       // the target or the band moved, so what's searched follows it
       const lam = 299792.458 / d.f0;
-      Object.assign(OPT.goals, { band: d.band.slice(), bandWas: d.f0 + ":" + d.band, minGap: Math.round(0.05 * lam), boomFrom: Math.round(0.4 * lam), boomTo: Math.round(2 * lam) });
+      Object.assign(OPT.goals, { band: d.band.slice(), bandWas: d.f0 + ":" + d.band, margin: YS.marginFor(d.f0), minGap: Math.round(0.05 * lam), boomFrom: Math.round(0.4 * lam), boomTo: Math.round(2 * lam) });
     }
     if (!OPT.goals || OPT.goals.forDesign !== d.name) {
-      OPT.goals = { forDesign: d.name, band: d.band.slice(), bandWas: d.f0 + ":" + d.band, fbMin: 15, swrMax: 1.5, boomMax: Math.round(YS.boomLength(d)), limitBoom: true,
+      OPT.goals = { forDesign: d.name, band: d.band.slice(), bandWas: d.f0 + ":" + d.band, fbMin: 15, swrMax: 1.5, margin: YS.marginFor(d.f0), boomMax: Math.round(YS.boomLength(d)), limitBoom: true,
         favor: "gain", changeLengths: true, changeSpacing: true, minGap: Math.round(0.05 * 299792.458 / d.f0), range: "near", effort: "normal", locks: {},
         rodsFrom: 4, rodsTo: 8, boomFrom: Math.round(0.4 * 299792.458 / d.f0), boomTo: Math.round(2 * 299792.458 / d.f0), boomSteps: 6 };
     }
@@ -13943,7 +13999,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   /** The goals in a line, for the screens that show them. */
   function goalsLine() {
     const g = goals();
-    return `${fmt(FIND.target, 2)} dBd or more, ${FAVOR_NAMES[g.favor]}. SWR under ${fmt(g.swrMax, 2)} and F/B over ${fmt(g.fbMin, 1)} dB across ${fmt(g.band[0], 3)} to ${fmt(g.band[1], 3)} MHz.`;
+    return `${fmt(FIND.target, 2)} dBd or more, ${FAVOR_NAMES[g.favor]}. SWR under ${fmt(g.swrMax, 2)} and F/B over ${fmt(g.fbMin, 1)} dB across ${fmt(g.band[0], 3)} to ${fmt(g.band[1], 3)} MHz${g.margin > 0 ? ` and ${fmt(g.margin, 1)} MHz past each end` : ""}.`;
   }
 
   /** How the design open now does against the goals, across the band. */
@@ -13952,7 +14008,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const rows = S.rows || [];
     const inBand = rows.filter((r) => r.f >= g.band[0] && r.f <= g.band[1]);
     if (!inBand.length) return null;
-    return { worstGain: Math.min.apply(null, inBand.map((r) => r.gainDbd)), worstSwr: Math.max.apply(null, inBand.map((r) => r.swr)), minFb: Math.min.apply(null, inBand.map((r) => r.fb)), boom: YS.boomLength(d) };
+    const m = g.margin || 0, wide = rows.filter((r) => r.f >= g.band[0] - m - 1e-6 && r.f <= g.band[1] + m + 1e-6);
+    return { worstGain: Math.min.apply(null, inBand.map((r) => r.gainDbd)), worstSwr: Math.max.apply(null, inBand.map((r) => r.swr)), minFb: Math.min.apply(null, inBand.map((r) => r.fb)),
+      limitSwr: Math.max.apply(null, wide.map((r) => r.swr)), limitFb: Math.min.apply(null, wide.map((r) => r.fb)),
+      worstReal: Math.min.apply(null, inBand.map((r) => r.gainDbd + 10 * Math.log10(Math.max(1 - ((r.swr - 1) / (r.swr + 1)) ** 2, 1e-6)))), boom: YS.boomLength(d) };
   }
   // A polish works at draft accuracy and finishes finer, and a design polished right up to a limit can read a hair past it at
   // the accuracy on show: 1.51 against 1.50. That's within the model's own accuracy, so it still counts as meeting it.
@@ -13961,8 +14020,12 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const g = goals(), out = [];
     if (!c) return out;
     if (c.worstGain < FIND.target - SLACK.gain) out.push(`its gain dips to ${fmt(c.worstGain, 2)} dBd, under your ${fmt(FIND.target, 2)}`);
+    // the limits hold past the band's ends too, by the margin, when the figures for it are there
+    const past = g.margin > 0 ? ` within ${fmt(g.margin, 1)} MHz of your band` : "";
     if (c.worstSwr > g.swrMax + SLACK.swr) out.push(`SWR reaches ${fmt(c.worstSwr, 2)}, over your ${fmt(g.swrMax, 2)}`);
+    else if (c.limitSwr > g.swrMax + SLACK.swr) out.push(`SWR reaches ${fmt(c.limitSwr, 2)}${past}, over your ${fmt(g.swrMax, 2)}`);
     if (c.minFb < g.fbMin - SLACK.fb) out.push(`F/B drops to ${fmt(c.minFb, 1)} dB, under your ${fmt(g.fbMin, 1)}`);
+    else if (c.limitFb < g.fbMin - SLACK.fb) out.push(`F/B drops to ${fmt(c.limitFb, 1)} dB${past}, under your ${fmt(g.fbMin, 1)}`);
     return out;
   }
 
@@ -13996,6 +14059,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
             <div class="field-grid plan-four">
               <div class="field"><label for="w-swr">SWR under, across the band ${A.help("swr")}</label><input class="num" id="w-swr" inputmode="decimal"></div>
               <div class="field"><label for="w-fb">F/B over, dB ${A.help("fb")}</label><input class="num" id="w-fb" inputmode="decimal"></div>
+              <div class="field"><label for="w-margin">and past the band, ± MHz ${A.help("margin")}</label><input class="num" id="w-margin" inputmode="decimal"></div>
               <div class="field" id="w-top-wrap"><label for="w-top">Longest boom, mm</label><input class="num" id="w-top" inputmode="decimal" placeholder="any"></div>
               <div class="field"><label for="w-gap">Closest rods, mm</label><input class="num" id="w-gap" inputmode="decimal"></div>
             </div>
@@ -14119,6 +14183,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     $("#w-favor").onchange = (e) => { g().favor = e.target.value; syncGoals(); };
     A.bindNum($("#w-swr"), { get: () => g().swrMax, min: 1.01, max: 20, decimals: 2, set: (v) => { g().swrMax = v; } });
     A.bindNum($("#w-fb"), { get: () => g().fbMin, min: 0, max: 60, decimals: 1, set: (v) => { g().fbMin = v; } });
+    A.bindNum($("#w-margin"), { get: () => g().margin, min: 0, max: 100, decimals: 1, set: (v) => { g().margin = v; } });
     A.bindNum($("#w-top"), Object.assign(optionalNum(() => FIND.boomTop, (v) => { FIND.boomTop = v; }), { decimals: 0 }));
     A.bindNum($("#w-gap"), { get: () => g().minGap, min: 1, decimals: 0, set: (v) => { g().minGap = v; } });
     A.bindNum($("#w-rod"), { get: rodSize, min: 0.1, max: 100, decimals: 3, set: (v) => { FIND.rod = v; FIND.rodFor = S.design.name; } });
@@ -14174,7 +14239,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       : dip
       ? `<li><b>It sizes the dipole.</b> The rod's length, and the hairpin and capacitor that match it, for the best SWR across your band, with the mast in the model.</li><li><b>You open it.</b> See its pattern round the mast, change anything by hand, and print its arm on the 3D print tab.</li>`
       : `<li><b>It finds.</b> A quick search for each number of rods: the design that reaches your gain within your limits, as you asked.</li><li><b>It polishes.</b> Each one found is then tuned carefully, so what you open is finished, not rough. You can watch the rods move as it works.</li><li><b>You choose.</b> Open the one you like. You can still change any rod by hand, and polish it again.</li>`;
-    ["#w-f0", "#w-lo", "#w-hi", "#w-gain", "#w-to", "#w-swr", "#w-fb", "#w-top", "#w-gap", "#w-rod", "#w-driven"].forEach((q) => { const i = $(q); if (i && document.activeElement !== i) i._refresh(); });
+    ["#w-f0", "#w-lo", "#w-hi", "#w-gain", "#w-to", "#w-swr", "#w-fb", "#w-margin", "#w-top", "#w-gap", "#w-rod", "#w-driven"].forEach((q) => { const i = $(q); if (i && document.activeElement !== i) i._refresh(); });
     $("#w-favor").value = g.favor;
     $("#w-top-wrap").hidden = g.favor === "gain";
     $("#w-metal").value = rodMetal();
@@ -14238,7 +14303,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const settings = {};
       ["f0", "z0", "polarization", "endCap", "feedWire", "boomFace", "mast", "cable", "ground", "radio"].forEach((k) => { if (d[k] !== undefined) settings[k] = JSON.parse(JSON.stringify(d[k])); });
       const res = await YS.findForGain(A.pool, { f0: d.f0, d: rodSize(), material: rodMetal(), gap: d.gap, driven: { d: drivenSize(), material: drivenMetal() }, settings },
-        { band: g.band.slice(), fbMin: g.fbMin, swrMax: g.swrMax, minGap: g.minGap, changeLengths: true, changeSpacing: true, seed: 7, favor: g.favor, gainMax: FIND.gainTo, boomTop: FIND.boomTop }, FIND.target, {
+        { band: g.band.slice(), fbMin: g.fbMin, swrMax: g.swrMax, margin: g.margin, minGap: g.minGap, changeLengths: true, changeSpacing: true, seed: 7, favor: g.favor, gainMax: FIND.gainTo, boomTop: FIND.boomTop }, FIND.target, {
           cancelled: () => OPT.cancel,
           onProgress: (p) => {
             FIND.rows = p.rows.slice();
@@ -14292,7 +14357,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   /** The polished one that best fits what was asked: of those meeting every limit, the shortest boom or the best of what's favoured. */
   function bestFit() {
     const g = goals(), done = (OPT.list || []).map((e, i) => ({ e, i })).filter(({ e }) => e.state === "polished");
-    const meets = done.filter(({ e }) => !shortfalls({ worstGain: e.polished.parts.worstGain, worstSwr: e.polished.parts.worstSwr, minFb: e.polished.parts.minFb }).length);
+    const meets = done.filter(({ e }) => !shortfalls(e.polished.parts).length);
     const pool = meets.length ? meets : done;
     if (!pool.length) return -1;
     const score = ({ e }) => { const p = e.polished.parts; return g.favor === "swr" ? p.worstSwr : g.favor === "fb" ? -p.minFb : g.favor === "both" ? p.worstSwr - p.minFb / 20 : YS.boomLength(e.polished.design); };
@@ -14545,6 +14610,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         ${cmp("Worst gain, dBd", c && c.worstGain, R.parts.worstGain, 2, true)}
         ${cmp("Worst SWR", c && c.worstSwr, R.parts.worstSwr, 2, false)}
         ${cmp("Lowest F/B, dB", c && c.minFb, R.parts.minFb, 1, true)}
+        ${R.parts.limitSwr !== undefined && goals().margin > 0 ? cmp(`Worst SWR, band ± ${fmt(goals().margin, 1)} MHz`, c && c.limitSwr, R.parts.limitSwr, 2, false) + cmp(`Lowest F/B, band ± ${fmt(goals().margin, 1)} MHz`, c && c.limitFb, R.parts.limitFb, 1, true) : ""}
+        ${cmp("Gain at the radio, dBd", c && c.worstReal, R.parts.worstReal, 2, true)}
         ${cmp("Boom, mm", c && c.boom, boom, 1, false)}
       </tbody></table></div>
       <div class="row">
@@ -14658,7 +14725,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const started = performance.now();
     try {
       const res = await YS.exploreBooms(A.pool, { f0: d.f0, d: rodSize(), material: rodMetal(), gap: d.gap, driven: { d: drivenSize(), material: drivenMetal() } },
-        { band: g.band, fbMin: g.fbMin, swrMax: g.swrMax, minGap: g.minGap, changeLengths: true, changeSpacing: true, seed: 7 },
+        { band: g.band, fbMin: g.fbMin, swrMax: g.swrMax, margin: g.margin, minGap: g.minGap, changeLengths: true, changeSpacing: true, seed: 7 },
         { rods, booms, gens: 90 }, {
           cancelled: () => OPT.cancel,
           onProgress: (p) => {

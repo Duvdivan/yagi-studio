@@ -3,7 +3,7 @@
  * With every choice on and with every one off, at each angle: the parts still build as solids and fit as before (twobeam.js
  * checks the fit), the hub's gauge has a mark for every rod length (both arms' rods and the hub's), the arms carry their screw
  * holes, their rods' lengths and the arrows, the owner's text is on the hub where it fits there full size and else on the arms,
- * the hub's text keeps off the stubs, and the hub is no taller than its tail, with its gauge in the bottom face where its top bends.
+ * the hub's text keeps off the stubs, and the hub is no taller than its tail, with no step at the socket's mouth, its gauge in the bottom face where its top bends.
  *   node studio/tests/twobeam_options.js
  */
 "use strict";
@@ -37,6 +37,9 @@ const check = (ok, what, info) => { if (!ok) failed++; console.log(`${ok ? "pass
     // bends, the gauge is in the bottom face, which stays flat, and the hub as it prints is no taller than the tail
     const tp = on.plan.taper, bent = tp.xk !== null;
     check(hub(on)[0].size[2] <= tp.Ht + 0.1 && (!g || g.under === bent), `${T}: the hub is no taller than its tail, ${tp.Ht.toFixed(1)} mm${bent ? `, its top level from ${tp.xk.toFixed(0)} mm back, and the gauge in its bottom face` : ", and the gauge on its top"}`, `${hub(on)[0].size[2].toFixed(1)} mm as it prints`);
+    // no step up where the top meets the tail at the socket's mouth, in the top or the gauge's V along it (the owner, 2026-11-29)
+    const atMouth = tp.zt(-5 + 0.01), behind = tp.zt(-5 - 0.01);
+    check(Math.abs(atMouth - behind) < 0.05, `${T}: the hub's top has no step at the socket's mouth${bent ? "" : ": it reaches the tail's height right there"}`, `${atMouth.toFixed(2)} in front, ${behind.toFixed(2)} behind`);
     // the driven element's two screws, through the screws' side's back corner (the owner: its halves need them most)
     const ds = on.plan.drivenScrews;
     check(ds && ds.each.length === 2 && ds.each.every((e) => e.face >= 7.5 && e.screw >= e.face - 0.5), `${T}: the driven element has its two screws, through the corner by arm A's stub, no counterbore`, ds ? ds.each.map((e) => `${e.z > 0 ? "upper" : "lower"} from ${e.face.toFixed(1)} mm, M3 x ${e.screw}`).join("; ") : "none");

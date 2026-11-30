@@ -147,21 +147,35 @@
   const RL_ENOUGH = 34;       // dB of return loss, SWR 1.04: no one can build or measure a better match than this
   const FB_ENOUGH = 40;       // dB of F/B: past this it's a sharp null that the mast or a bent rod will fill in
   const FAVOR_BOOM = 1.5;     // dB a wavelength of boom has to earn, so that it doesn't grow for nothing
+  const FB_WORTH = 0.05;      // dB of gain that each dB of F/B is worth, once the limits hold: 10 dB more F/B for 0.5 dB of gain
+  const FB_COUNTS = 30;       // dB of F/B: past this it's a sharp null behind that the mast and the roof will fill in
   /* SWR as return loss, dB, so that it can be set beside F/B. */
   const returnLoss = (swr) => -20 * Math.log10(Math.max((swr - 1) / (swr + 1), 1e-3));
 
+  /* Gain as it reaches the radio: the solver's gain already counts the power lost in the rods (its efficiency), and this
+     takes off the power the SWR sends back down the cable too, so a better match and a better efficiency both raise it. */
+  const realGain = (r) => r.gainDbd + 10 * Math.log10(Math.max(1 - ((r.swr - 1) / (r.swr + 1)) ** 2, 1e-6));
+
   const costParts = (ctx, run, s) => {
     const g = ctx.goals;
-    let worstGain = Infinity, worstSwr = 0, minFb = Infinity, penalty = 0;
+    let worstGain = Infinity, worstSwr = 0, minFb = Infinity, worstReal = Infinity, limitSwr = 0, limitFb = Infinity, penalty = 0;
     const at = run.fixed(s);
-    for (const f of ctx.freqs) {
-      const r = at(f);
-      if (r.gainDbd < worstGain) worstGain = r.gainDbd;
-      if (r.swr > worstSwr) worstSwr = r.swr;
-      if (r.fb < minFb) minFb = r.fb;
+    // the limits hold across the band and its margin either side, ctx.wide, so that a build a little off still keeps them
+    for (const f of ctx.freqs.concat(ctx.wide || [])) {
+      const r = at(f), inBand = f >= g.band[0] - 1e-6 && f <= g.band[1] + 1e-6;
+      if (inBand) {
+        if (r.gainDbd < worstGain) worstGain = r.gainDbd;
+        if (r.swr > worstSwr) worstSwr = r.swr;
+        if (r.fb < minFb) minFb = r.fb;
+        const real = realGain(r);
+        if (real < worstReal) worstReal = real;
+      }
+      if (r.swr > limitSwr) limitSwr = r.swr;
+      if (r.fb < limitFb) limitFb = r.fb;
       if (r.swr > g.swrMax) penalty += g.swrWeight * Math.min(r.swr - g.swrMax, 30);
       if (r.fb < g.fbMin) penalty += g.fbWeight * (g.fbMin - r.fb);
     }
+    const figures = { worstGain, worstSwr, minFb, limitSwr, limitFb, worstReal };
     // rods packed very closely break the model's assumptions and are hard to build
     for (let i = 0; i + 1 < s.elements.length; i++) {
       const gap = s.elements[i + 1].x - s.elements[i].x;
@@ -171,14 +185,16 @@
       // the gain and the limits come first: a design that misses one always loses to one that meets them all
       if (worstGain < g.gainMin) penalty += FAVOR_GAIN * (g.gainMin - worstGain);
       if (g.gainMax && worstGain > g.gainMax) penalty += FAVOR_GAIN * (worstGain - g.gainMax);
-      if (penalty > 0) return { worstGain, worstSwr, minFb, cost: FAVOR_UNMET + penalty };
+      if (penalty > 0) return Object.assign(figures, { cost: FAVOR_UNMET + penalty });
       const rl = Math.min(returnLoss(worstSwr), RL_ENOUGH), fb = Math.min(minFb, FB_ENOUGH);
       const aim = g.favor === "swr" ? rl : g.favor === "fb" ? fb : Math.min(rl, fb) + 0.1 * Math.max(rl, fb);
       const boom = s.elements[s.elements.length - 1].x - s.elements[0].x;
-      return { worstGain, worstSwr, minFb, cost: -aim + FAVOR_BOOM * boom / g.lam };
+      return Object.assign(figures, { cost: -aim + FAVOR_BOOM * boom / g.lam });
     }
     if (g.gainMax && worstGain > g.gainMax) penalty += FAVOR_GAIN * (worstGain - g.gainMax);
-    return { worstGain, worstSwr, minFb, cost: -(g.gainWeight || 1) * worstGain + penalty };
+    // within the limits: the most gain at the radio across the band, and some F/B beside it (the owner, 2026-11-29)
+    const best = worstReal + FB_WORTH * Math.min(minFb, FB_COUNTS);
+    return Object.assign(figures, { cost: -(g.gainWeight || 1) * best + penalty });
   };
 
   let liveCtx = null, liveRun = null;

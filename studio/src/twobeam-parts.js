@@ -155,6 +155,11 @@
         // reaching a little back into the hub and the stub from the corner, so the pieces overlap rather than touch
         const into = [c[0] - 0.4 * (d1[0] + d2[0]) / bl, c[1] - 0.4 * (d1[1] + d2[1]) / bl];
         parts.push(K.prism([into, ...arc], -120, H / 2));
+        // In the sharp corner the fillet runs on past the stub's full section, beside the tongue's flare, which narrows: the stub
+        // is carried out full on that side to where the fillet ends, still 1 mm short of the fork's tips, so no slit is left
+        // between the fillet and the flare (the owner's catch, 2026-11-29).
+        const rEnd = rc + L, k = i ? 1 : -1;
+        if (rEnd > root + 0.5) parts.push(onLine(K, K.prism(k > 0 ? [[root, 0], [rEnd, 0], [rEnd, W / 2], [root, W / 2]] : [[root, -W / 2], [rEnd, -W / 2], [rEnd, 0], [root, 0]], -120, H / 2), xd, phi));
         if (sy < 0 && d1[0] < 0) back = { C, R };
       });
       return keepAbove(K.fuse(parts));

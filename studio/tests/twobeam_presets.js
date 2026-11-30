@@ -1,21 +1,24 @@
 /* src/twobeam.js's presets, from their tuning vectors: each design at the solver's "fine" quality with the real 42 mm mast, its
    hairpin kept only if it does something (a hairpin past 40 mm is a weak shunt: dropped, and the SWR given without it),
    and how it does with no mast and with other masts. Writes them into src/twobeam.js between its markers.
-     MAST=42 node tests/twobeam_presets.js [T_kind=tuned.json ...]   (MAST is set here; slow: about 15 minutes) */
+     MAST=42 MARGIN=4.6 node tests/twobeam_presets.js [T_kind=tuned.json ...]   (MAST is set here; slow: about 15 minutes) */
 process.env.MAST = "42";
 const fs = require("fs"), path = require("path"), TB = require("./twobeam_tune.js");
 // the vectors: the presets already in src/twobeam.js, or a tuner's output files given as arguments (T_kind=file.json ...)
 require(path.join(__dirname, "..", "src", "twobeam.js"));
 const VEC = JSON.parse(JSON.stringify(globalThis.YS.twobeam.PRESETS));
 process.argv.slice(2).forEach((a) => { const [k, f] = a.split("="), [T, kind] = k.split("_"); const r = JSON.parse(fs.readFileSync(f, "utf8")); (VEC[T] = VEC[T] || {})[kind] = { v: r.v }; });
+const MARGIN = +(process.env.MARGIN || 0);   // MHz past each end of the band where SWR must still hold, as the presets were tuned (4.6)
 const fsw = []; for (let f = 895; f <= 926; f += 0.5) fsw.push(f);
-fsw.push(907.025, 914.025); fsw.sort((a, b) => a - b);   // the band's own edges, where SWR climbs fastest
+fsw.push(907.025, 914.025, 907.025 - MARGIN, 914.025 + MARGIN); fsw.sort((a, b) => a - b);   // the band's own edges, where SWR climbs fastest
 const P = {}, F0 = TB.F0;
 for (const T of [180, 150, 120, 90, 75]) for (const kind of ["none", "bis", "bis+yel"]) {
   if (!VEC[T] || !VEC[T][kind]) continue;
   const r = { v: VEC[T][kind].v };
   const e = TB.evalV(r.v, kind, T, { quality: "fine", fs: fsw }), band = fsw.map((f, i) => i).filter((i) => Math.abs(fsw[i] - F0) <= 3.6);
-  let pin = TB.bestPin(band.map((i) => e.rows[i]));
+  // the hairpin that suits the band and its margin, as the tuner chose it (MARGIN, 2026-11-30)
+  const wide = fsw.map((f, i) => i).filter((i) => Math.abs(fsw[i] - F0) <= 3.6 + MARGIN);
+  let pin = TB.bestPin(wide.map((i) => e.rows[i]));
   const usePin = pin[1] < 40 ? pin[1] : 0;
   const swr = e.rows.map((x) => TB.swrOf(usePin ? TB.withPin(x.z, x.f, usePin) : x.z));
   const worst = Math.min(...band.map((i) => Math.min(...e.g[i])));

@@ -6403,6 +6403,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const COAX = { depth: 2.5, floor: -1.5, inner: 1.6 };   // the coax's groove along the boom's +y face, mm: how deep, its flat floor's z, and its inside wall's height, under a 45 degree roof
   const WINDOW = [12, 15];         // the solder window at the driven element (x, z): long enough along the rods for a heat-sink clip beside the joint
   const WINDOW_SHORT = 10;         // its length along the rods where the boom can't widen there
+  // the solder window's cap (cad/window_cap.py, the owner's design, 2026-11-12), pressed in on neutral cure silicone to keep the weather off it
+  const CAP = { play: 0.2, plugIn: 2, plugR: 0.5, lid: 2, over: 2, chamfer: 1.5, notch: [3, 6.2] };   // mm: room round its plug for the silicone, how far the plug goes in, its upright corners' radius (as a printed pocket's), the lid's thickness and reach past the window, the chamfer round its outer face, and each end's notch for the coax's open groove (into the plug, across)
   const ARM_MIN = 25;              // mm: a vertical dipole's plainest arm, from where a reflector would be to the dipole: room for the coax's tunnel to bend out of the window
   const STUB_ROOM = 4;             // mm: and past a coax stub in place of its capacitor, which lies beside the hairpin and only gets shorter
   const PIN_ROOM = 6;              // mm: the window runs this far past a dipole's hairpin, so its short can be moved back to tune it
@@ -6414,7 +6416,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const BRAND = "YAGI STUDIO";     // on the boom's side, if it's wanted
   const ROD_TEXT = { k: 0.8, stroke: 0.7, gap: 0.8 };   // each rod's length on the screws' side: letters 5k mm tall, the stroke, and the room kept from a screw's head
   const CUSTOM_MAX = 40;           // characters of the owner's own text on the boom's side
-  const LINE_GAP = 1.5;           // mm between a gauge name and its length under it
+  const GAUGE_LENGTHS = false;     // each gauge name's rod length under it: off, names only (the owner, 2026-11-30: too much text on the side)
+  const LINE_GAP = 1.5;         // mm between a gauge name and its length under it
   const SHORT_COST = 40;           // what leaving a gauge name's length off costs its placement, as mm moved: names move up to that far in all to keep it
   const NAME_GAP = 4.5;            // mm between the gauge's names on the side, well over the 1.4 between letters, so that R and D1 don't read as RD1
   const PIN_NUT = { flats: 5.6, height: 3.6, top: 4.4, shoulder: 1.2, foot: 1 };   // the bulge for the pin's nut, mm: recess across flats, height, flat top's radius, and the rounding of its shoulder and foot
@@ -6422,6 +6425,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const WALL = 3, PLAY = 0.2;      // a mount's socket: its walls, and the room around the boom
   const SEGMENTS = 64;             // round holes: 0.002 mm under a 3 mm rod's radius
   const FLOPPY = 1200;             // mm of boom past which a printed one sags too much to recommend
+  const V_SHALLOW = 1;             // mm: how much shallower the gauge's V may get behind a Yagi boom's bend, of its 2 mm, where it runs on to the mouth
   const MARK_FROM = 1;             // the first a mark can be from the boom's rear end, where the V runs off it
   const TICK = 0.6;                // a length mark's width: the narrowest a 0.4 mm nozzle draws cleanly
   const DEEP = 0.6;                // how deep marks are cut: three 0.2 mm layers
@@ -6679,7 +6683,17 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     // face from end to end (the owner's choice, 2026-11-29). It's planned as on the top, then turned half round about the boom's
     // line, so that it's the top's gauge on the boom turned over: its V and names on the coax's side, reading upright with the
     // boom upside down. In front of the bend the bottom is the top's mirror, so the layout's the same.
-    const under = taper.xk !== null && taper.xk !== undefined;
+    // A Yagi's boom bends a little behind its driven element, and its gauge stays on top as long as the bend leaves room for every
+    // mark the top had when its V ran to the mouth, with the second V along the level part behind the bend (the owner, 2026-11-30).
+    // A rod longer than that still lies straight in the V: behind the bend the top falls away beneath it, as it did at the mouth.
+    const bent = taper.xk !== null && taper.xk !== undefined, endAt = (section.next === null ? section.x1 : section.next.t - JOINT.flare[0]) - GAUGE_WALL;
+    const flatAt = (x) => endAt - (endAt - x) / Math.cos(Math.atan(taper.m));
+    const fitCount = (stopX) => channels.filter((c) => endAt - c.length > stopX).length;
+    // Where the top falls no more than V_SHALLOW from the bend to the mouth (what the ledge was), the V and its marks run on to the
+    // mouth as they always did, the V that much shallower behind the bend, so no mark moves.
+    const shallow = bent && sizes.levelTop && 2 * taper.hz(MOUTH) - taper.Ht <= V_SHALLOW;
+    const under = bent && !shallow && !(sizes.levelTop && fitCount(flatAt(taper.xk + MARK_FROM)) >= fitCount(flatAt(MOUTH + MARK_FROM)));      // unless the bend costs it a mark
+    const bend = bent && !under && !shallow ? taper.xk : MOUTH;      // where the top's V stops and the tail's begins
     // a rod butts against the wall at the V's front end, and the V runs off the boom's rear end, so that an uncut rod of any length lies in it
     const end = (section.next === null ? section.x1 : section.next.t - JOINT.flare[0]) - GAUGE_WALL;
     // On a tapered boom the top slopes, so everything here is laid out flat, along the slope, as if the top were level, and turned
@@ -6687,12 +6701,13 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     // The V then stops at the socket's mouth, where the tail's top drops away from it, and an uncut rod overhangs there.
     const cos = Math.cos(Math.atan(taper.m)), flat = (x) => end - (end - x) / cos;
     // under the boom, the face runs straight on under the tail, so the V does too, off the rear end
-    const stop = under ? flat(REAR + MARK_FROM) : taper.m ? flat(MOUTH + MARK_FROM) : REAR + MARK_FROM, vFrom = under ? flat(REAR - 1) : taper.m ? flat(MOUTH - 1) : REAR - 1;
+    const stop = under ? flat(REAR + MARK_FROM) : taper.m ? flat(bend + MARK_FROM) : REAR + MARK_FROM, vFrom = under ? flat(REAR - 1) : taper.m ? flat(bend - 1) : REAR - 1;
     const fits = channels.filter((c) => end - c.length > stop);
     // the layout alone, which the check notches use with or without the gauge
     // On a tapered boom the tail's top slopes down behind the socket's mouth, so the V carries on along it to the rear end, as a
     // second V: then its only end is the wall, and nobody measures from the wrong end (the owner's catch, 2026-11-07).
-    const tail = taper.m && !under ? { x0: REAR - 1, x1: MOUTH + 0.5, px: MOUTH, pz: taper.top, ang: -taper.ang } : null;
+    // it turns down about the front V's own line, so the V's floor is one line with a bend in it, not a step (the owner, 2026-11-30)
+    const tail = taper.m && !under ? { x0: REAR - 1, x1: bend + 0.5, px: bend, pz: bend !== MOUTH || shallow ? taper.hz(bend) : taper.top, ang: -taper.ang } : null;
     // a 0 on the top just past the wall, on the V's line, where lengths are measured from
     const zero = { x: end + 1.2, y: sizes.chY - 1.75, k: 0.7 };
     const layout = { stop, end, vFrom, top: taper.hz(end), ang: taper.ang, marks: [], tail, zero, under };
@@ -6700,13 +6715,11 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const missing = channels.length - fits.length;
     const { k, pitch, tick } = SIDE_TEXT, H = 5 * k, top = taper.hz(end), inner = sizes.chY + sizes.chHalf + 1;
     const marks = fits.map((c) => {
-      // Each name carries its length, where there's room: the marks run longest to shortest, which needn't be the rods' order
-      // (a two-beam's D3 can be longer than its D1), so "D3 144.8" says which is which and what to check it against (the
-      // owner, 2026-11-29). Where the longer label won't fit, the name alone.
-      // The length goes under the name, which keeps crowded names narrow.
+      // With GAUGE_LENGTHS, each name carries its length under it where there's room (the marks run longest to shortest, which
+      // needn't be the rods' order); off, the name alone, as the side had too much text with them (the owner, 2026-11-30)
       const name = engravable(c.label), len = c.length.toFixed(1), w1 = textWidth(name, k, pitch), w2 = textWidth(len, k, pitch);
-      const forms = [{ label: name, sub: len, width: Math.max(w1, w2), tall: 2 * H + LINE_GAP, cost: 0 }, { label: name, sub: null, width: w1, tall: H, cost: SHORT_COST }];
-      return { rod: c.label, label: name, sub: len, length: c.length, x: end - c.length, width: forms[0].width, tall: forms[0].tall, forms };
+      const forms = (GAUGE_LENGTHS ? [{ label: name, sub: len, width: Math.max(w1, w2), tall: 2 * H + LINE_GAP, cost: 0 }] : []).concat([{ label: name, sub: null, width: w1, tall: H, cost: GAUGE_LENGTHS ? SHORT_COST : 0 }]);
+      return { rod: c.label, label: name, sub: forms[0].sub, length: c.length, x: end - c.length, width: forms[0].width, tall: forms[0].tall, forms };
     }).sort((a, b) => a.x - b.x);
     // spread the labels until they stop overlapping, keeping each group centred on its marks
     marks.forEach((m) => { m.lx = m.x; });
@@ -6874,7 +6887,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
    * With sizes.capTop (a two-beam hub, whose reflector can be far behind its driven element: the owner, 2026-11-29), the top
    * stops rising where the boom is as tall as the tail, and runs on parallel to the bottom from there to the rear end, so the
    * boom is never taller than the socket, and the socket holds its whole tail. The bottom stays one flat face. zt(x) is the top
-   * face anywhere on the section, and xk where it bends, or null.
+   * face anywhere on the section, and xk where it bends, or null. sizes.levelTop does the same on a Yagi's boom: its top was
+   * taller than the tail at the mouth (39.6 against 38.3 mm on a 5-rod 915 MHz design, 8 mm on 4 rods) and stepped down onto it,
+   * a ledge across the gauge's V with the boom off its mount (the owner, 2026-11-30). Now it levels off a little behind the driven
+   * element and runs on parallel to the bottom, into the socket as before.
    */
   function planTaper(rods, sections, sizes) {
     const h2 = sizes.h / 2, s0 = sections[0], end = s0.next ? s0.next.t : s0.x1, driven = rods.find((r) => r.driven);
@@ -6888,13 +6904,13 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       // tail's height right there: no step up in the middle of its top, or of the gauge's V along it (the owner, 2026-11-29).
       // It bends there as a Yagi's boom does, so the gauge stays on top; a hub that's as tall sooner bends in front of the mouth.
       const tail = Math.max(TAIL_H, 2 * (h2 + m * (end - driven.x))), need = (tail / 2 - h2) / (end - MOUTH);
-      if (sizes.capTop && need > m) { m = Math.min(need, most); capped = m === most; }
+      if ((sizes.capTop || sizes.levelTop) && need > m) { m = Math.min(need, most); capped = m === most; }
       win = Math.min(WINDOW[1], Math.max(WINDOW_SHORT, 2 * (h2 + m * (end - driven.x)) - sizes.h));
     }
     const hz = (x) => h2 + m * Math.max(0, end - x), zb = (x) => -hz(x);
     const Ht = m ? Math.max(TAIL_H, 2 * hz(driven.x)) : 2 * h2, top = zb(MOUTH) + Ht;      // the tail's height, and its top at the mouth
     // where a capped top bends: where the boom is as tall as the tail, if that's in front of the socket's mouth
-    const xc = m && sizes.capTop ? end - (Ht / 2 - h2) / m : null, xk = xc !== null && xc > MOUTH + 0.5 ? xc : null;      // one that meets the tail at the mouth bends there, as uncapped
+    const xc = m && (sizes.capTop || sizes.levelTop) ? end - (Ht / 2 - h2) / m : null, xk = xc !== null && xc > MOUTH + 0.5 ? xc : null;      // one that meets the tail at the mouth bends there, as uncapped
     const zt = (x) => (x < (xk !== null ? xk : MOUTH) ? zb(x) + Ht : hz(x));
     const t = { m, end, ang: Math.atan(m) * 180 / Math.PI, hz, zb, zt, xk, Ht, top, win, capped, dipole: !!sizes.dipole, half: Math.max(hz(REAR), top), peak: Math.max(sizes.h, Ht, xk !== null ? 0 : 2 * hz(MOUTH)) };
     if (driven && driven.x < end) {
@@ -7515,6 +7531,35 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   /* Where the pole's axis ends up behind the reflector, as x. */
   const poleBehind = () => -(TRIPOD.back + TRIPOD.size / 2 + 18);
 
+  /* ---------- the solder window's cap ---------- */
+  /* A rectangle's outline with its corners rounded to r, in a plane's two coordinates. */
+  function roundRect(x0, x1, y0, y1, r) {
+    const pts = [], q = (cx, cy, a0) => { for (let i = 0; i <= 6; i++) { const a = a0 + (i / 6) * Math.PI / 2; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } };
+    q(x1 - r, y0 + r, -Math.PI / 2); q(x1 - r, y1 - r, 0); q(x0 + r, y1 - r, Math.PI / 2); q(x0 + r, y0 + r, Math.PI);
+    return pts;
+  }
+
+  /**
+   * The cap over the driven element's solder window, cad/window_cap.py's, in the boom's frame: a lid lying on the coax's face
+   * (y = a.face), its outer edges chamfered at 45 degrees to shed water, and a plug CAP.plugIn into the window, CAP.play smaller
+   * all round for the silicone. a: the window along the boom (x0 to x1) and along the rods (win, centred); lid: the lid's reach
+   * along the boom, where it can't run CAP.over past both ends (a two-beam hub's stub); notches: room at each end of the plug
+   * for the coax's open groove, so it fits either way round; away: solids the plug keeps clear of.
+   */
+  function windowCap(K, a) {
+    const C = CAP, f = a.face, c = C.chamfer, lz = a.win / 2 + C.over;
+    const [lx0, lx1] = a.lid || [a.x0 - C.over, a.x1 + C.over];
+    const ring = (x0, x1, z, y) => [[x0, y, -z], [x1, y, -z], [x1, y, z], [x0, y, z]];
+    const lid = K.hull([...ring(lx0, lx1, lz, f), ...ring(lx0, lx1, lz, f + C.lid - c), ...ring(lx0 + c, lx1 - c, lz - c, f + C.lid)]);
+    const px0 = a.x0 + C.play, px1 = a.x1 - C.play, pz = a.win / 2 - C.play;
+    let plug = K.acrossY(roundRect(px0, px1, -pz, pz, C.plugR), f - C.plugIn, f + 0.01);
+    const away = (a.away || []).slice();
+    if (a.notches) [-1, 1].forEach((k) => away.push(k < 0 ? K.box(px0 - 1, px0 + C.notch[0], f - C.plugIn - 1, f, -C.notch[1] / 2, C.notch[1] / 2) : K.box(px1 - C.notch[0], px1 + 1, f - C.plugIn - 1, f, -C.notch[1] / 2, C.notch[1] / 2)));
+    plug = K.cut(plug, away);
+    return K.fuse([lid, plug]);
+  }
+  const CAP_PRINT = "Lid down, plug up, as the file has it, no supports. Solder and sweep first; then press it into the window on a bead of neutral cure silicone (not the vinegar-smelling kind, which attacks brass), wipe off what squeezes out, and sweep again once it has cured.";
+
   /* ---------- the coupon ---------- */
   /** A row of holes for each rod size, to find the fit on this printer, and the boom's M3 hole and nut trap. */
   function coupon(K, rods, screws) {
@@ -7579,6 +7624,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const rods = rodsOf(design, o.fit), sizes = boomSizes(rods), warnings = [];
     sizes.front = Math.max(FRONT, design.frontRoom || 0);
     sizes.capTop = !!design.capTop;      // a two-beam hub's top stops rising at the tail's height (planTaper)      // a two-beam hub ending at its driven element runs on past it, for its taper
+    sizes.levelTop = !design.capTop;      // a Yagi's boom levels off at the tail's height too, but keeps its gauge on top where it can (planGauge)
     o.keepOut = keepOut(design, rods);
     // a vertical dipole's arm has no rods ahead of its one to taper over, so it's a level bar as tall as every tail (TAIL_H):
     // each half of the rod passes through more plastic than a Yagi's driven element, and the owner's tested clamp takes it
@@ -7740,6 +7786,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
           P.K.free();
         }
       }
+      // the solder window's cap (the owner, 2026-11-30: one for everyone), lid down and plug up; a two-beam hub makes its own
+      const dw = rods.find((r) => r.driven);
+      if (dw && o.windowCap !== false) add("window_cap", "Solder window cap", windowCap(K, { x0: dw.x - dw.winBack, x1: dw.x + WINDOW[0] / 2, win: plan.taper.win, face: sizes.w / 2, notches: true }), [-90, 0, 0], CAP_PRINT);
       if (o.extra) o.extra(K, add, plan);                      // more parts from the caller: a two-beam hub's arms
       if (o.coupon !== false) add("coupon", "Hole test coupon", coupon(K, rods, o.screws), null, "As the file has it. Print it on the same plate as the boom, so that it prints under the same conditions." + (o.screws ? ` Its end has the three screw hole sizes, ${SCREW.pilots.join(", ")} mm, marked with 1, 2 and 3 notches.` : ""));
     } finally {
@@ -7844,7 +7893,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         `  2. Slide the rods in and set the ${design.gap || 3} mm gap between them, centred in the window.`,
         "  3. Clip the heat sink on, touch each joint with a hot iron for about a second, and let it cool.",
         o.screws && T.drivenScrews ? "  4. Only then fit the two screws, so that they cut into cool plastic." : "  4. Let it cool fully before handling.",
-        "  5. If you fill the window, use a neutral cure silicone: the kind that smells of vinegar is acid and attacks brass and copper. A deep pocket takes days to cure from its open face. Sweep and trim after it has cured, as it changes the tuning a little.");
+        "  5. Sweep and trim it first. Then close the window with its printed cap (a two-beam's hub has one on the chamfer behind arm B, and one more on its side where the hairpin runs): press it in on a bead of neutral cure silicone, as the kind that smells of vinegar is acid and attacks brass and copper, and wipe off what squeezes out. Sweep again once it has cured, as it changes the tuning a little.");
     }
     if (o.screws) {
       const through = sections.flatMap((s) => (s.next ? s.next.through : []));
@@ -7911,7 +7960,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return loading;
   }
 
-  Object.assign(YS, { PARTS: { MOUNTS, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, LETTERS, JOINT,
+  Object.assign(YS, { PARTS: { MOUNTS, CAP, CAP_PRINT, windowCap, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, LETTERS, JOINT,
     // the fork-and-tongue joint's pieces, for another module's booms (src/twobeam-parts.js: a two-beam hub's arms)
     joint: { y: jointY, tongue, tongueOutline, fork, teardrop, hexUp, outerY, prongTipR }, screwHole, SCREW_RELIEF, BRIM }, planParts, buildParts, partsNotes, forkPiece, mastBehind, loadManifold, partPlacing: placing });
   // a vertical dipole's arm: the closest it can stand to a 42 mm mast's middle in the clamp, and the arm for a design
@@ -9140,7 +9189,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
  * mount Yagi Studio makes for a boom's tail fits it (src/twobeam-parts.js).
  *
  * The rods were tuned in Yagi Studio's thick-rod solver (solver.js and crooked.js take rods at any x, y): the worst gain
- * toward both arms over 910.525 +- 3.5 MHz, SWR 1.5 or better through the best hairpin, rods at least 15 mm apart, with a
+ * at the radio toward both arms over 910.525 +- 3.5 MHz, SWR 1.5 or better through the best hairpin out to 4.6 MHz past each
+ * end of the band (re-tuned so, 2026-11-30: before, the limit held only in the band, and most sat on it at its edge), rods at
+ * least 15 mm apart, the 180 degree reflector version's arms no wider than keeps its hub one piece on a 256 mm bed, with a
  * 1 1/4 in (42 mm) steel mast where the boom's mast clamp holds it, its top 100 mm above the boom. The mast is part of the
  * antenna here (it reflects): without it most designs lose 0.5 to 3 dB (noMast below). Started from nec2++ results and
  * re-tuned by tests/twobeam_tune.js; tests/twobeam_presets.js writes the figures below; the method is in PLAN.md.
@@ -9166,7 +9217,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
      distance, length)] in mm, and what they give at the solver's "fine" quality as the app makes them (worst gain toward each
      arm over +-3.5 MHz, dBd; the hairpin, mm, 0 for none; the worst SWR there; where SWR is 1.5 or better; the worst gain with
      no mast, and with 25.4 and 48.3 mm masts), written by tests/twobeam_presets.js. */
-  const PRESETS = /*PRESETS*/{"75":{"none":{"v":[137.81,137.52,140.72,1.6,138.48],"worst":7.29,"pin":5.75,"swrBand":1.51,"swr15":[907,913.5],"noMast":4.4,"mast25":7.11,"mast48":7.35},"bis":{"v":[134.31,139.59,141.53,1.6,139.73,104.83,179.55],"worst":7.72,"pin":6.25,"swrBand":1.51,"swr15":[907.5,914.025],"noMast":7.25,"mast25":7.65,"mast48":7.73},"bis+yel":{"v":[124.54,140.16,141.51,1.6,141.19,107.77,162.58,93.05,119.38],"worst":7.85,"pin":5.75,"swrBand":1.52,"swr15":[907,913.5],"noMast":7.6,"mast25":7.81,"mast48":7.86}},"90":{"none":{"v":[142.4,142.19,143.68,1.2,159.33],"worst":7.38,"pin":0,"swrBand":1.57,"swr15":[908,914.025],"noMast":5.61,"mast25":7.15,"mast48":7.44},"bis":{"v":[140.37,142.42,144.1,1.21,152.22,22.39,172.23],"worst":7.51,"pin":0,"swrBand":1.68,"swr15":[906,913],"noMast":6.71,"mast25":7.36,"mast48":7.55},"bis+yel":{"v":[139.78,142.15,144.15,1.23,145.77,15.5,165.83,121.48,132.19],"worst":7.96,"pin":5.25,"swrBand":1.52,"swr15":[907.5,914.5],"noMast":7.32,"mast25":7.82,"mast48":8}},"120":{"none":{"v":[137.23,143.37,128.7,1.2,152.99],"worst":6.45,"pin":0,"swrBand":1.55,"swr15":[910.5,926],"noMast":5.06,"mast25":6.29,"mast48":6.49},"bis":{"v":[135.84,133.17,140.3,1.59,146.85,220,140.32],"worst":6.9,"pin":12,"swrBand":1.49,"swr15":[897.5,914.025],"noMast":6.08,"mast25":6.78,"mast48":6.93},"bis+yel":{"v":[131.2,148.46,126.38,1.06,149.08,15,199.58,220,138.49],"worst":6.84,"pin":0,"swrBand":1.38,"swr15":[905,920.5],"noMast":5.43,"mast25":6.65,"mast48":6.91}},"150":{"none":{"v":[143.35,138.38,142.85,1.3,158.37],"worst":7.24,"pin":0,"swrBand":1.42,"swr15":[906,914.5],"noMast":6.62,"mast25":7.22,"mast48":7.24},"bis":{"v":[144.58,137.75,143.39,1.28,157.49,158.69,199.71],"worst":7.87,"pin":0,"swrBand":1.54,"swr15":[901.5,913.5],"noMast":7.33,"mast25":7.74,"mast48":7.91},"bis+yel":{"v":[145.99,135.34,143.27,1.25,149.6,147.86,202.32,220,140.11],"worst":8.09,"pin":0,"swrBand":1.5,"swr15":[907,922],"noMast":7.54,"mast25":7.98,"mast48":8.13}},"180":{"none":{"v":[148.01,140.45,144.38,1.12,145.7],"worst":6.93,"pin":26,"swrBand":1.37,"swr15":[903.5,915],"noMast":7.88,"mast25":7.11,"mast48":6.88},"bis":{"v":[141.97,137.01,144.83,1.11,140.51,219.98,202.68],"worst":7.96,"pin":0,"swrBand":1.5,"swr15":[903,914.025],"noMast":8.03,"mast25":8.01,"mast48":7.94},"bis+yel":{"v":[142.06,137.36,145.64,1.09,138.8,219.89,202.63,179.37,102.83],"worst":7.96,"pin":0,"swrBand":1.37,"swr15":[905.5,915],"noMast":8.05,"mast25":8.02,"mast48":7.94}}}/*END*/;
+  const PRESETS = /*PRESETS*/{"75":{"none":{"v":[138,131.46,140.1,1.6,138.74],"worst":6.68,"pin":9.5,"swrBand":1.27,"swr15":[903,918.625],"noMast":4.73,"mast25":6.52,"mast48":6.72},"bis":{"v":[134.26,133.14,142.16,1.6,141.51,122.53,150.26],"worst":6.87,"pin":10,"swrBand":1.25,"swr15":[902,918],"noMast":6.67,"mast25":6.82,"mast48":6.87},"bis+yel":{"v":[123.36,135.02,141.47,1.6,142.05,130.13,147.42,118.07,127.17],"worst":7.41,"pin":12.25,"swrBand":1.24,"swr15":[902,918],"noMast":7.08,"mast25":7.35,"mast48":7.42}},"90":{"none":{"v":[142.38,139.36,140.68,1.26,150.56],"worst":7.16,"pin":0,"swrBand":1.41,"swr15":[902,918],"noMast":5.37,"mast25":6.95,"mast48":7.22},"bis":{"v":[139.91,139.91,141.98,1.25,145.31,23.64,199.26],"worst":7.28,"pin":14.5,"swrBand":1.29,"swr15":[902,918],"noMast":6.01,"mast25":7.1,"mast48":7.34},"bis+yel":{"v":[139.8,141.27,143.02,1.25,145.47,15.15,166,120.64,134.47],"worst":7.89,"pin":4.5,"swrBand":1.46,"swr15":[902,919],"noMast":7.28,"mast25":7.77,"mast48":7.93}},"120":{"none":{"v":[138.63,144.22,128.65,1.2,156.12],"worst":6.38,"pin":0,"swrBand":1.31,"swr15":[901,920.5],"noMast":5.3,"mast25":6.29,"mast48":6.4},"bis":{"v":[131.18,130.92,139.32,1.6,154.03,219.8,138.08],"worst":6.79,"pin":0,"swrBand":1.26,"swr15":[897.5,920],"noMast":5.52,"mast25":6.6,"mast48":6.86},"bis+yel":{"v":[132.82,148.64,126.41,1.06,149.06,15,199.95,220,138.21],"worst":6.83,"pin":0,"swrBand":1.22,"swr15":[902,917.5],"noMast":5.51,"mast25":6.65,"mast48":6.88}},"150":{"none":{"v":[143.66,135.55,140.91,1.35,149.11],"worst":7.18,"pin":0,"swrBand":1.22,"swr15":[895,918],"noMast":6.63,"mast25":7.18,"mast48":7.17},"bis":{"v":[145.01,134.99,141.56,1.32,151.81,163.78,199.99],"worst":7.79,"pin":0,"swrBand":1.22,"swr15":[895,918.625],"noMast":7.27,"mast25":7.67,"mast48":7.83},"bis+yel":{"v":[146.87,135.12,142.22,1.27,148.65,151.52,199.98,220,140.98],"worst":8.04,"pin":0,"swrBand":1.29,"swr15":[895,920.5],"noMast":7.54,"mast25":7.93,"mast48":8.07}},"180":{"none":{"v":[146.79,138.26,143.25,1.14,142.88],"worst":6.91,"pin":0,"swrBand":1.25,"swr15":[901,917],"noMast":8.02,"mast25":7.13,"mast48":6.87},"bis":{"v":[145.39,136.74,142.87,1.13,140.18,219.93,199.03],"worst":7.88,"pin":30.75,"swrBand":1.25,"swr15":[902.5,918.625],"noMast":7.96,"mast25":7.93,"mast48":7.86},"bis+yel":{"v":[144.5,135.65,142.91,1.14,137.36,219.56,199.57,179.72,108.25],"worst":7.92,"pin":15.75,"swrBand":1.28,"swr15":[901.5,917.5],"noMast":8,"mast25":7.96,"mast48":7.89}}}/*END*/;
 
   const isTwoBeam = (d) => !!d && d.kind === "twobeam";
   const parts = (version) => (version === "bis+yel" ? ["bis", "yel"] : version === "bis" ? ["bis"] : []);
@@ -9193,8 +9244,11 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const p = PRESETS[T] || {}, ks = Object.keys(p);
     if (!ks.length) return "none";
     ks.sort((a, b) => p[b].worst - p[a].worst);
-    const top = ks[0], plain = ks.find((k) => !p[k].pin && p[top].worst - p[k].worst < 0.1);
-    return p[top].pin && plain ? plain : top;
+    const top = ks[0], near = (k) => p[top].worst - p[k].worst < 0.1, plain = ks.find((k) => !p[k].pin && near(k));
+    // within 0.1 dB of the best: one with no hairpin, or else one with fewer rods (180 degrees since 2026-11-30: the reflector
+    // alone, whose hub prints in one piece, over both rods 0.04 dB better)
+    const fewer = ks.filter((k) => near(k) && parts(k).length < parts(top).length).sort((a, b) => parts(a).length - parts(b).length)[0];
+    return p[top].pin ? plain || fewer || top : top;
   }
 
   /** A two-beam design at the network's frequency. */
@@ -9293,8 +9347,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const YS = root.YS || (root.YS = {});
 
   const W = 16, H = 20;                       // mm: an arm's section, the DuvYagi's boom's
-  const SLOT = { w: 11, len: 46 };            // mm: the window's second way in: across, and out from the driven element
+  const SLOT = { w: 11, past: 5 };            // mm: the window's second way in: across, and how far it's cut past the chamfer's face
   const FIT = 0.05;                           // mm: added to a rod's diameter for its hole, as parts.js's FIT
+  const WINDOW_FRONT = 6;                     // mm: the window runs this far ahead of the driven element (parts.js's WINDOW[0] / 2)
   const FILLET = 5;                           // mm: the radius rounding each inside corner where a stub meets the hub (the owner's ask)
   const J0 = () => YS.PARTS.JOINT, JN = () => YS.PARTS.joint;
 
@@ -9323,10 +9378,27 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return d;
   }
 
-  /** Along the hub's sides, from the driven element: where a stub and its fillets cover them (the same both sides). Nothing is written there. */
+  /**
+   * The chamfer behind arm B (the owner's choice, 2026-11-30, in place of a fillet there): a flat face square to the slot, which
+   * runs out from the driven element along the corner's bisector, at D from the driven element's axis and reaching CAP.over + 1
+   * past the slot each side, so the window's flat cap lies on it. h: the arms' half angle; w: the hub's width there. Relative to
+   * the driven element: the corner c, r along arm B's back side to it, the face's ends e1 (on the hub's side) and e2 (on the
+   * stub's), and t1, t2 how far they are from the corner.
+   */
+  function chamferOf(h, w) {
+    const u = [Math.cos(h), Math.sin(h)], n = [-u[1], u[0]], r = (w / 2 - W / 2 * n[1]) / u[1], c = [r * u[0] + W / 2 * n[0], r * u[1] + W / 2 * n[1]];
+    const phiS = (h + Math.PI) / 2, us = [Math.cos(phiS), Math.sin(phiS)], ns = [-us[1], us[0]], d1 = [-1, 0], d2 = u;
+    const dot = (p, q) => p[0] * q[0] + p[1] * q[1], half = SLOT.w / 2 + YS.PARTS.CAP.over + 1;
+    const need = (dv, sg) => dot(c, us) + (sg * half - dot(c, ns)) * dot(dv, us) / dot(dv, ns);
+    const D = Math.max(need(d1, 1), need(d2, -1)), t1 = (D - dot(c, us)) / dot(d1, us), t2 = (D - dot(c, us)) / dot(d2, us);
+    const e1 = [c[0] + t1 * d1[0], c[1] + t1 * d1[1]], e2 = [c[0] + t2 * d2[0], c[1] + t2 * d2[1]];
+    return { c, r, D, t1, t2, e1, e2, phiS, face: Math.hypot(e1[0] - e2[0], e1[1] - e2[1]) };
+  }
+
+  /** Along the hub's sides, from the driven element: where a stub, its fillets and the chamfer cover them (the same both sides). Nothing is written there. */
   function stubReach(h, w = W) {
     const lo = (w / 2 * Math.cos(h) - W / 2) / Math.sin(h), hi = (w / 2 * Math.cos(h) + W / 2) / Math.sin(h);
-    return [lo - FILLET / Math.tan((Math.PI - h) / 2) - 1, hi + FILLET / Math.tan(h / 2) + 1];
+    return [Math.min(lo - FILLET / Math.tan((Math.PI - h) / 2), chamferOf(h, w).e1[0]) - 1, hi + FILLET / Math.tan(h / 2) + 1];
   }
 
   /** The arms' layout in the hub's frame: their directions, where the joint goes, and the rods along each (x out from the corner). */
@@ -9396,6 +9468,12 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     // rounds, and the stub doesn't reach back inside the hub, where a joint's fork may be.
     const JT = J0(), J = A.J, root = A.t - JT.flare[0], adds = [], w = plan.sizes.w;
     let back = null;          // the screws' side's back corner, where the driven element's screws go in
+    let faceBack = null;      // along the hub's arm B side, where the chamfer behind arm B's stub starts: the side's cap stops short of it
+    // Behind arm B the corner is a flat chamfer, not a fillet (the owner's choice, 2026-11-30): square to the slot and wide enough
+    // for the window's cap, so the cap is flat and the slot's roof a straight bridge, and nothing there needs supports. A hairpin's
+    // room stays along the hub's side, behind the chamfer, with a flat cap of its own.
+    const phiS = (A.h + Math.PI) / 2;
+    let chamfer = null;
 
     const stub = (phi) => {
       const u = [Math.cos(phi), Math.sin(phi)], n = [-u[1], u[0]], sy = Math.sign(u[1]);
@@ -9414,6 +9492,17 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         const d1 = [Math.sign(c[0] - P[1 - i][0]), 0], d2 = u, a = Math.acos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1]))), a2h = a / 2;
         // smaller where the arm's fork comes back toward the hub: the fillet stops short of its prongs' tips
         const rc = rAt(i ? 1 : -1, sy * w / 2), R = Math.min(FILLET, (A.tips - 1 - rc) * Math.tan(a2h));
+        if (sy > 0 && d1[0] < 0) {
+          // the chamfer in place of the fillet, its face square to the slot
+          const F = chamferOf(A.h, w), D = F.D, t1 = F.t1, t2 = F.t2, e1 = [xd + F.e1[0], F.e1[1]], e2 = [xd + F.e2[0], F.e2[1]];
+          const bis = [d1[0] + d2[0], d1[1] + d2[1]], bl = Math.hypot(...bis), into = [c[0] - 0.4 * bis[0] / bl, c[1] - 0.4 * bis[1] / bl];
+          parts.push(K.prism([into, e1, e2], -120, H / 2));
+          const rEnd = rc + t2, k = i ? 1 : -1;
+          if (rEnd > root + 0.5) parts.push(onLine(K, K.prism(k > 0 ? [[root, 0], [rEnd, 0], [rEnd, W / 2], [root, W / 2]] : [[root, -W / 2], [rEnd, -W / 2], [rEnd, 0], [root, 0]], -120, H / 2), xd, phi));
+          faceBack = e1[0];
+          chamfer = { D, e1, e2, along: [t1, t2], forkRoom: A.tips - 1 - rc - t2, face: F.face };
+          return;
+        }
         if (R < 0.5) return;
         const L = R / Math.tan(a2h), bis = [d1[0] + d2[0], d1[1] + d2[1]], bl = Math.hypot(...bis);
         const C = [c[0] + bis[0] / bl * R / Math.sin(a2h), c[1] + bis[1] / bl * R / Math.sin(a2h)];
@@ -9437,15 +9526,17 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       return keepAbove(K.fuse(parts));
     };
     A.dirs.forEach((phi) => adds.push(stub(phi)));
+    const d = plan.rods.find((r) => r.driven);
     let s = K.fuse([solid, ...adds]);
+    const whole = s;          // before the window and the slot are cut again through the stubs: the hub's outside, for the tests
     const cuts = [];
     // every rod's hole in this piece again, through anything a stub or a fillet put over it
     plan.rods.filter((r) => r.x >= sec.x0 && r.x <= sec.x1 && !r.driven).forEach((r) => cuts.push(K.cyl(r.x, 0, -200, r.hole, 400)));
-    // the window again where a stub filled it, and its second way in: from the driven element out toward the back of arm B's side
-    const d = plan.rods.find((r) => r.driven);
-    cuts.push(K.box(xd - d.winBack, xd + 6, -2, W / 2 + 1, -T.win / 2, T.win / 2));
-    const phiS = (A.h + Math.PI) / 2;
-    cuts.push(ray(K, xd, phiS, 0, SLOT.len, SLOT.w, -T.win / 2, T.win / 2));
+    // the window again where a stub filled it: inside the hub, and open on its side only behind the chamfer (a hairpin's room);
+    // and its second way in, the slot, from the driven element out through the chamfer's face
+    cuts.push(K.box(xd - d.winBack, xd + WINDOW_FRONT, -2, w / 2, -T.win / 2, T.win / 2));
+    if (faceBack > xd - d.winBack + 0.5) cuts.push(K.box(xd - d.winBack, Math.min(xd + WINDOW_FRONT, faceBack), -2, w / 2 + 1, -T.win / 2, T.win / 2));
+    cuts.push(ray(K, xd, phiS, 0, chamfer.D + SLOT.past, SLOT.w, -T.win / 2, T.win / 2));
     cuts.push(K.cyl(xd, 0, -200, d.hole, 400));               // the driven element's hole, through whatever a stub put over it
     // The driven element's two screws (the owner, 2026-11-29: its halves need them most). The stubs cover the hub's sides there,
     // so they come in through the screws' side's back corner, between the stub and the hub, aimed at the rod: along the line
@@ -9468,7 +9559,33 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       plan.drivenScrews = { each, angle: Math.atan2(-u[1], -u[0]) * 180 / Math.PI };
     }
     s = K.cut(s, cuts);
+    // for the window's caps: the chamfer and where the side's opening stops; and for the tests, the hub's outside with the window filled in
+    plan.hubOpen = { chamfer, faceBack, xd, phiS, outside: K.fuse([whole, K.box(xd - d.winBack - 8, xd + WINDOW_FRONT, -2, w / 2, -T.win / 2, T.win / 2), K.cyl(xd, 0, -200, d.hole, 400)]) };
     return s;
+  }
+
+  /**
+   * The caps over a hub's solder window, which opens through the slot in the chamfer behind arm B's stub and, where a hairpin
+   * needs the room, along the hub's arm B side behind the chamfer. Both are parts.js's flat cap: its plug PLAY smaller than the
+   * opening, its lid lying on the face, pressed in on neutral cure silicone and sliding straight out square to its face.
+   * In the hub's frame. Returns [{ id, name, solid, turn, print }]: turn lays each on its lid, plug up, with no overhang.
+   */
+  function windowCaps(K, plan) {
+    const W0 = plan.hubOpen, P = YS.PARTS, C = P.CAP, T = plan.taper;
+    if (!W0 || !W0.chamfer) return [];
+    const d = plan.rods.find((r) => r.driven), xd = W0.xd, deg = W0.phiS * 180 / Math.PI;
+    // the cap is made along x with its face at y = D, then turned so +y runs out along the slot
+    const onFace = (m) => K.at(K.turn(m, [0, 0, deg - 90]), [xd, 0, 0]), offFace = (m) => K.turn(K.at(m, [-xd, 0, 0]), [0, 0, 90 - deg]);
+    const out = [{ id: "window_cap", name: "Solder window cap", solid: onFace(P.windowCap(K, { x0: -SLOT.w / 2, x1: SLOT.w / 2, win: T.win, face: W0.chamfer.D })),
+      turn: (m) => K.turn(offFace(m), [-90, 0, 0]), print: `${P.CAP_PRINT} It goes on the chamfer behind arm B.` }];
+    const x0 = xd - d.winBack;
+    if (x0 < W0.faceBack - 1) {
+      // the hairpin's room along the side: its lid stops 0.3 mm short of the chamfer
+      const x1 = Math.min(xd + WINDOW_FRONT, W0.faceBack);
+      out.push({ id: "side_cap", name: "Side window cap", solid: P.windowCap(K, { x0, x1, win: T.win, face: plan.sizes.w / 2, lid: [x0 - C.over, x1 - 0.3] }),
+        turn: [-90, 0, 0], print: `${P.CAP_PRINT} It goes on the hub's side over the hairpin, behind the chamfer.` });
+    }
+    return out;
   }
 
   /**
@@ -9517,11 +9634,11 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   /** The parts: buildParts on the hub, with the stubs added and the arms after it. opts: the 3D print tab's options. */
   function build(wasm, design0, opts) {
     const design = Object.assign({}, design0, { jointAt: jointFor(design0, opts || {}) }), hub = hubDesign(design);
-    let A = null, armWarn = [];
+    let A = null, armWarn = [], caps = [];
     // Yagi Studio's bee and name go on the hub, and the owner's text too where it fits there full size (the owner, 2026-11-29);
     // where it doesn't, on the arms, which have long plain sides, unless it'd be smaller still there
     const text = onHub(design, hub, opts || {}), onArms = !!((opts && opts.customText) || "").trim() && text === "";
-    const o = Object.assign({}, opts, { customText: text, wide: widen(design),
+    const o = Object.assign({}, opts, { customText: text, wide: widen(design), windowCap: false,
       alter: (K, solid, sec, plan) => { A = A || armPlan(design, plan); return alterHub(design, plan, K, solid, sec); },
       extra: (K, add, plan) => {
         A = A || armPlan(design, plan);
@@ -9532,6 +9649,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         add("arm", "Arm (print two)", inPlace ? onLine(K, a, A.xd, A.dirs[1]) : a, null,
           "As the file has it, lying flat, the fork's faces standing and every rod's hole vertical, as Yagi Studio's boom pieces print. A brim helps. Print two: both arms are the same part.");
         if (inPlace) add("arm_a", "Arm A, in place", onLine(K, a, A.xd, A.dirs[0]), null, "");
+        // the window's caps, made here as the hub's window isn't a plain boom's
+        caps = windowCaps(K, plan);
+        caps.forEach((c) => add(c.id, c.name, c.solid, c.turn, c.print));
       },
     });
     let R;
@@ -9546,6 +9666,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       p.id = p.id.replace(/^boom/, "hub");
     });
     R.arms = A;
+    R.caps = caps.map((c) => c.id);
+    R.chamfer = R.plan.hubOpen && R.plan.hubOpen.chamfer;
     R.hub = hub;
     // the hub's pieces that carry the stubs are crosses, not bars: placed on the bed by their outline (the owner's catch, 2026-11-29)
     const bed = R.plan.bed;

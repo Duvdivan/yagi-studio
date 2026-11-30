@@ -21,8 +21,9 @@
   const YS = root.YS || (root.YS = {});
 
   const W = 16, H = 20;                       // mm: an arm's section, the DuvYagi's boom's
-  const SLOT = { w: 11, len: 46 };            // mm: the window's second way in: across, and out from the driven element
+  const SLOT = { w: 11, past: 5 };            // mm: the window's second way in: across, and how far it's cut past the chamfer's face
   const FIT = 0.05;                           // mm: added to a rod's diameter for its hole, as parts.js's FIT
+  const WINDOW_FRONT = 6;                     // mm: the window runs this far ahead of the driven element (parts.js's WINDOW[0] / 2)
   const FILLET = 5;                           // mm: the radius rounding each inside corner where a stub meets the hub (the owner's ask)
   const J0 = () => YS.PARTS.JOINT, JN = () => YS.PARTS.joint;
 
@@ -51,10 +52,27 @@
     return d;
   }
 
-  /** Along the hub's sides, from the driven element: where a stub and its fillets cover them (the same both sides). Nothing is written there. */
+  /**
+   * The chamfer behind arm B (the owner's choice, 2026-11-30, in place of a fillet there): a flat face square to the slot, which
+   * runs out from the driven element along the corner's bisector, at D from the driven element's axis and reaching CAP.over + 1
+   * past the slot each side, so the window's flat cap lies on it. h: the arms' half angle; w: the hub's width there. Relative to
+   * the driven element: the corner c, r along arm B's back side to it, the face's ends e1 (on the hub's side) and e2 (on the
+   * stub's), and t1, t2 how far they are from the corner.
+   */
+  function chamferOf(h, w) {
+    const u = [Math.cos(h), Math.sin(h)], n = [-u[1], u[0]], r = (w / 2 - W / 2 * n[1]) / u[1], c = [r * u[0] + W / 2 * n[0], r * u[1] + W / 2 * n[1]];
+    const phiS = (h + Math.PI) / 2, us = [Math.cos(phiS), Math.sin(phiS)], ns = [-us[1], us[0]], d1 = [-1, 0], d2 = u;
+    const dot = (p, q) => p[0] * q[0] + p[1] * q[1], half = SLOT.w / 2 + YS.PARTS.CAP.over + 1;
+    const need = (dv, sg) => dot(c, us) + (sg * half - dot(c, ns)) * dot(dv, us) / dot(dv, ns);
+    const D = Math.max(need(d1, 1), need(d2, -1)), t1 = (D - dot(c, us)) / dot(d1, us), t2 = (D - dot(c, us)) / dot(d2, us);
+    const e1 = [c[0] + t1 * d1[0], c[1] + t1 * d1[1]], e2 = [c[0] + t2 * d2[0], c[1] + t2 * d2[1]];
+    return { c, r, D, t1, t2, e1, e2, phiS, face: Math.hypot(e1[0] - e2[0], e1[1] - e2[1]) };
+  }
+
+  /** Along the hub's sides, from the driven element: where a stub, its fillets and the chamfer cover them (the same both sides). Nothing is written there. */
   function stubReach(h, w = W) {
     const lo = (w / 2 * Math.cos(h) - W / 2) / Math.sin(h), hi = (w / 2 * Math.cos(h) + W / 2) / Math.sin(h);
-    return [lo - FILLET / Math.tan((Math.PI - h) / 2) - 1, hi + FILLET / Math.tan(h / 2) + 1];
+    return [Math.min(lo - FILLET / Math.tan((Math.PI - h) / 2), chamferOf(h, w).e1[0]) - 1, hi + FILLET / Math.tan(h / 2) + 1];
   }
 
   /** The arms' layout in the hub's frame: their directions, where the joint goes, and the rods along each (x out from the corner). */
@@ -124,6 +142,12 @@
     // rounds, and the stub doesn't reach back inside the hub, where a joint's fork may be.
     const JT = J0(), J = A.J, root = A.t - JT.flare[0], adds = [], w = plan.sizes.w;
     let back = null;          // the screws' side's back corner, where the driven element's screws go in
+    let faceBack = null;      // along the hub's arm B side, where the chamfer behind arm B's stub starts: the side's cap stops short of it
+    // Behind arm B the corner is a flat chamfer, not a fillet (the owner's choice, 2026-11-30): square to the slot and wide enough
+    // for the window's cap, so the cap is flat and the slot's roof a straight bridge, and nothing there needs supports. A hairpin's
+    // room stays along the hub's side, behind the chamfer, with a flat cap of its own.
+    const phiS = (A.h + Math.PI) / 2;
+    let chamfer = null;
 
     const stub = (phi) => {
       const u = [Math.cos(phi), Math.sin(phi)], n = [-u[1], u[0]], sy = Math.sign(u[1]);
@@ -142,6 +166,17 @@
         const d1 = [Math.sign(c[0] - P[1 - i][0]), 0], d2 = u, a = Math.acos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1]))), a2h = a / 2;
         // smaller where the arm's fork comes back toward the hub: the fillet stops short of its prongs' tips
         const rc = rAt(i ? 1 : -1, sy * w / 2), R = Math.min(FILLET, (A.tips - 1 - rc) * Math.tan(a2h));
+        if (sy > 0 && d1[0] < 0) {
+          // the chamfer in place of the fillet, its face square to the slot
+          const F = chamferOf(A.h, w), D = F.D, t1 = F.t1, t2 = F.t2, e1 = [xd + F.e1[0], F.e1[1]], e2 = [xd + F.e2[0], F.e2[1]];
+          const bis = [d1[0] + d2[0], d1[1] + d2[1]], bl = Math.hypot(...bis), into = [c[0] - 0.4 * bis[0] / bl, c[1] - 0.4 * bis[1] / bl];
+          parts.push(K.prism([into, e1, e2], -120, H / 2));
+          const rEnd = rc + t2, k = i ? 1 : -1;
+          if (rEnd > root + 0.5) parts.push(onLine(K, K.prism(k > 0 ? [[root, 0], [rEnd, 0], [rEnd, W / 2], [root, W / 2]] : [[root, -W / 2], [rEnd, -W / 2], [rEnd, 0], [root, 0]], -120, H / 2), xd, phi));
+          faceBack = e1[0];
+          chamfer = { D, e1, e2, along: [t1, t2], forkRoom: A.tips - 1 - rc - t2, face: F.face };
+          return;
+        }
         if (R < 0.5) return;
         const L = R / Math.tan(a2h), bis = [d1[0] + d2[0], d1[1] + d2[1]], bl = Math.hypot(...bis);
         const C = [c[0] + bis[0] / bl * R / Math.sin(a2h), c[1] + bis[1] / bl * R / Math.sin(a2h)];
@@ -165,15 +200,17 @@
       return keepAbove(K.fuse(parts));
     };
     A.dirs.forEach((phi) => adds.push(stub(phi)));
+    const d = plan.rods.find((r) => r.driven);
     let s = K.fuse([solid, ...adds]);
+    const whole = s;          // before the window and the slot are cut again through the stubs: the hub's outside, for the tests
     const cuts = [];
     // every rod's hole in this piece again, through anything a stub or a fillet put over it
     plan.rods.filter((r) => r.x >= sec.x0 && r.x <= sec.x1 && !r.driven).forEach((r) => cuts.push(K.cyl(r.x, 0, -200, r.hole, 400)));
-    // the window again where a stub filled it, and its second way in: from the driven element out toward the back of arm B's side
-    const d = plan.rods.find((r) => r.driven);
-    cuts.push(K.box(xd - d.winBack, xd + 6, -2, W / 2 + 1, -T.win / 2, T.win / 2));
-    const phiS = (A.h + Math.PI) / 2;
-    cuts.push(ray(K, xd, phiS, 0, SLOT.len, SLOT.w, -T.win / 2, T.win / 2));
+    // the window again where a stub filled it: inside the hub, and open on its side only behind the chamfer (a hairpin's room);
+    // and its second way in, the slot, from the driven element out through the chamfer's face
+    cuts.push(K.box(xd - d.winBack, xd + WINDOW_FRONT, -2, w / 2, -T.win / 2, T.win / 2));
+    if (faceBack > xd - d.winBack + 0.5) cuts.push(K.box(xd - d.winBack, Math.min(xd + WINDOW_FRONT, faceBack), -2, w / 2 + 1, -T.win / 2, T.win / 2));
+    cuts.push(ray(K, xd, phiS, 0, chamfer.D + SLOT.past, SLOT.w, -T.win / 2, T.win / 2));
     cuts.push(K.cyl(xd, 0, -200, d.hole, 400));               // the driven element's hole, through whatever a stub put over it
     // The driven element's two screws (the owner, 2026-11-29: its halves need them most). The stubs cover the hub's sides there,
     // so they come in through the screws' side's back corner, between the stub and the hub, aimed at the rod: along the line
@@ -196,7 +233,33 @@
       plan.drivenScrews = { each, angle: Math.atan2(-u[1], -u[0]) * 180 / Math.PI };
     }
     s = K.cut(s, cuts);
+    // for the window's caps: the chamfer and where the side's opening stops; and for the tests, the hub's outside with the window filled in
+    plan.hubOpen = { chamfer, faceBack, xd, phiS, outside: K.fuse([whole, K.box(xd - d.winBack - 8, xd + WINDOW_FRONT, -2, w / 2, -T.win / 2, T.win / 2), K.cyl(xd, 0, -200, d.hole, 400)]) };
     return s;
+  }
+
+  /**
+   * The caps over a hub's solder window, which opens through the slot in the chamfer behind arm B's stub and, where a hairpin
+   * needs the room, along the hub's arm B side behind the chamfer. Both are parts.js's flat cap: its plug PLAY smaller than the
+   * opening, its lid lying on the face, pressed in on neutral cure silicone and sliding straight out square to its face.
+   * In the hub's frame. Returns [{ id, name, solid, turn, print }]: turn lays each on its lid, plug up, with no overhang.
+   */
+  function windowCaps(K, plan) {
+    const W0 = plan.hubOpen, P = YS.PARTS, C = P.CAP, T = plan.taper;
+    if (!W0 || !W0.chamfer) return [];
+    const d = plan.rods.find((r) => r.driven), xd = W0.xd, deg = W0.phiS * 180 / Math.PI;
+    // the cap is made along x with its face at y = D, then turned so +y runs out along the slot
+    const onFace = (m) => K.at(K.turn(m, [0, 0, deg - 90]), [xd, 0, 0]), offFace = (m) => K.turn(K.at(m, [-xd, 0, 0]), [0, 0, 90 - deg]);
+    const out = [{ id: "window_cap", name: "Solder window cap", solid: onFace(P.windowCap(K, { x0: -SLOT.w / 2, x1: SLOT.w / 2, win: T.win, face: W0.chamfer.D })),
+      turn: (m) => K.turn(offFace(m), [-90, 0, 0]), print: `${P.CAP_PRINT} It goes on the chamfer behind arm B.` }];
+    const x0 = xd - d.winBack;
+    if (x0 < W0.faceBack - 1) {
+      // the hairpin's room along the side: its lid stops 0.3 mm short of the chamfer
+      const x1 = Math.min(xd + WINDOW_FRONT, W0.faceBack);
+      out.push({ id: "side_cap", name: "Side window cap", solid: P.windowCap(K, { x0, x1, win: T.win, face: plan.sizes.w / 2, lid: [x0 - C.over, x1 - 0.3] }),
+        turn: [-90, 0, 0], print: `${P.CAP_PRINT} It goes on the hub's side over the hairpin, behind the chamfer.` });
+    }
+    return out;
   }
 
   /**
@@ -245,11 +308,11 @@
   /** The parts: buildParts on the hub, with the stubs added and the arms after it. opts: the 3D print tab's options. */
   function build(wasm, design0, opts) {
     const design = Object.assign({}, design0, { jointAt: jointFor(design0, opts || {}) }), hub = hubDesign(design);
-    let A = null, armWarn = [];
+    let A = null, armWarn = [], caps = [];
     // Yagi Studio's bee and name go on the hub, and the owner's text too where it fits there full size (the owner, 2026-11-29);
     // where it doesn't, on the arms, which have long plain sides, unless it'd be smaller still there
     const text = onHub(design, hub, opts || {}), onArms = !!((opts && opts.customText) || "").trim() && text === "";
-    const o = Object.assign({}, opts, { customText: text, wide: widen(design),
+    const o = Object.assign({}, opts, { customText: text, wide: widen(design), windowCap: false,
       alter: (K, solid, sec, plan) => { A = A || armPlan(design, plan); return alterHub(design, plan, K, solid, sec); },
       extra: (K, add, plan) => {
         A = A || armPlan(design, plan);
@@ -260,6 +323,9 @@
         add("arm", "Arm (print two)", inPlace ? onLine(K, a, A.xd, A.dirs[1]) : a, null,
           "As the file has it, lying flat, the fork's faces standing and every rod's hole vertical, as Yagi Studio's boom pieces print. A brim helps. Print two: both arms are the same part.");
         if (inPlace) add("arm_a", "Arm A, in place", onLine(K, a, A.xd, A.dirs[0]), null, "");
+        // the window's caps, made here as the hub's window isn't a plain boom's
+        caps = windowCaps(K, plan);
+        caps.forEach((c) => add(c.id, c.name, c.solid, c.turn, c.print));
       },
     });
     let R;
@@ -274,6 +340,8 @@
       p.id = p.id.replace(/^boom/, "hub");
     });
     R.arms = A;
+    R.caps = caps.map((c) => c.id);
+    R.chamfer = R.plan.hubOpen && R.plan.hubOpen.chamfer;
     R.hub = hub;
     // the hub's pieces that carry the stubs are crosses, not bars: placed on the bed by their outline (the owner's catch, 2026-11-29)
     const bed = R.plan.bed;

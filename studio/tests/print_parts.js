@@ -67,7 +67,8 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
   // D3 sits just past the tongue's tip, where the fork's face curves, so it alone has no length written beside it
   const onlyD3 = (w) => w.length === 1 && /^D3 has no length written/.test(w[0]);
   truth("the plan's only warning is D3's missing length, and it's two pieces", onlyD3(full.plan.warnings) && full.plan.sections.length === 2, full.plan.warnings.join(" | "));
-  truth("it's 35 mm across at the driven element, the window and a plain rod's 10 mm grip each side", near(2 * T.hzD, 35, 1e-6) && T.win === 15 && near(T.grip, 10, 1e-6));
+  // 35 mm, or a little over where the top steepens to meet the tail's height at the socket's mouth (no ledge: the owner, 2026-11-30)
+  truth("it's 35 mm across at the driven element, the window and a plain rod's 10 mm grip each side, or a little over", 2 * T.hzD >= 35 - 1e-6 && 2 * T.hzD < 36 && T.win === 15 && T.grip >= 10 - 1e-6, `${(2 * T.hzD).toFixed(2)} mm, grip ${T.grip.toFixed(2)}`);
   truth("and narrows to the plain 20 mm at the tongue's tip, no steeper than 5 degrees", near(2 * T.hz(T.end), 20, 1e-9) && T.ang > 0 && T.ang < 5, `${T.ang.toFixed(2)} degrees`);
   truth("the file lies on its sloped face, along its whole length", (() => {
     const low = rear.mesh.t.flat().filter((q) => q[2] < 0.01).map((q) => q[0]);
@@ -231,6 +232,19 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
       truth(`${mount}: the tail seats in the socket, and slides out along its faces`, Manifold.intersection(boom, m).volume() < 0.01 && out.every((v) => v < 0.01), out.map((v) => v.toFixed(3)).join(" "));
       truth(`${mount}: the socket stops behind the reflector, which stays in the boom`, !inside(r.parts.find((p) => p.id === m.id || (!p.id.startsWith("boom") && p.id !== "pole_socket")).mesh, 0, 0, 0) && (() => { const q = r.parts.find((p) => !p.id.startsWith("boom") && p.id !== "pole_socket"); return q.mesh.t.flat().every((v) => v[0] <= MOUTH + 1e-3); })());
     }
+    // the solder window's cap, cad/window_cap.py's (the owner's design): the same size on the DuvYagi, and on every preset it sits
+    // in the window without touching the boom, slides straight out square to the coax's face, and prints on its lid
+    for (const [k, d] of [["DuvYagi", duv], ...["duvyagi8", "gcarc", "two"].filter((p) => YS.PRESETS[p]).map((p) => [p, YS.PRESETS[p]()])]) {
+      const r = YS.buildParts(wasm, d, { bed: BED, mount: "none", coupon: false, inPlace: true }), flat = by(YS.buildParts(wasm, d, { bed: BED, mount: "none", coupon: false }), "window_cap");
+      const cap = by(r, "window_cap");
+      if (!cap || !flat) { truth(`${k}: a solder window cap`, false, "missing"); continue; }
+      const c = solidOf(cap), boom = r.parts.filter((p) => p.id.startsWith("boom")).map(solidOf).reduce((a, b) => a.add(b));
+      const ov = Manifold.intersection(boom, c).volume(), out = [1, 3, 10].map((s) => Manifold.intersection(boom, c.translate([0, s, 0])).volume());
+      truth(`${k}: the window's cap sits in the window, clear of the boom, and slides straight out`, ov < 0.05 && out.every((v) => v < 0.01), `${ov.toFixed(3)} mm3; out ${out.map((v) => v.toFixed(3)).join(" ")}`);
+      truth(`${k}: and prints on its lid, 4 mm tall`, near(flat.size[2], YS.PARTS.CAP.lid + YS.PARTS.CAP.plugIn, 0.05), flat.size.map((v) => v.toFixed(1)).join(" x "));
+      if (k === "DuvYagi") truth("DuvYagi: the cap is window_cap.py's, 797.6 mm3", near(cap.volume, 797.6, 4), `${cap.volume.toFixed(1)} mm3`);
+    }
+    truth("the window's cap can be left off", !by(YS.buildParts(wasm, duv, { bed: BED, mount: "none", coupon: false, windowCap: false }), "window_cap"));
   }
   const notes = YS.partsNotes(duv, full);
   truth("the notes warn off carbon fiber, and give the soldering order and the screws", /Not carbon fiber/.test(notes) && /heat sink/.test(notes) && /neutral cure silicone/.test(notes) && /M3 x 8 screws/.test(notes) && /stays in the boom/.test(notes));
@@ -502,6 +516,22 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     const tall = low.parts.filter((p) => !p.place.fits);
     truth("a mount too tall for the printer says so", tall.length > 0 && tall.every((p) => /too tall/.test(p.placing)), tall.map((p) => `${p.name} ${p.size[2].toFixed(0)}`).join(", "));
     truth("and so do its build notes", tall.every((p) => YS.partsNotes(six, low).includes(p.placing)));
+  }
+
+  {
+    // No ledge where a Yagi boom's top meets its tail at the socket's mouth (the owner, 2026-11-30): it levels off at the tail's
+    // height a little in front instead, and keeps every mark its gauge had, on top, or in the bottom face where the bend comes far
+    // forward (on 4 rods the ledge was 8 mm).
+    console.log("\nNo ledge at the socket's mouth");
+    const owners = YS.makeDesign({ name: "915 five", f0: 915, gap: 3, elements: [rod("R", "reflector", 0, 161.8, 3, "aluminium"), rod("DE", "driven", 39, 155.7, 3.175, "brass"), rod("D1", "director", 52.2, 146, 3, "aluminium"), rod("D2", "director", 122.2, 142.7, 3, "aluminium"), rod("D3", "director", 203, 138, 3, "aluminium")] });
+    // the marks each had with the ledge, straight and corner to corner: none may be lost
+    const cases = [["the DuvYagi", duv, 5, 6], ["the owner's 5-rod 915 MHz", owners, 1, 5], ...[[4, 3, 3], [6, 5, 6], [12, 10, 11]].map(([n, a, b]) => [`a ${n}-rod start`, YS.startingDesign(915, n, 3, "aluminium"), a, b])];
+    for (const [name, d, had, hadCorner] of cases) for (const corner of [false, true]) {
+      const R = YS.buildParts(wasm, YS.makeDesign(d), { mount: "mast", bed: { x: 256, y: 256, z: 256, corner }, screws: true, gauge: true }), T = R.plan.taper, g = R.plan.gauge;
+      const front = T.zt(-5 + 0.01), back = T.zt(-5 - 0.01), how = corner ? "corner to corner" : "straight";
+      truth(`${name}, ${how}: no ledge at the mouth`, Math.abs(front - back) < 0.05, `${front.toFixed(2)} in front, ${back.toFixed(2)} behind${T.xk !== null ? `, level from ${T.xk.toFixed(1)} mm in front of the reflector` : ""}`);
+      truth("  and its gauge keeps every mark it had", g && g.fits && g.marks.length >= (corner ? hadCorner : had), `${g ? g.marks.length : 0}, ${g && g.under ? "in the bottom face" : "on top"}`);
+    }
   }
 
   console.log(failed ? `\n${failed} FAILED` : "\nAll passed");

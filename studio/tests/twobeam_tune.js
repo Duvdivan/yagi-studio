@@ -6,6 +6,7 @@
  *     MAST=42 node tests/twobeam_tune.js tune T kind start.json out.json [quality]   -> tunes from a vector
  *     MAST=42 node tests/twobeam_tune.js preset T kind out.json [quality]            -> tunes again from the preset in src/twobeam.js
  *     MAST=42 node tests/twobeam_tune.js check T kind v.json                         -> the figures for one vector
+ * With MARGIN=4.6 the SWR limit holds 4.6 MHz past each end of the band too, and it raises the gain at the radio (2026-11-30).
  * A vector: [A1/B1, A2/B2, A3/B3 lengths, spacing scale, driven length, (centre distance, length), (yellow distance, length)], mm.
  * Then tests/twobeam_presets.js writes the figures the app shows into src/twobeam.js.
  */
@@ -72,12 +73,24 @@ function evalV(v, kind, T, opts = {}) {
   const g = rows.map((r) => [r.cuts.h[0] - 2.15, r.cuts.h[Math.round(T) % 360] - 2.15]);
   return { rs, rows, g, worst: Math.min(...g.flat()), pin: bestPin(rows) };
 }
+const SPACING_MAX = +(process.env.SPACING_MAX || 9);   // the arms' spacing scale at most: wider stubs can split the hub on a 256 mm bed (180 degrees: 1.13)
+const MARGIN = +(process.env.MARGIN || 0);   // MHz past each end of the band where SWR must still hold (0.5% of the target: 4.6)
+const FS_WIDE = [F0 - 3.5 - MARGIN, ...FS, F0 + 3.5 + MARGIN];
 const A1_MIN = 70;   // mm: the first director at least this far out, so the arm's fork-and-tongue joint fits between it and the hub
 function cost(v, kind, T) {
   if (ARM[0] * v[3] < A1_MIN) return 100 + A1_MIN - ARM[0] * v[3];
+  if (v[3] > SPACING_MAX) return 100 + 100 * (v[3] - SPACING_MAX);   // a hub that must stay one piece on the bed (SPACING_MAX)
   if (!(v[3] > 0.6 && v[3] < 1.6) || v.slice(0, 3).some((x) => x < 100 || x > 170) || !(v[4] > 120 && v[4] < 175)) return 1e3;
   for (let k = 5; k < v.length; k += 2) if (v[k] < 15 || v[k] > 220 || v[k + 1] < 100 || v[k + 1] > 200) return 1e3;
   const gp = mingap(rods(v, kind, T)); if (gp < GAP_MIN) return 100 + GAP_MIN - gp;
+  if (MARGIN) {
+    // as Yagi Studio's search does since 2026-11-30 (src/tasks.js): SWR within the limit through the best hairpin out to MARGIN
+    // past each end of the band, so a build a little off still keeps it, and within that the most gain at the radio toward
+    // both arms across the band (the gain less what the SWR sends back)
+    const r = evalV(v, kind, T, { fs: FS_WIDE }), band = r.rows.map((q, i) => i).filter((i) => Math.abs(FS_WIDE[i] - F0) <= 3.5 + 1e-6);
+    const real = Math.min(...band.map((i) => { const s = swrOf(withPin(r.rows[i].z, r.rows[i].f, r.pin[1])), g = (s - 1) / (s + 1); return Math.min(...r.g[i]) + 10 * Math.log10(1 - g * g); }));
+    return -real + 3 * Math.max(0, r.pin[0] - SWR_MAX);
+  }
   const r = evalV(v, kind, T);
   return -r.worst + 3 * Math.max(0, r.pin[0] - SWR_MAX);
 }

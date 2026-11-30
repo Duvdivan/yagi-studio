@@ -120,6 +120,31 @@ function nec(rods, feed, f, azimuths, segs = 121) {
     truth(`${T} degrees: the joints' bolt holes line up through fork and tongue`, boltV.every((v) => v < 0.05), boltV.map((v) => v.toFixed(2)).join(" "));
     const phiS = (h + Math.PI) / 2, slot = [10, 20, 30].map((r) => Manifold.intersection(hub, Manifold.cube([2, 2, 4], true).translate([A.xd + Math.cos(phiS) * r, Math.sin(phiS) * r, 0])).volume());
     truth(`${T} degrees: the window's way in at the back is open`, slot.every((v) => v < 0.01), slot.map((v) => v.toFixed(2)).join(" "));
+    // the window's caps (the owner's choice, 2026-11-30): a flat chamfer behind arm B, square to the slot, with parts.js's flat cap
+    // on it, and a second flat cap on the hub's side where a hairpin's room runs back past the chamfer
+    const ch = P.chamfer, open = P.plan.hubOpen, caps = P.parts.filter((q) => /_cap$/.test(q.id));
+    truth(`${T} degrees: the chamfer is wide enough for the cap and clear of arm B's fork`, ch && ch.face > 2 * (5.5 + YS.PARTS.CAP.over) && ch.forkRoom >= 0.9, ch ? `face ${ch.face.toFixed(1)} mm, ${ch.D.toFixed(1)} mm from the driven element, ${ch.forkRoom.toFixed(1)} mm clear of the fork` : "none");
+    const pinRoom = d.hairpin && d.hairpin.length > 0 && A.xd - P.plan.rods.find((r) => r.driven).winBack < open.faceBack - 1;
+    truth(`${T} degrees: ${pinRoom ? "two caps, the chamfer's and the side's over the hairpin" : "one cap, on the chamfer"}`, caps.length === (pinRoom ? 2 : 1) && caps.some((q) => q.id === "window_cap"), caps.map((q) => q.id).join(", "));
+    caps.forEach((q) => {
+      const c = solidOf(q), dir = q.id === "window_cap" ? [Math.cos(phiS), Math.sin(phiS)] : [0, 1];
+      const ov = Manifold.intersection(hub, c).volume(), out = [1, 3, 10].map((k) => Manifold.intersection(hub, c.translate([dir[0] * k, dir[1] * k, 0])).volume());
+      truth(`${T} degrees: the ${q.id.replace("_", " ")} sits without overlapping the hub and slides straight out`, ov < 0.05 && out.every((v) => v < 0.01), `${ov.toFixed(3)} mm3; out ${out.map((v) => v.toFixed(3)).join(" ")}`);
+      const flat = R.parts.find((r) => r.id === q.id);
+      truth(`${T} degrees: and it prints on its lid, ${YS.PARTS.CAP.lid + YS.PARTS.CAP.plugIn} mm tall`, flat && Math.abs(flat.size[2] - (YS.PARTS.CAP.lid + YS.PARTS.CAP.plugIn)) < 0.05, flat ? flat.size.map((v) => v.toFixed(1)).join(" x ") : "missing");
+    });
+    // sealed: thin rods from the driven element's side out through the slot, and out through the side's opening, all hit the hub or a cap
+    const shut = caps.map(solidOf).reduce((a, b) => a.add(b), hub), ns = [-Math.sin(phiS), Math.cos(phiS)], leaks = [];
+    for (const s of [-4, -2, 0, 2, 4]) for (const z of [-5, 0, 5]) {
+      const L = ch.D + 12, o = [A.xd + 2 * Math.cos(phiS) + s * ns[0], 2 * Math.sin(phiS) + s * ns[1]];
+      const rod = Manifold.cube([L, 0.4, 0.4], true).translate([L / 2, 0, 0]).rotate([0, 0, phiS * 180 / Math.PI]).translate([o[0], o[1], z]);
+      if (Manifold.intersection(shut, rod).volume() < 0.01) leaks.push(`slot ${s},${z}`);
+    }
+    if (pinRoom) for (let x = A.xd - P.plan.rods.find((r) => r.driven).winBack + 1; x < open.faceBack - 1; x += 3) for (const z of [-5, 0, 5]) {
+      const rod = Manifold.cube([0.4, 20, 0.4], true).translate([x, 3 + 10, z]);
+      if (Manifold.intersection(shut, rod).volume() < 0.01) leaks.push(`side ${x.toFixed(0)},${z}`);
+    }
+    truth(`${T} degrees: with the caps in, the window is shut`, leaks.length === 0, leaks.join(" ") || "no way out");
   }
   console.log(bad ? `${bad} FAILED` : "all passed");
   process.exit(bad ? 1 : 0);

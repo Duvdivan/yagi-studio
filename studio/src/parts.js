@@ -48,6 +48,8 @@
   const COAX = { depth: 2.5, floor: -1.5, inner: 1.6 };   // the coax's groove along the boom's +y face, mm: how deep, its flat floor's z, and its inside wall's height, under a 45 degree roof
   const WINDOW = [12, 15];         // the solder window at the driven element (x, z): long enough along the rods for a heat-sink clip beside the joint
   const WINDOW_SHORT = 10;         // its length along the rods where the boom can't widen there
+  // the solder window's cap (cad/window_cap.py, the owner's design, 2026-11-12), pressed in on neutral cure silicone to keep the weather off it
+  const CAP = { play: 0.2, plugIn: 2, plugR: 0.5, lid: 2, over: 2, chamfer: 1.5, notch: [3, 6.2] };   // mm: room round its plug for the silicone, how far the plug goes in, its upright corners' radius (as a printed pocket's), the lid's thickness and reach past the window, the chamfer round its outer face, and each end's notch for the coax's open groove (into the plug, across)
   const ARM_MIN = 25;              // mm: a vertical dipole's plainest arm, from where a reflector would be to the dipole: room for the coax's tunnel to bend out of the window
   const STUB_ROOM = 4;             // mm: and past a coax stub in place of its capacitor, which lies beside the hairpin and only gets shorter
   const PIN_ROOM = 6;              // mm: the window runs this far past a dipole's hairpin, so its short can be moved back to tune it
@@ -59,7 +61,8 @@
   const BRAND = "YAGI STUDIO";     // on the boom's side, if it's wanted
   const ROD_TEXT = { k: 0.8, stroke: 0.7, gap: 0.8 };   // each rod's length on the screws' side: letters 5k mm tall, the stroke, and the room kept from a screw's head
   const CUSTOM_MAX = 40;           // characters of the owner's own text on the boom's side
-  const LINE_GAP = 1.5;           // mm between a gauge name and its length under it
+  const GAUGE_LENGTHS = false;     // each gauge name's rod length under it: off, names only (the owner, 2026-11-30: too much text on the side)
+  const LINE_GAP = 1.5;         // mm between a gauge name and its length under it
   const SHORT_COST = 40;           // what leaving a gauge name's length off costs its placement, as mm moved: names move up to that far in all to keep it
   const NAME_GAP = 4.5;            // mm between the gauge's names on the side, well over the 1.4 between letters, so that R and D1 don't read as RD1
   const PIN_NUT = { flats: 5.6, height: 3.6, top: 4.4, shoulder: 1.2, foot: 1 };   // the bulge for the pin's nut, mm: recess across flats, height, flat top's radius, and the rounding of its shoulder and foot
@@ -67,6 +70,7 @@
   const WALL = 3, PLAY = 0.2;      // a mount's socket: its walls, and the room around the boom
   const SEGMENTS = 64;             // round holes: 0.002 mm under a 3 mm rod's radius
   const FLOPPY = 1200;             // mm of boom past which a printed one sags too much to recommend
+  const V_SHALLOW = 1;             // mm: how much shallower the gauge's V may get behind a Yagi boom's bend, of its 2 mm, where it runs on to the mouth
   const MARK_FROM = 1;             // the first a mark can be from the boom's rear end, where the V runs off it
   const TICK = 0.6;                // a length mark's width: the narrowest a 0.4 mm nozzle draws cleanly
   const DEEP = 0.6;                // how deep marks are cut: three 0.2 mm layers
@@ -324,7 +328,17 @@
     // face from end to end (the owner's choice, 2026-11-29). It's planned as on the top, then turned half round about the boom's
     // line, so that it's the top's gauge on the boom turned over: its V and names on the coax's side, reading upright with the
     // boom upside down. In front of the bend the bottom is the top's mirror, so the layout's the same.
-    const under = taper.xk !== null && taper.xk !== undefined;
+    // A Yagi's boom bends a little behind its driven element, and its gauge stays on top as long as the bend leaves room for every
+    // mark the top had when its V ran to the mouth, with the second V along the level part behind the bend (the owner, 2026-11-30).
+    // A rod longer than that still lies straight in the V: behind the bend the top falls away beneath it, as it did at the mouth.
+    const bent = taper.xk !== null && taper.xk !== undefined, endAt = (section.next === null ? section.x1 : section.next.t - JOINT.flare[0]) - GAUGE_WALL;
+    const flatAt = (x) => endAt - (endAt - x) / Math.cos(Math.atan(taper.m));
+    const fitCount = (stopX) => channels.filter((c) => endAt - c.length > stopX).length;
+    // Where the top falls no more than V_SHALLOW from the bend to the mouth (what the ledge was), the V and its marks run on to the
+    // mouth as they always did, the V that much shallower behind the bend, so no mark moves.
+    const shallow = bent && sizes.levelTop && 2 * taper.hz(MOUTH) - taper.Ht <= V_SHALLOW;
+    const under = bent && !shallow && !(sizes.levelTop && fitCount(flatAt(taper.xk + MARK_FROM)) >= fitCount(flatAt(MOUTH + MARK_FROM)));      // unless the bend costs it a mark
+    const bend = bent && !under && !shallow ? taper.xk : MOUTH;      // where the top's V stops and the tail's begins
     // a rod butts against the wall at the V's front end, and the V runs off the boom's rear end, so that an uncut rod of any length lies in it
     const end = (section.next === null ? section.x1 : section.next.t - JOINT.flare[0]) - GAUGE_WALL;
     // On a tapered boom the top slopes, so everything here is laid out flat, along the slope, as if the top were level, and turned
@@ -332,12 +346,13 @@
     // The V then stops at the socket's mouth, where the tail's top drops away from it, and an uncut rod overhangs there.
     const cos = Math.cos(Math.atan(taper.m)), flat = (x) => end - (end - x) / cos;
     // under the boom, the face runs straight on under the tail, so the V does too, off the rear end
-    const stop = under ? flat(REAR + MARK_FROM) : taper.m ? flat(MOUTH + MARK_FROM) : REAR + MARK_FROM, vFrom = under ? flat(REAR - 1) : taper.m ? flat(MOUTH - 1) : REAR - 1;
+    const stop = under ? flat(REAR + MARK_FROM) : taper.m ? flat(bend + MARK_FROM) : REAR + MARK_FROM, vFrom = under ? flat(REAR - 1) : taper.m ? flat(bend - 1) : REAR - 1;
     const fits = channels.filter((c) => end - c.length > stop);
     // the layout alone, which the check notches use with or without the gauge
     // On a tapered boom the tail's top slopes down behind the socket's mouth, so the V carries on along it to the rear end, as a
     // second V: then its only end is the wall, and nobody measures from the wrong end (the owner's catch, 2026-11-07).
-    const tail = taper.m && !under ? { x0: REAR - 1, x1: MOUTH + 0.5, px: MOUTH, pz: taper.top, ang: -taper.ang } : null;
+    // it turns down about the front V's own line, so the V's floor is one line with a bend in it, not a step (the owner, 2026-11-30)
+    const tail = taper.m && !under ? { x0: REAR - 1, x1: bend + 0.5, px: bend, pz: bend !== MOUTH || shallow ? taper.hz(bend) : taper.top, ang: -taper.ang } : null;
     // a 0 on the top just past the wall, on the V's line, where lengths are measured from
     const zero = { x: end + 1.2, y: sizes.chY - 1.75, k: 0.7 };
     const layout = { stop, end, vFrom, top: taper.hz(end), ang: taper.ang, marks: [], tail, zero, under };
@@ -345,13 +360,11 @@
     const missing = channels.length - fits.length;
     const { k, pitch, tick } = SIDE_TEXT, H = 5 * k, top = taper.hz(end), inner = sizes.chY + sizes.chHalf + 1;
     const marks = fits.map((c) => {
-      // Each name carries its length, where there's room: the marks run longest to shortest, which needn't be the rods' order
-      // (a two-beam's D3 can be longer than its D1), so "D3 144.8" says which is which and what to check it against (the
-      // owner, 2026-11-29). Where the longer label won't fit, the name alone.
-      // The length goes under the name, which keeps crowded names narrow.
+      // With GAUGE_LENGTHS, each name carries its length under it where there's room (the marks run longest to shortest, which
+      // needn't be the rods' order); off, the name alone, as the side had too much text with them (the owner, 2026-11-30)
       const name = engravable(c.label), len = c.length.toFixed(1), w1 = textWidth(name, k, pitch), w2 = textWidth(len, k, pitch);
-      const forms = [{ label: name, sub: len, width: Math.max(w1, w2), tall: 2 * H + LINE_GAP, cost: 0 }, { label: name, sub: null, width: w1, tall: H, cost: SHORT_COST }];
-      return { rod: c.label, label: name, sub: len, length: c.length, x: end - c.length, width: forms[0].width, tall: forms[0].tall, forms };
+      const forms = (GAUGE_LENGTHS ? [{ label: name, sub: len, width: Math.max(w1, w2), tall: 2 * H + LINE_GAP, cost: 0 }] : []).concat([{ label: name, sub: null, width: w1, tall: H, cost: GAUGE_LENGTHS ? SHORT_COST : 0 }]);
+      return { rod: c.label, label: name, sub: forms[0].sub, length: c.length, x: end - c.length, width: forms[0].width, tall: forms[0].tall, forms };
     }).sort((a, b) => a.x - b.x);
     // spread the labels until they stop overlapping, keeping each group centred on its marks
     marks.forEach((m) => { m.lx = m.x; });
@@ -519,7 +532,10 @@
    * With sizes.capTop (a two-beam hub, whose reflector can be far behind its driven element: the owner, 2026-11-29), the top
    * stops rising where the boom is as tall as the tail, and runs on parallel to the bottom from there to the rear end, so the
    * boom is never taller than the socket, and the socket holds its whole tail. The bottom stays one flat face. zt(x) is the top
-   * face anywhere on the section, and xk where it bends, or null.
+   * face anywhere on the section, and xk where it bends, or null. sizes.levelTop does the same on a Yagi's boom: its top was
+   * taller than the tail at the mouth (39.6 against 38.3 mm on a 5-rod 915 MHz design, 8 mm on 4 rods) and stepped down onto it,
+   * a ledge across the gauge's V with the boom off its mount (the owner, 2026-11-30). Now it levels off a little behind the driven
+   * element and runs on parallel to the bottom, into the socket as before.
    */
   function planTaper(rods, sections, sizes) {
     const h2 = sizes.h / 2, s0 = sections[0], end = s0.next ? s0.next.t : s0.x1, driven = rods.find((r) => r.driven);
@@ -533,13 +549,13 @@
       // tail's height right there: no step up in the middle of its top, or of the gauge's V along it (the owner, 2026-11-29).
       // It bends there as a Yagi's boom does, so the gauge stays on top; a hub that's as tall sooner bends in front of the mouth.
       const tail = Math.max(TAIL_H, 2 * (h2 + m * (end - driven.x))), need = (tail / 2 - h2) / (end - MOUTH);
-      if (sizes.capTop && need > m) { m = Math.min(need, most); capped = m === most; }
+      if ((sizes.capTop || sizes.levelTop) && need > m) { m = Math.min(need, most); capped = m === most; }
       win = Math.min(WINDOW[1], Math.max(WINDOW_SHORT, 2 * (h2 + m * (end - driven.x)) - sizes.h));
     }
     const hz = (x) => h2 + m * Math.max(0, end - x), zb = (x) => -hz(x);
     const Ht = m ? Math.max(TAIL_H, 2 * hz(driven.x)) : 2 * h2, top = zb(MOUTH) + Ht;      // the tail's height, and its top at the mouth
     // where a capped top bends: where the boom is as tall as the tail, if that's in front of the socket's mouth
-    const xc = m && sizes.capTop ? end - (Ht / 2 - h2) / m : null, xk = xc !== null && xc > MOUTH + 0.5 ? xc : null;      // one that meets the tail at the mouth bends there, as uncapped
+    const xc = m && (sizes.capTop || sizes.levelTop) ? end - (Ht / 2 - h2) / m : null, xk = xc !== null && xc > MOUTH + 0.5 ? xc : null;      // one that meets the tail at the mouth bends there, as uncapped
     const zt = (x) => (x < (xk !== null ? xk : MOUTH) ? zb(x) + Ht : hz(x));
     const t = { m, end, ang: Math.atan(m) * 180 / Math.PI, hz, zb, zt, xk, Ht, top, win, capped, dipole: !!sizes.dipole, half: Math.max(hz(REAR), top), peak: Math.max(sizes.h, Ht, xk !== null ? 0 : 2 * hz(MOUTH)) };
     if (driven && driven.x < end) {
@@ -1160,6 +1176,35 @@
   /* Where the pole's axis ends up behind the reflector, as x. */
   const poleBehind = () => -(TRIPOD.back + TRIPOD.size / 2 + 18);
 
+  /* ---------- the solder window's cap ---------- */
+  /* A rectangle's outline with its corners rounded to r, in a plane's two coordinates. */
+  function roundRect(x0, x1, y0, y1, r) {
+    const pts = [], q = (cx, cy, a0) => { for (let i = 0; i <= 6; i++) { const a = a0 + (i / 6) * Math.PI / 2; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } };
+    q(x1 - r, y0 + r, -Math.PI / 2); q(x1 - r, y1 - r, 0); q(x0 + r, y1 - r, Math.PI / 2); q(x0 + r, y0 + r, Math.PI);
+    return pts;
+  }
+
+  /**
+   * The cap over the driven element's solder window, cad/window_cap.py's, in the boom's frame: a lid lying on the coax's face
+   * (y = a.face), its outer edges chamfered at 45 degrees to shed water, and a plug CAP.plugIn into the window, CAP.play smaller
+   * all round for the silicone. a: the window along the boom (x0 to x1) and along the rods (win, centred); lid: the lid's reach
+   * along the boom, where it can't run CAP.over past both ends (a two-beam hub's stub); notches: room at each end of the plug
+   * for the coax's open groove, so it fits either way round; away: solids the plug keeps clear of.
+   */
+  function windowCap(K, a) {
+    const C = CAP, f = a.face, c = C.chamfer, lz = a.win / 2 + C.over;
+    const [lx0, lx1] = a.lid || [a.x0 - C.over, a.x1 + C.over];
+    const ring = (x0, x1, z, y) => [[x0, y, -z], [x1, y, -z], [x1, y, z], [x0, y, z]];
+    const lid = K.hull([...ring(lx0, lx1, lz, f), ...ring(lx0, lx1, lz, f + C.lid - c), ...ring(lx0 + c, lx1 - c, lz - c, f + C.lid)]);
+    const px0 = a.x0 + C.play, px1 = a.x1 - C.play, pz = a.win / 2 - C.play;
+    let plug = K.acrossY(roundRect(px0, px1, -pz, pz, C.plugR), f - C.plugIn, f + 0.01);
+    const away = (a.away || []).slice();
+    if (a.notches) [-1, 1].forEach((k) => away.push(k < 0 ? K.box(px0 - 1, px0 + C.notch[0], f - C.plugIn - 1, f, -C.notch[1] / 2, C.notch[1] / 2) : K.box(px1 - C.notch[0], px1 + 1, f - C.plugIn - 1, f, -C.notch[1] / 2, C.notch[1] / 2)));
+    plug = K.cut(plug, away);
+    return K.fuse([lid, plug]);
+  }
+  const CAP_PRINT = "Lid down, plug up, as the file has it, no supports. Solder and sweep first; then press it into the window on a bead of neutral cure silicone (not the vinegar-smelling kind, which attacks brass), wipe off what squeezes out, and sweep again once it has cured.";
+
   /* ---------- the coupon ---------- */
   /** A row of holes for each rod size, to find the fit on this printer, and the boom's M3 hole and nut trap. */
   function coupon(K, rods, screws) {
@@ -1224,6 +1269,7 @@
     const rods = rodsOf(design, o.fit), sizes = boomSizes(rods), warnings = [];
     sizes.front = Math.max(FRONT, design.frontRoom || 0);
     sizes.capTop = !!design.capTop;      // a two-beam hub's top stops rising at the tail's height (planTaper)      // a two-beam hub ending at its driven element runs on past it, for its taper
+    sizes.levelTop = !design.capTop;      // a Yagi's boom levels off at the tail's height too, but keeps its gauge on top where it can (planGauge)
     o.keepOut = keepOut(design, rods);
     // a vertical dipole's arm has no rods ahead of its one to taper over, so it's a level bar as tall as every tail (TAIL_H):
     // each half of the rod passes through more plastic than a Yagi's driven element, and the owner's tested clamp takes it
@@ -1385,6 +1431,9 @@
           P.K.free();
         }
       }
+      // the solder window's cap (the owner, 2026-11-30: one for everyone), lid down and plug up; a two-beam hub makes its own
+      const dw = rods.find((r) => r.driven);
+      if (dw && o.windowCap !== false) add("window_cap", "Solder window cap", windowCap(K, { x0: dw.x - dw.winBack, x1: dw.x + WINDOW[0] / 2, win: plan.taper.win, face: sizes.w / 2, notches: true }), [-90, 0, 0], CAP_PRINT);
       if (o.extra) o.extra(K, add, plan);                      // more parts from the caller: a two-beam hub's arms
       if (o.coupon !== false) add("coupon", "Hole test coupon", coupon(K, rods, o.screws), null, "As the file has it. Print it on the same plate as the boom, so that it prints under the same conditions." + (o.screws ? ` Its end has the three screw hole sizes, ${SCREW.pilots.join(", ")} mm, marked with 1, 2 and 3 notches.` : ""));
     } finally {
@@ -1489,7 +1538,7 @@
         `  2. Slide the rods in and set the ${design.gap || 3} mm gap between them, centred in the window.`,
         "  3. Clip the heat sink on, touch each joint with a hot iron for about a second, and let it cool.",
         o.screws && T.drivenScrews ? "  4. Only then fit the two screws, so that they cut into cool plastic." : "  4. Let it cool fully before handling.",
-        "  5. If you fill the window, use a neutral cure silicone: the kind that smells of vinegar is acid and attacks brass and copper. A deep pocket takes days to cure from its open face. Sweep and trim after it has cured, as it changes the tuning a little.");
+        "  5. Sweep and trim it first. Then close the window with its printed cap (a two-beam's hub has one on the chamfer behind arm B, and one more on its side where the hairpin runs): press it in on a bead of neutral cure silicone, as the kind that smells of vinegar is acid and attacks brass and copper, and wipe off what squeezes out. Sweep again once it has cured, as it changes the tuning a little.");
     }
     if (o.screws) {
       const through = sections.flatMap((s) => (s.next ? s.next.through : []));
@@ -1556,7 +1605,7 @@
     return loading;
   }
 
-  Object.assign(YS, { PARTS: { MOUNTS, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, LETTERS, JOINT,
+  Object.assign(YS, { PARTS: { MOUNTS, CAP, CAP_PRINT, windowCap, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, LETTERS, JOINT,
     // the fork-and-tongue joint's pieces, for another module's booms (src/twobeam-parts.js: a two-beam hub's arms)
     joint: { y: jointY, tongue, tongueOutline, fork, teardrop, hexUp, outerY, prongTipR }, screwHole, SCREW_RELIEF, BRIM }, planParts, buildParts, partsNotes, forkPiece, mastBehind, loadManifold, partPlacing: placing });
   // a vertical dipole's arm: the closest it can stand to a 42 mm mast's middle in the clamp, and the arm for a design

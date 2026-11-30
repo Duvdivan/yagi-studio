@@ -256,7 +256,7 @@
         <div class="field"><label for="n-dd">Driven diameter, mm (1/8 in is 3.175)</label><input class="num" id="n-dd" value="${R.drivenD}" inputmode="decimal"></div>
         <div class="field"><label for="n-dm">Driven metal</label><select class="sel" id="n-dm">${metals(R.drivenMaterial)}</select></div>
       </div>
-      <label class="check" style="margin-top:8px"><input type="checkbox" id="n-screws"> I'll hold the rods in the boom with M3 screws. You can change this on the 3D print tab.</label>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="n-screws" checked> I'll hold the rods in the boom with M3 screws. You can change this on the 3D print tab.</label>
       <p class="note" id="n-err" style="margin-top:6px"></p>
       <div class="row" style="margin-top:8px"><button class="btn primary" id="n-go">Create it</button><button class="btn" id="n-no">Cancel</button></div>`, (b, close) => {
       $("#n-no", b).onclick = close;

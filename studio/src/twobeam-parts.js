@@ -37,11 +37,14 @@
     const d = YS.makeDesign({ name: design.name, f0: design.f0, band: design.band, gap: design.gap, polarization: "vertical", hairpin: design.hairpin, elements: els,
       mast: Object.assign({}, design.mast, { on: true }) });
     if (!c) { d.kind = "dipole"; d.mast.behind = design.mast.behind; }      // no rod behind the corner: the dipole's plain arm carries the driven element
-    // the gauge on the hub's top has a mark for every rod, the arms' too: one for each pair, as both arms' rods are the same
+    // the hub's gauge has a mark for every rod, the arms' too: one for each pair, as both arms' rods are the same
     d.guideOf = T.guideOf(design);
     // the stubs come up to the arms' top, H / 2, so the gauge's names above that are clear of them
     d.keepClear = [stubReach(T.angleOf(design) / 2 * Math.PI / 180).concat([H / 2 + 0.8])];
     d.noDrivenScrews = true;
+    // its top stops rising where the hub is as tall as the tail, so the tested clamp holds its whole tail and the hub is no taller
+    // (the owner, 2026-11-29); the gauge then goes in the bottom face, which stays flat end to end
+    d.capTop = true;
     // with nothing ahead of the driven element (180 degrees, no centre director), the hub runs on 26 mm past it, not 10, so its
     // taper rises enough for the window and a screw above and below it: 10 mm leaves each half 6 mm of plastic, too little
     if (!y) d.frontRoom = 26;      // the stubs cover the hub's sides where the driven element's two screws would go in
@@ -169,21 +172,23 @@
     cuts.push(K.cyl(xd, 0, -200, d.hole, 400));               // the driven element's hole, through whatever a stub put over it
     // The driven element's two screws (the owner, 2026-11-29: its halves need them most). The stubs cover the hub's sides there,
     // so they come in through the screws' side's back corner, between the stub and the hub, aimed at the rod: along the line
-    // through the fillet's centre, square to its face. The head seats in a flat counterbore as far from the rod as a plain
-    // boom's side, w / 2, so the same M3 x 8 reaches the rod; above and below the window, where a plain boom's go.
+    // through the fillet's centre, square to its face; above and below the window, where a plain boom's go. No counterbore (the
+    // owner: it cut into the gauge and weakened the joint): each starts at the face it goes in through, the fillet's below the
+    // stub's top, the hub's own side above it, and the notes give the screw that reaches the rod from there.
     if (plan.o.screws && T.drivenRoom && back) {
       const P = YS.PARTS, dir = [back.C[0] - xd, back.C[1]], far = Math.hypot(...dir), u = [dir[0] / far, dir[1] / far];
-      const face = far - back.R, seat = Math.min(w / 2, face), turn = Math.atan2(u[1], u[0]) * 180 / Math.PI + 90;
-      [-T.zs, T.zs].forEach((zc) => {
-        // the counterbore a teardrop, as the screws' holes are, so its roof prints without supports
-        const bore = JN().teardrop(0, P.SCREW.head + 0.6).map(([x, z]) => [x, z + zc]);
-        const local = [...P.screwHole(K, { x: 0, hole: d.hole }, zc, seat, plan.o.pilot), K.acrossY(bore, -seat - 40, -seat)];
+      const turn = Math.atan2(u[1], u[0]) * 180 / Math.PI + 90, fillet = far - back.R, side = (w / 2) / Math.abs(u[1]);
+      const each = [-T.zs, T.zs].map((zc) => {
+        const face = zc - P.SCREW.lead / 2 > H / 2 ? side : Math.max(fillet, side);
+        const local = P.screwHole(K, { x: 0, hole: d.hole }, zc, face, plan.o.pilot);
         cuts.push(K.at(K.turn(K.fuse(local), [0, 0, turn]), [xd, 0, 0]));
         // the rod's hole a little wider where the screw's meets it, as on a plain boom
         const lo = zc - plan.o.pilot / 2 - 0.5, hi = zc + plan.o.pilot / 2 * Math.SQRT2 + 0.5;
         cuts.push(K.cyl(xd, 0, lo, d.hole + 2 * P.SCREW_RELIEF, hi - lo));
+        // as a plain boom's M3 x 8 goes in 8 mm from the rod's middle: the shortest stock length that reaches as far
+        return { z: zc, face, screw: [8, 10, 12, 16, 20, 25].find((n) => n >= face - 0.5) || Math.ceil(face) };
       });
-      plan.drivenScrews = { face, seat, angle: Math.atan2(-u[1], -u[0]) * 180 / Math.PI };
+      plan.drivenScrews = { each, angle: Math.atan2(-u[1], -u[0]) * 180 / Math.PI };
     }
     s = K.cut(s, cuts);
     return s;
@@ -219,16 +224,31 @@
     return far;
   }
 
+  /* The owner's text for the hub: all of it if it fits there full size, or if it'd be no bigger on the arms; else none (the arms
+     take it). Planned only, so it costs no solids. */
+  function onHub(design, hub, opts) {
+    const text = String(opts.customText || "").trim();
+    if (!text) return "";
+    const plan = YS.planParts(hub, Object.assign({}, opts, { customText: text, wide: widen(design) })), C = plan.custom;
+    const k = C && C.placed ? C.placed.k : 0;
+    if (k >= 1) return text;
+    const A = armPlan(design, plan), rods = A.rods.map((r) => ({ x: r.r, d: r.d, L: r.L, driven: false, hole: r.hole, winBack: 0 }));
+    const onArm = YS.forkPiece(null, plan, rods, { t: A.t, bolts: A.bolts }, A.end, { brand: false, customText: text, label: opts.label !== false, pieceName: "the arms", planOnly: true }).custom;
+    return k > 0 && !(onArm && onArm.placed && onArm.placed.k > k) ? text : "";
+  }
+
   /** The parts: buildParts on the hub, with the stubs added and the arms after it. opts: the 3D print tab's options. */
   function build(wasm, design0, opts) {
     const design = Object.assign({}, design0, { jointAt: jointFor(design0, opts || {}) }), hub = hubDesign(design);
     let A = null, armWarn = [];
-    // Yagi Studio's name and the owner's text go on the arms, which have long plain sides, and not on the hub as well
-    const o = Object.assign({}, opts, { brand: false, customText: "", wide: widen(design),
+    // Yagi Studio's bee and name go on the hub, and the owner's text too where it fits there full size (the owner, 2026-11-29);
+    // where it doesn't, on the arms, which have long plain sides, unless it'd be smaller still there
+    const text = onHub(design, hub, opts || {}), onArms = !!((opts && opts.customText) || "").trim() && text === "";
+    const o = Object.assign({}, opts, { customText: text, wide: widen(design),
       alter: (K, solid, sec, plan) => { A = A || armPlan(design, plan); return alterHub(design, plan, K, solid, sec); },
       extra: (K, add, plan) => {
         A = A || armPlan(design, plan);
-        const made = arm(K, A, plan, { brand: !opts || opts.brand !== false, customText: (opts && opts.customText) || "", label: !opts || opts.label !== false });
+        const made = arm(K, A, plan, { brand: false, customText: onArms ? opts.customText : "", label: !opts || opts.label !== false });
         const a = made.solid, inPlace = opts && opts.inPlace;
         armWarn = made.warnings;
         // in place (tests): where each arm sits on the hub, turned about z onto its line from the driven element
@@ -274,8 +294,8 @@
     L.push("", "Hardware:", `- 4 x M3 x ${bolt} socket head bolts with nuts: two across each arm's fork and the hub's tongue, as on Yagi Studio's booms; the heads in one prong's recesses, the nuts in the other's.`);
     if (R.plan.o.screws) {
       const ds = R.plan.drivenScrews;
-      L.push(`- ${6 + R.hub.elements.length - 1 + (ds ? 2 : 0)} x M3 x 8 screws holding the rods, one in each rod's middle from the side.` + (ds
-        ? ` The driven element's two halves have one each, above and below the window, going in at a slant through the corner between arm A's stub and the hub's back, aimed at the rod; their heads sit in flat counterbores.`
+      L.push(`- ${6 + R.hub.elements.length - 1} x M3 x 8 screws holding the rods, one in each rod's middle from the side.` + (ds
+        ? ` And for the driven element's two halves, one each, above and below the window, going in at a slant through the corner between arm A's stub and the hub's back, aimed at the rod: ${ds.each.slice().reverse().map((e) => `M3 x ${e.screw} for the ${e.z > 0 ? "upper" : "lower"} one (its hole starts ${e.face.toFixed(1)} mm from the rod's middle)`).join(", ")}.`
         : " The driven element's halves have none (no room for them here), so the silicone in the window holds them."));
     }
     L.push("", "Assembly:",

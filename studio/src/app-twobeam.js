@@ -239,11 +239,11 @@
           </div>
           <p class="note" id="tb-p-mastnote"></p>
           <div class="stack">
-            ${box("gauge", "Rod-cutting gauge on top of the hub, with a mark for every rod, the arms' too", "printgauge")}
+            ${box("gauge", "Rod-cutting gauge on the hub, with a mark for every rod, the arms' too: on its top, or in its bottom face where its top bends (180, 150 and 75 degrees)", "printgauge")}
             ${box("notches", "Check notches on top of the hub, 100 mm apart", "printcheck")}
             ${box("label", "Up arrows on the sides of the hub and the arms, and TOP on their tops")}
             ${box("lengths", "Each rod's length on the side, beside its hole, on the hub and the arms")}
-            ${box("brand", "Yagi Studio's bee and name on the arms' side")}
+            ${box("brand", "Yagi Studio's bee and name on the hub's side")}
             <div class="field"><label for="tb-p-text">Your own text on the arms' side ${A.help("boomtext")}</label><input class="txt-in" id="tb-p-text" maxlength="60" placeholder="Name, call sign, phone number, club…" autocomplete="off"></div>
             ${box("screws", "Holes for M3 screws to hold the rods", "printscrews")}
             <div class="field-grid" id="tb-p-pilot-wrap"><div class="field"><label for="tb-p-pilot">Screw holes, mm</label><select class="sel" id="tb-p-pilot">${P.SCREW.pilots.map((v) => `<option value="${v}">${v.toFixed(1)}</option>`).join("")}</select></div></div>
@@ -257,7 +257,7 @@
           <div>${SH().bedFields("tb-p")}</div>
           ${optionsHtml()}
           <div class="row"><button class="btn primary" id="tb-p-run">Make the parts</button><span class="note" id="tb-p-state"></span></div>
-          <p class="note">The hub is a Yagi boom along the line between the arms, so the mount for its tail is the same as for any Yagi Studio boom. Each arm slides onto a tongue on the hub with the fork of Yagi Studio's tested boom joint, and two M3 bolts. The arms are made as a boom's front piece is, so they have the same screws, lengths and writing. The driven element's halves have no screws: the arms' stubs cover the hub's sides there.</p>
+          <p class="note">The hub is a Yagi boom along the line between the arms, so the mount for its tail is the same as for any Yagi Studio boom. Each arm slides onto a tongue on the hub with the fork of Yagi Studio's tested boom joint, and two M3 bolts. The arms are made as a boom's front piece is, so they have the same screws, lengths and writing; Yagi Studio's bee and name go on the hub, your text on the arms. The driven element's halves have no screws: the arms' stubs cover the hub's sides there.</p>
           <div id="tb-p-warn" class="stack"></div>
           <div id="tb-p-files" class="stack"></div></div></div>
         <div class="card"><div class="head"><h2 id="tb-p-title">Preview</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="tb-p-view"></canvas></div><p class="note">Drag to turn.</p></div></div>

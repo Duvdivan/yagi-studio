@@ -55,13 +55,34 @@
     return `${e.f.toFixed(e.f % 1 ? 3 : 0)}MHz / SF${e.sf} / BW${e.bw} / CR${e.cr}${e.path ? ` / ${e.path}B` : ""}`;
   }
 
+  /*
+   * The MeshCore presets you're likely to want, first, so you needn't search the list each time (the owner, 2026-11-29: USA,
+   * every time): the open design's network, then your last few picks, kept on this device. The app's list below stays in the
+   * app's own order, so the two are easy to compare.
+   */
+  const RECENT_MAX = 3;           // picks remembered
+  function recentMeshCore(local) {
+    const find = (kind, title) => { const list = kind === "local" ? local : R.MESHCORE, i = list.findIndex((e) => e.title === title); return i < 0 ? null : { kind, i }; };
+    const out = [], add = (r) => { if (r && !out.some((q) => q.kind === r.kind && q.i === r.i)) out.push(r); };
+    // the open design's network counts as a pick, so it stays near the top after you choose another
+    const now = S.design && S.design.radio, mine = now && now.use === "meshcore" ? find("app", now.title) || find("local", now.title) : null;
+    if (mine) rememberMeshCore(mine.kind, now.title);
+    ((A.storage.read().radioRecent) || []).forEach((r) => add(find(r.kind, r.title)));
+    return out.slice(0, RECENT_MAX + 1);
+  }
+  function rememberMeshCore(kind, title) {
+    const was = (A.storage.read().radioRecent || []).filter((r) => !(r.kind === kind && r.title === title));
+    A.storage.write({ radioRecent: [{ kind, title }, ...was].slice(0, RECENT_MAX) });
+  }
+
   function stepMeshCore(back, close) {
-    const local = R.COMMUNITY.filter((c) => c.use === "meshcore");
+    const local = R.COMMUNITY.filter((c) => c.use === "meshcore"), recent = recentMeshCore(local);
     const row = (e, i, kind) => `<button class="pick" data-kind="${kind}" data-i="${i}" data-find="${esc((e.title + " " + (e.where || "")).toLowerCase())}"><b>${esc(e.title)}</b><small>${e.where ? esc(e.where) + " · " : ""}${meshCoreLine(e)}</small></button>`;
     host(back).innerHTML = `
       <h2>MeshCore</h2>
       <input class="num pick-search" id="radio-search" placeholder="Search" aria-label="Search the presets" autocomplete="off">
       <div class="pick-list scroll">
+        ${recent.length ? `<h3>Yours</h3>${recent.map((r) => row((r.kind === "local" ? local : R.MESHCORE)[r.i], r.i, r.kind)).join("")}` : ""}
         <h3>Local networks</h3>
         ${local.map((e, i) => row(e, i, "local")).join("")}
         <h3>In the MeshCore app</h3>
@@ -77,6 +98,7 @@
     $$("[data-kind]", back).forEach((b) => {
       b.onclick = () => {
         const e = (b.dataset.kind === "local" ? local : R.MESHCORE)[+b.dataset.i];
+        rememberMeshCore(b.dataset.kind, e.title);
         onPick(back, close, YS.radioFromEntry(b.dataset.kind === "local" ? e : Object.assign({}, e)), () => stepMeshCore(back, close));
       };
     });

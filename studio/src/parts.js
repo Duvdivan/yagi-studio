@@ -21,6 +21,7 @@
   const MOUTH = -5;                // where a mount's socket ends, behind the reflector, so the reflector stays glued in the boom while it's mounted
   const TAIL_H = 38.3;             // mm: the tail's height on every tapered boom whose driven element needs no more, so that one clamp fits them all (the owner, 2026-11-11: the tested DuvYagi's)
   const FRONT = 10;                // how far it runs past the last rod
+  const END_R = 6;                 // mm: the radius rounding the two corners of a boom's front end, seen from above (the owner, 2026-11-29); under half the boom's width, so the cutting gauge's end wall beyond its V stays nearly 6 mm thick
   const FIT = 0.05;                // rod holes over the rod's diameter, before hole compensation
   const HOLE_COMP = 0.125;         // the slicer's X-Y hole compensation these are modelled for, per side
   const CLEAR = 3.6;               // over a 3 mm rod's size: a mount's holes, which the rod passes loosely
@@ -58,6 +59,8 @@
   const BRAND = "YAGI STUDIO";     // on the boom's side, if it's wanted
   const ROD_TEXT = { k: 0.8, stroke: 0.7, gap: 0.8 };   // each rod's length on the screws' side: letters 5k mm tall, the stroke, and the room kept from a screw's head
   const CUSTOM_MAX = 40;           // characters of the owner's own text on the boom's side
+  const LINE_GAP = 1.5;           // mm between a gauge name and its length under it
+  const SHORT_COST = 40;           // what leaving a gauge name's length off costs its placement, as mm moved: names move up to that far in all to keep it
   const NAME_GAP = 4.5;            // mm between the gauge's names on the side, well over the 1.4 between letters, so that R and D1 don't read as RD1
   const PIN_NUT = { flats: 5.6, height: 3.6, top: 4.4, shoulder: 1.2, foot: 1 };   // the bulge for the pin's nut, mm: recess across flats, height, flat top's radius, and the rounding of its shoulder and foot
   const SOFT = { edge: 2.5, rim: 1, block: 4, blockRim: 1.5 };   // rounded outside edges, mm: a socket's long edges and open end, and a block's
@@ -307,6 +310,9 @@
   }
 
   function sectionRods(rods, s) { return rods.filter((r) => r.x >= s.x0 && r.x <= s.x1); }
+  /* A boom's front end, not a joint, is rounded at its corners, unless its last rod is a driven element (a dipole's arm), whose
+     solder window runs close to the end. */
+  const roundEnd = (s, rods) => { if (s.next) return false; const mine = sectionRods(rods, s); return !mine.length || !mine[mine.length - 1].driven; };
 
   /**
    * Where the gauge's marks and their labels go on the top face. The labels spread along x where the marks crowd,
@@ -314,27 +320,38 @@
    */
   function planGauge(design, rods, section, sizes, allowance, taper, screws, lengths) {
     const channels = YS.guideChannels(design.guideOf || design, allowance);
+    // A capped top bends, and a straight rod can't lie in a bent V, so then the gauge goes in the bottom face, which is one flat
+    // face from end to end (the owner's choice, 2026-11-29). It's planned as on the top, then turned half round about the boom's
+    // line, so that it's the top's gauge on the boom turned over: its V and names on the coax's side, reading upright with the
+    // boom upside down. In front of the bend the bottom is the top's mirror, so the layout's the same.
+    const under = taper.xk !== null && taper.xk !== undefined;
     // a rod butts against the wall at the V's front end, and the V runs off the boom's rear end, so that an uncut rod of any length lies in it
     const end = (section.next === null ? section.x1 : section.next.t - JOINT.flare[0]) - GAUGE_WALL;
     // On a tapered boom the top slopes, so everything here is laid out flat, along the slope, as if the top were level, and turned
     // onto it when cut: lengths along the V are what a rod measures. flat() is where a point of the boom lands in that layout.
     // The V then stops at the socket's mouth, where the tail's top drops away from it, and an uncut rod overhangs there.
     const cos = Math.cos(Math.atan(taper.m)), flat = (x) => end - (end - x) / cos;
-    const stop = taper.m ? flat(MOUTH + MARK_FROM) : REAR + MARK_FROM, vFrom = taper.m ? flat(MOUTH - 1) : REAR - 1;
+    // under the boom, the face runs straight on under the tail, so the V does too, off the rear end
+    const stop = under ? flat(REAR + MARK_FROM) : taper.m ? flat(MOUTH + MARK_FROM) : REAR + MARK_FROM, vFrom = under ? flat(REAR - 1) : taper.m ? flat(MOUTH - 1) : REAR - 1;
     const fits = channels.filter((c) => end - c.length > stop);
     // the layout alone, which the check notches use with or without the gauge
     // On a tapered boom the tail's top slopes down behind the socket's mouth, so the V carries on along it to the rear end, as a
     // second V: then its only end is the wall, and nobody measures from the wrong end (the owner's catch, 2026-11-07).
-    const tail = taper.m ? { x0: REAR - 1, x1: MOUTH + 0.5, px: MOUTH, pz: taper.top, ang: -taper.ang } : null;
+    const tail = taper.m && !under ? { x0: REAR - 1, x1: MOUTH + 0.5, px: MOUTH, pz: taper.top, ang: -taper.ang } : null;
     // a 0 on the top just past the wall, on the V's line, where lengths are measured from
     const zero = { x: end + 1.2, y: sizes.chY - 1.75, k: 0.7 };
-    const layout = { stop, end, vFrom, top: taper.hz(end), ang: taper.ang, marks: [], tail, zero };
+    const layout = { stop, end, vFrom, top: taper.hz(end), ang: taper.ang, marks: [], tail, zero, under };
     if (!fits.length) return Object.assign(layout, { fits: false, reason: "The rods are longer than this boom section, so the gauge doesn't fit. The Cut list's guide still works." });
     const missing = channels.length - fits.length;
     const { k, pitch, tick } = SIDE_TEXT, H = 5 * k, top = taper.hz(end), inner = sizes.chY + sizes.chHalf + 1;
     const marks = fits.map((c) => {
-      const label = engravable(c.label), width = textWidth(label, k, pitch);
-      return { rod: c.label, label, length: c.length, x: end - c.length, width };
+      // Each name carries its length, where there's room: the marks run longest to shortest, which needn't be the rods' order
+      // (a two-beam's D3 can be longer than its D1), so "D3 144.8" says which is which and what to check it against (the
+      // owner, 2026-11-29). Where the longer label won't fit, the name alone.
+      // The length goes under the name, which keeps crowded names narrow.
+      const name = engravable(c.label), len = c.length.toFixed(1), w1 = textWidth(name, k, pitch), w2 = textWidth(len, k, pitch);
+      const forms = [{ label: name, sub: len, width: Math.max(w1, w2), tall: 2 * H + LINE_GAP, cost: 0 }, { label: name, sub: null, width: w1, tall: H, cost: SHORT_COST }];
+      return { rod: c.label, label: name, sub: len, length: c.length, x: end - c.length, width: forms[0].width, tall: forms[0].tall, forms };
     }).sort((a, b) => a.x - b.x);
     // spread the labels until they stop overlapping, keeping each group centred on its marks
     marks.forEach((m) => { m.lx = m.x; });
@@ -354,7 +371,15 @@
     const setDrop = (d) => { drop = d; rowTop = top - tick - drop - 0.8; rowBottom = rowTop - H; };
     // the screws' heads are on this side too, at the rods' middles: names and leaders keep clear of them
     const heads = [], c = SCREW.head / 2 + 0.8;
-    if (screws) {
+    // Under the boom, the names are on the coax's side, so the screws' heads aren't in their way, but the solder window and the
+    // coax's tunnel, which open on that side, are. A point (x, z) of the boom's +y face is (flat(x), up(x, z)) there.
+    const up = (x, z) => top - (taper.hz(x) + z), boxes0 = [];
+    if (under) {
+      const d = rods.find((r) => r.driven);
+      if (d && d.x >= section.x0 && d.x <= section.x1) boxes0.push([flat(d.x - d.winBack - 2), flat(d.x + Math.max(WINDOW[0] / 2, 6) + 2), up(d.x, taper.win / 2 + 1), up(d.x, -taper.win / 2 - 1)]);
+      boxes0.push([flat(TUNNEL.exit - 4), flat(TUNNEL.exit + TUNNEL.bend + 2), up(TUNNEL.exit, TUNNEL.d + 2), up(TUNNEL.exit, -TUNNEL.d - 2)]);
+    }
+    if (screws && !under) {
       const through = section.next ? section.next.through : [];
       sectionRods(rods, section).forEach((r) => {
         if (through.includes(r)) return;
@@ -362,30 +387,38 @@
       });
     }
     // and so are the rods' lengths, in the level layout too
-    const boxes = labelBlocks(lengths, section.i, 2.5).map(      // well clear, so that no name reads as a length's: R over the driven element's 73.0 did
-      ([x0, x1, z0, z1]) => { const xm = (x0 + x1) / 2, d = taper.hz(xm); return [flat(x0), flat(x1), top - (d - z0), top - (d - z1)]; })
-      .concat(keepOut(design, rods).map(([x0, x1, zt]) => [flat(x0) - 1, flat(x1) + 1, -1e3, zt == null ? 1e3 : top - (Math.min(taper.hz(x0), taper.hz(x1)) - zt)]));
+    const boxes = under
+      // a two-beam's stubs cover the hub's side from the bed up to their top
+      ? boxes0.concat(keepOut(design, rods).map(([x0, x1, zt]) => [flat(x0) - 1, flat(x1) + 1, zt == null ? -1e3 : top - (Math.max(taper.hz(x0), taper.hz(x1)) + zt), 1e3]))
+      : labelBlocks(lengths, section.i, 2.5).map(      // well clear, so that no name reads as a length's: R over the driven element's 73.0 did
+        ([x0, x1, z0, z1]) => { const xm = (x0 + x1) / 2, d = taper.hz(xm); return [flat(x0), flat(x1), top - (d - z0), top - (d - z1)]; })
+        .concat(keepOut(design, rods).map(([x0, x1, zt]) => [flat(x0) - 1, flat(x1) + 1, -1e3, zt == null ? 1e3 : top - (Math.min(taper.hz(x0), taper.hz(x1)) - zt)]));
     const clear = (x0, x1, z0, z1) => heads.every(([hx, hz]) => x1 < hx - c || x0 > hx + c || z1 < hz - c || z0 > hz + c) && boxes.every(([p0, p1, q0, q1]) => x1 < p0 || x0 > p1 || z1 < q0 || z0 > q1);
     const inRange = (m, lx) => lx - m.width / 2 > stop && lx + m.width / 2 < end + GAUGE_WALL - 2;
     // the leader is a slanting line, so it's checked along its length rather than by the box round it
     const lineClear = (x0, z0, x1, z1) => { if (!heads.length && !boxes.length) return true; const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.3) + 1; for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n; if (!clear(x - TICK, x + TICK, z - TICK, z + TICK)) return false; } return true; };
-    const fitsAt = (m, lx) => inRange(m, lx) && clear(lx - m.width / 2, lx + m.width / 2, rowBottom, rowTop) && lineClear(m.x, top, m.x, top - tick) && lineClear(m.x, top - tick, lx, rowTop + 0.8);
+    // the far edge of the side, in the layout: the bottom face, or under the boom its top, which the names mustn't run off
+    const edge = (x) => (under ? top - (taper.hz(x) + taper.zt(x)) : top - 2 * taper.hz(x));
+    const fitsAt = (m, lx, f) => inRange(f, lx) && rowTop - f.tall > Math.max(edge(lx - f.width / 2), edge(lx + f.width / 2)) + 1 && clear(lx - f.width / 2, lx + f.width / 2, rowTop - f.tall, rowTop) && lineClear(m.x, top, m.x, top - tick) && lineClear(m.x, top - tick, lx, rowTop + 0.8);
     // The names are placed together, in their marks' order, NAME_GAP apart, each where it and its leader miss the screws' heads, so
     // that they move least in all; a name with nowhere to go is left off, which costs as much as moving one 100 mm. Searched
     // over every place for each name, carrying the last name placed: few enough names that this is quick.
     const place = () => {
-      // per name, the states after it: where the last name placed sits, the cost so far, and the state it came from
+      // per name, the states after it: where the last name placed sits, the cost so far, and the state it came from. A name left
+      // off costs more than every length left off, so no name is ever traded for lengths.
       const layers = [];
       let prev = [{ x: -1e9, w: 0, cost: 0, from: -1, lx: null }];
       marks.forEach((m) => {
-        const cur = prev.map((q, j) => ({ x: q.x, w: q.w, cost: q.cost + 100, from: j, lx: null }));
-        for (let d = -30; d <= 30; d += 0.5) {
-          const lx = m.x + d;
-          if (!fitsAt(m, lx)) continue;
-          let from = -1, cost = Infinity;
-          prev.forEach((q, j) => { if (q.cost < cost && lx - q.x >= (q.w + m.width) / 2 + NAME_GAP) { cost = q.cost; from = j; } });
-          if (from >= 0) cur.push({ x: lx, w: m.width, cost: cost + Math.abs(d), from, lx });
-        }
+        const cur = prev.map((q, j) => ({ x: q.x, w: q.w, cost: q.cost + 100 + SHORT_COST * marks.length, from: j, lx: null, form: null }));
+        m.forms.forEach((form) => {
+          for (let d = -30; d <= 30; d += 0.5) {
+            const lx = m.x + d;
+            if (!fitsAt(m, lx, form)) continue;
+            let from = -1, cost = Infinity;
+            prev.forEach((q, j) => { if (q.cost < cost && lx - q.x >= (q.w + form.width) / 2 + NAME_GAP) { cost = q.cost; from = j; } });
+            if (from >= 0) cur.push({ x: lx, w: form.width, cost: cost + Math.abs(d) + form.cost, from, lx, form });
+          }
+        });
         layers.push(cur); prev = cur;
       });
       let j = prev.reduce((b, q, i) => (q.cost < prev[b].cost ? i : b), 0);
@@ -393,6 +426,7 @@
       for (let i = marks.length - 1; i >= 0; i--) {
         const q = layers[i][j];
         marks[i].labelled = q.lx !== null; marks[i].lx = q.lx !== null ? q.lx : marks[i].x;
+        if (q.form) { marks[i].sub = q.form.sub; marks[i].width = q.form.width; marks[i].tall = q.form.tall; }
         j = q.from;
       }
       return cost;
@@ -406,7 +440,7 @@
       if (!best || cost < best.cost - 1e-9) best = { cost, d };
     }
     setDrop(best.d); place();
-    return { fits: true, stop, end, vFrom, top, ang: taper.ang, tail, zero, marks, inner, k, pitch, tick, drop, rowTop, H, unlabelled: marks.filter((m) => !m.labelled).map((m) => m.rod), missing };
+    return { fits: true, stop, end, vFrom, top, ang: taper.ang, tail, zero, under, marks, inner, k, pitch, tick, drop, rowTop, H, unlabelled: marks.filter((m) => !m.labelled).map((m) => m.rod), missing };
   }
 
   /**
@@ -420,7 +454,7 @@
   function planRodLabels(design, sections, rods, sizes, T, screws, allowance) {
     const out = [], missed = [], { gap } = ROD_TEXT, under = SCREW.head / 2 + gap;
     sections.forEach((sec) => {
-      const a = sec.prev ? sec.prev.t + JOINT.down[1] + 1 : MOUTH + 1, b = sec.next ? sec.next.t - JOINT.flare[0] - 1 : sec.x1 - 1;
+      const a = sec.prev ? sec.prev.t + JOINT.down[1] + 1 : MOUTH + 1, b = sec.next ? sec.next.t - JOINT.flare[0] - 1 : sec.x1 - (roundEnd(sec, rods) ? END_R + 0.5 : 1);
       const hz = (x) => (sec.i === 0 && T.m ? T.hz(x) : sizes.h / 2);
       sectionRods(rods, sec).forEach((r) => {
         const text = (r.driven ? (r.L + (allowance || 0) - (design.gap || 0)) / 2 : r.L).toFixed(1);
@@ -461,7 +495,7 @@
     for (let p = lo; p <= hi; p += 1) tries.push(p);
     tries.sort((a, b) => away(a) - away(b));
     const p = tries.find((q) => !hit(q - w, q) && !hit(q + CAL_SPAN, q + CAL_SPAN + w));
-    return p === undefined ? null : { from: p, to: p + CAL_SPAN, y0: sizes.w / 2 - 4, end: gauge.end, top: gauge.top, ang: gauge.ang };
+    return p === undefined ? null : { from: p, to: p + CAL_SPAN, y0: sizes.w / 2 - 4, end: gauge.end, top: gauge.top, ang: gauge.ang, under: gauge.under };
   }
 
   function boomSizes(rods) {
@@ -482,6 +516,10 @@
    * window would otherwise carry on behind it, and leave each design's tail a different height, from how far its driven element
    * is from the reflector. Only the top steps at the socket's mouth, where the socket hides it, so the bottom stays one flat face
    * to print on and nothing in front of the mouth changes. A boom whose driven element needs more gets a tail that tall.
+   * With sizes.capTop (a two-beam hub, whose reflector can be far behind its driven element: the owner, 2026-11-29), the top
+   * stops rising where the boom is as tall as the tail, and runs on parallel to the bottom from there to the rear end, so the
+   * boom is never taller than the socket, and the socket holds its whole tail. The bottom stays one flat face. zt(x) is the top
+   * face anywhere on the section, and xk where it bends, or null.
    */
   function planTaper(rods, sections, sizes) {
     const h2 = sizes.h / 2, s0 = sections[0], end = s0.next ? s0.next.t : s0.x1, driven = rods.find((r) => r.driven);
@@ -495,7 +533,10 @@
     }
     const hz = (x) => h2 + m * Math.max(0, end - x), zb = (x) => -hz(x);
     const Ht = m ? Math.max(TAIL_H, 2 * hz(driven.x)) : 2 * h2, top = zb(MOUTH) + Ht;      // the tail's height, and its top at the mouth
-    const t = { m, end, ang: Math.atan(m) * 180 / Math.PI, hz, zb, Ht, top, win, capped, dipole: !!sizes.dipole, half: Math.max(hz(REAR), top), peak: Math.max(sizes.h, Ht, 2 * hz(MOUTH)) };
+    // where a capped top bends: where the boom is as tall as the tail, if that's in front of the socket's mouth
+    const xc = m && sizes.capTop ? end - (Ht / 2 - h2) / m : null, xk = xc !== null && xc > MOUTH ? xc : null;
+    const zt = (x) => (x < (xk !== null ? xk : MOUTH) ? zb(x) + Ht : hz(x));
+    const t = { m, end, ang: Math.atan(m) * 180 / Math.PI, hz, zb, zt, xk, Ht, top, win, capped, dipole: !!sizes.dipole, half: Math.max(hz(REAR), top), peak: Math.max(sizes.h, Ht, xk !== null ? 0 : 2 * hz(MOUTH)) };
     if (driven && driven.x < end) {
       // the driven element's screws go halfway along the plastic each half passes through
       const hzD = hz(driven.x), zs = (win / 2 + hzD) / 2, big = SCREW.pilots[SCREW.pilots.length - 1] / 2;
@@ -507,13 +548,14 @@
   /* How long the first section is on the bed, lying on its sloped face: its ends lean, so it's a little longer than along the boom. */
   function leanLength(T, s, h) {
     const a = Math.atan(T.m), c = Math.cos(a), sn = Math.sin(a);
-    const xs = [[REAR, T.zb(REAR)], [REAR, T.zb(REAR) + T.Ht], [MOUTH, T.hz(MOUTH)], [MOUTH, T.top], [s.x1, -h / 2], [s.x1, h / 2]].map(([x, z]) => x * c + z * sn);
+    const xs = [[REAR, T.zb(REAR)], [REAR, T.zb(REAR) + T.Ht], [MOUTH, T.hz(MOUTH)], [MOUTH, T.top], [s.x1, -h / 2], [s.x1, h / 2]].filter(([x, z]) => !T.zt || z <= T.zt(x) + 1e-6).map(([x, z]) => x * c + z * sn);
     return Math.max(...xs) - Math.min(...xs);
   }
 
   /* The taper's outline in (x, z), to cut the first section to. */
   const taperOutline = (T, h2) => {
     const x0 = REAR - 2, far = T.end + 100;
+    if (T.xk !== null) return [[x0, T.zb(x0)], [T.end, -h2], [far, -h2], [far, h2], [T.end, h2], [T.xk, T.hz(T.xk)], [x0, T.zb(x0) + T.Ht]];
     return [[x0, T.zb(x0)], [T.end, -h2], [far, -h2], [far, h2], [T.end, h2], [MOUTH, T.hz(MOUTH)], [MOUTH, T.top], [x0, T.zb(x0) + T.Ht]];
   };
 
@@ -628,6 +670,14 @@
       cuts.push(K.acrossY(hexUp(x, B.nutFlats), -J.thick - 1, -J.thick + B.nutDepth));     // and the nut in that one
     });
     sectionRods(rods, sec).forEach((r) => cuts.push(K.cyl(r.x, 0, -zz, r.hole, 2 * zz)));
+    // the front end's corners rounded, seen from above: what's outside a quarter circle in each corner, cut straight down, so it
+    // prints with no overhang
+    if (roundEnd(sec, rods)) [-1, 1].forEach((k) => {
+      const cx = sec.x1 - END_R, cy = k * (y - END_R), arc = [];
+      for (let i = 0; i <= 16; i++) { const q = (i / 16) * Math.PI / 2; arc.push([cx + END_R * Math.cos(q), cy + k * END_R * Math.sin(q)]); }
+      const pts = [[sec.x1 + 1, cy], ...arc, [cx, k * (y + 1)], [sec.x1 + 1, k * (y + 1)]];
+      cuts.push(K.prism(k > 0 ? pts : pts.slice().reverse(), -zz, zz));
+    });
     const driven = rods.find((r) => r.driven);
     if (driven && driven.x >= sec.x0 && driven.x <= sec.x1) cuts.push(K.box(driven.x - driven.winBack, driven.x + WINDOW[0] / 2, -2, y + 1, -T.win / 2, T.win / 2));
     // the coax runs from the driven element back to the rear end, on any section it reaches
@@ -688,7 +738,12 @@
       side.push(K.bar(m.x, top + 1, m.x, top - g.tick, Z0, Z1, TICK));
       if (!m.labelled) return;
       side.push(K.bar(m.x, top - g.tick, m.lx, g.rowTop + 0.8, Z0, Z1, TICK));
-      side.push(...K.word(m.label, m.lx - m.width / 2, g.rowTop - g.H, g.k, Z0, Z1, SIDE_TEXT.stroke, g.pitch));
+      const line = (t, z) => K.word(t, m.lx - textWidth(t, g.k, g.pitch) / 2, z, g.k, Z0, Z1, SIDE_TEXT.stroke, g.pitch);
+      const word = line(m.label, g.rowTop - g.H).concat(m.sub ? line(m.sub, g.rowTop - 2 * g.H - LINE_GAP) : []);
+      // under the boom, each name turned half round where it is, so that once the gauge is turned onto the bottom face it reads
+      // upright with the boom as it stands, not only when it's turned over to cut a rod (the owner, 2026-11-29)
+      const cx = m.lx, cy = g.rowTop - m.tall / 2;
+      side.push(...(g.under ? word.map((q) => K.at(K.turn(K.at(q, [-cx, -cy, 0]), [0, 0, 180]), [cx, cy, 0])) : word));
     });
     if (side.length) out.push(K.turn(K.fuse(side), [90, 0, 0]));
     if (notches) {
@@ -697,7 +752,9 @@
       out.push(K.box(notches.to, notches.to + nw, notches.y0, w / 2 + 1, top - nd, top + 1));
     }
     // laid out level, then turned onto the sloped top about the V's front wall, which stays square to the V
-    const cuts = L.ang ? [K.tilt(K.fuse(out), L.end, top, L.ang)] : out;
+    let cuts = L.ang ? [K.tilt(K.fuse(out), L.end, top, L.ang)] : out;
+    // under the boom: the top's gauge turned half round about the boom's line, onto the bottom face
+    if (L.under) cuts = [K.turn(K.fuse(cuts), [180, 0, 0])];
     // the V along the tail, drawn level at the mouth's crest and turned down onto the tail's top about it
     const T = g && g.tail;
     if (T) cuts.push(K.tilt(K.turn(K.prism([[chY - chHalf - 0.5, T.pz + 0.5], [chY + chHalf + 0.5, T.pz + 0.5], [chY, T.pz - chHalf]], T.x0, T.x1), [90, 0, 90]), T.px, T.pz, T.ang));
@@ -724,8 +781,9 @@
 
   /** What's free on a piece's sides and top: the plain stretch between its joints, and what's already there, as boxes in (x, z). */
   function faceSpace(sec, rods, sizes, T, gauge, notches, o) {
-    const hzAt = (x) => (sec.i === 0 ? T.hz(x) : sizes.h / 2), all = 1e3, c = SCREW.head / 2 + 1;
-    const a = sec.prev ? sec.prev.t + JOINT.down[1] + 1 : MOUTH + 2, b = sec.next ? sec.next.t - JOINT.flare[0] - 1 : sec.x1 - 1;
+    // writing is centred on the rods' line, so a capped top, nearer it than the bottom is, sets how far it reaches either way
+    const hzAt = (x) => (sec.i === 0 ? Math.min(T.hz(x), T.zt ? T.zt(x) : Infinity) : sizes.h / 2), all = 1e3, c = SCREW.head / 2 + 1;
+    const a = sec.prev ? sec.prev.t + JOINT.down[1] + 1 : MOUTH + 2, b = sec.next ? sec.next.t - JOINT.flare[0] - 1 : sec.x1 - (roundEnd(sec, rods) ? END_R + 0.5 : 1);
     const driven = rods.find((r) => r.driven), through = sec.next ? sec.next.through : [];
     const blocks = { "-1": labelBlocks(o.lengthLabels, sec.i, 1.5), 1: [], top: [] };
     (o.keepOut || []).forEach(([p, q]) => ["-1", 1].forEach((k) => blocks[k].push([p - 2, q + 2, -all, all])));
@@ -739,10 +797,10 @@
     if (sec.i === 0 && gauge) {
       const xs = [];
       gauge.marks.forEach((m) => { xs.push(m.x); if (m.labelled) xs.push(m.lx - m.width / 2, m.lx + m.width / 2); });
-      blocks["-1"].push([onBoom(gauge, Math.min(...xs)) - 2, onBoom(gauge, Math.max(...xs)) + 2, -all, all]);
-      blocks.top.push([onBoom(gauge, gauge.end) - 1, onBoom(gauge, gauge.end) + 5, -all, all]);    // the 0
+      blocks[gauge.under ? 1 : "-1"].push([onBoom(gauge, Math.min(...xs)) - 2, onBoom(gauge, Math.max(...xs)) + 2, -all, all]);
+      if (!gauge.under) blocks.top.push([onBoom(gauge, gauge.end) - 1, onBoom(gauge, gauge.end) + 5, -all, all]);    // the 0
     }
-    if (sec.i === 0 && notches) {
+    if (sec.i === 0 && notches && !notches.under) {
       const w = CAL_NOTCH[0];
       blocks.top.push([onBoom(notches, notches.from - w) - 1, onBoom(notches, notches.from) + 1, -all, all], [onBoom(notches, notches.to) - 1, onBoom(notches, notches.to + w) + 1, -all, all]);
     }
@@ -786,7 +844,7 @@
       const yLo = Math.max(...rods.map((r) => r.hole)) / 2 + 0.8, yHi = sizes.w / 2 - 0.8, k = Math.min(1, (yHi - yLo) / 5), pitch = 4.4 * k, W = textWidth("TOP", k, pitch);
       const x = near(out.arrows.length ? out.arrows[0].x : mid).find((q) => clear(blocks.top, q - W / 2 - 1, q + W / 2 + 1, 0, 0));
       if (x === undefined) out.warnings.push("There's no clear spot on the boom's top for TOP, so it's left off.");
-      else out.top = { x, k, pitch, W, y0: yLo + (yHi - yLo - 5 * k) / 2, z: hzAt(x), ang: sec.i === 0 ? T.ang : 0 };
+      else out.top = { x, k, pitch, W, y0: yLo + (yHi - yLo - 5 * k) / 2, z: sec.i === 0 && T.zt ? T.zt(x) : hzAt(x), ang: sec.i === 0 ? (T.xk != null && x < T.xk ? -T.ang : T.ang) : 0 };
     }
     return out;
   }
@@ -819,7 +877,7 @@
         }
       }
     }
-    out.warnings.push(`There's no clear stretch on the boom's sides long enough for "${text}". Shorten it, or leave off Yagi Studio's name to make room.`);
+    out.warnings.push(`There's no clear stretch on the boom's sides long enough for "${text}". Shorten it${faces && faces.brand ? ", or leave off Yagi Studio's name to make room" : ""}.`);
     return out;
   }
 
@@ -1159,7 +1217,8 @@
     }
     const o = Object.assign({ bed: 256, fit: FIT, scale: 1, allowance: 0, gauge: true, notches: true, label: true, brand: true, lengths: true, customText: "", mount: "mast", screws: false, pilot: SCREW.pilot, nut: "standard" }, opts);
     const rods = rodsOf(design, o.fit), sizes = boomSizes(rods), warnings = [];
-    sizes.front = Math.max(FRONT, design.frontRoom || 0);      // a two-beam hub ending at its driven element runs on past it, for its taper
+    sizes.front = Math.max(FRONT, design.frontRoom || 0);
+    sizes.capTop = !!design.capTop;      // a two-beam hub's top stops rising at the tail's height (planTaper)      // a two-beam hub ending at its driven element runs on past it, for its taper
     o.keepOut = keepOut(design, rods);
     // a vertical dipole's arm has no rods ahead of its one to taper over, so it's a level bar as tall as every tail (TAIL_H):
     // each half of the rod passes through more plastic than a Yagi's driven element, and the owner's tested clamp takes it
@@ -1246,14 +1305,15 @@
   function forkPiece(K, plan, rods, prev, end, opts) {
     const o = Object.assign({}, plan.o, opts, { keepOut: [] }), sizes = plan.sizes, T = plan.taper, J = jointY(sizes.w);
     const sec = { i: 1, x0: prev.t - JOINT.forkTip - prongTipR(J, prev.t), x1: end, prev: { t: prev.t, bolts: prev.bolts, through: [] }, next: null, wide: 2 * J.thick };
-    const warnings = [], name = o.pieceName || "the piece";
+    const warnings = [], name = o.pieceName || "the piece", whose = name + (/s$/.test(name) ? "'" : "'s");
     const lengths = o.lengths ? planRodLabels({ gap: 0 }, [sec], rods, sizes, T, o.screws, o.allowance) : null;
     if (lengths && lengths.missed.length) warnings.push(`On ${name}, ${lengths.missed.join(" and ")} ${lengths.missed.length > 1 ? "have" : "has"} no length written beside ${lengths.missed.length > 1 ? "them" : "it"}: ${lengths.missed.length > 1 ? "they're" : "it's"} in the joint's fork. The Cut list has every length.`);
     const withL = Object.assign({}, o, { lengthLabels: lengths });
     const faces = planFaces([sec], rods, sizes, T, null, null, withL);
-    if (faces) warnings.push(...faces.warnings.map((w) => w.replace("the boom's", `${name}'s`)));
+    if (faces) warnings.push(...faces.warnings.map((w) => w.replace("the boom's", whose)));
     const custom = planCustom([sec], rods, sizes, T, null, null, withL, faces);
-    if (custom) warnings.push(...custom.warnings.map((w) => w.replace("the boom's", `${name}'s`)));
+    if (custom) warnings.push(...custom.warnings.map((w) => w.replace("the boom's", whose)));
+    if (o.planOnly) return { custom, warnings };      // where its writing would go, without making it
     const solid = boomSection(K, sec, rods, sizes, { lengths, faces, custom, screws: o.screws, pilot: o.pilot, nut: o.nut });
     return { solid, warnings };
   }
@@ -1402,9 +1462,9 @@
       o.scale === 1 ? "Set your filament's shrinkage in the slicer, or the lengths will be short. For SUNLU ASA it's estimated at 99.65%, from a printed boom. Other brands differ." : `These are scaled ${(100 * o.scale).toFixed(2)}% across the bed for your printer's shrinkage. Leave the slicer's shrinkage at 100%.`, "");
     parts.forEach((p) => L.push(`${p.file}: ${p.size.map((v) => v.toFixed(1)).join(" x ")} mm. ${p.print}${p.placing ? " " + p.placing : ""}`));
     if (parts.some((p) => p.place && p.place.how === "corner")) L.push("", "CORNER TO CORNER: check that your slicer lets you use the plate's corners. Some printers keep an edge or a corner clear for purge lines, clips or the wipe tower.");
-    if (plan.notches) L.push("", plan.gauge ? "CHECK THE PRINT BEFORE USING THE GAUGE" : "CHECK THE PRINT'S SIZE", `Set your calipers' outside jaws into the two notches on the boom's top and close them on the stretch of top between the notches, against the notches' inner walls. It should read ${CAL_SPAN.toFixed(2)} mm, within about 0.15 mm. If it's off, the gauge's marks are off by about the same share, so fix the shrinkage and reprint, or cut with calipers instead.`);
+    if (plan.notches) L.push("", plan.gauge ? "CHECK THE PRINT BEFORE USING THE GAUGE" : "CHECK THE PRINT'S SIZE", `Set your calipers' outside jaws into the two notches on the boom's ${plan.notches.under ? "bottom face" : "top"} and close them on the stretch ${plan.notches.under ? "of that face" : "of top"} between the notches, against the notches' inner walls. It should read ${CAL_SPAN.toFixed(2)} mm, within about 0.15 mm. If it's off, the gauge's marks are off by about the same share, so fix the shrinkage and reprint, or cut with calipers instead.`);
     if (plan.gauge) {
-      L.push("", "CUTTING RODS WITH THE GAUGE", "Lay the rod in the V on top of the boom, with its end against the wall at the V's front end, by the 0. It can run off the boom's rear end. Each mark runs over the edge and down the side to its rod's name. Each mark is 0.6 mm wide and its middle is the length: its edge toward the 0 is 0.3 mm short, its other edge 0.3 mm long. Cut a little past the mark, away from the 0, then file to the mark's middle. Measure the first rod with calipers before you trust the rest.");
+      L.push("", "CUTTING RODS WITH THE GAUGE", (plan.gauge.under ? "The gauge is in the boom's bottom face, which stays flat end to end where the top bends: turn the boom over. " : "") + `Lay the rod in the V ${plan.gauge.under ? "along that face" : "on top of the boom"}, with its end against the wall at the V's front end, by the 0. It can run off the boom's rear end. Each mark runs over the edge and down the side to its rod's name. Each mark is 0.6 mm wide and its middle is the length: its edge toward the 0 is 0.3 mm short, its other edge 0.3 mm long. Cut a little past the mark, away from the 0, then file to the mark's middle. Measure the first rod with calipers before you trust the rest.`);
       plan.gauge.marks.forEach((m) => L.push(`  ${m.rod}: ${m.length.toFixed(1)} mm`));
     }
     if (joints) L.push("", "THE JOINT" + (joints > 1 ? "S" : ""), "Slide the tongue into the fork, ridges into grooves, until it stops. If it binds, sand the ridges, not the tongue's faces. Tighten the bolts only until the prongs close on the V: too much bends them. If you'll never take it apart, weld it: in ASA, brush a little acetone on the mating faces just before bolting it together, and the faces fuse into one piece (the owner's ASA joint couldn't be separated even with the bolts out). Keep it out of the rod holes, and let it stand a day before loading it. Acetone barely touches PETG; use glue there. If a rod passes through the tongue, slide the joint together before fitting that rod.");

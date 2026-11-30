@@ -112,6 +112,8 @@ It doesn't model extra bare leads at the feed, folded dipoles or gamma matches (
 
 ## Readings from a NanoVNA
 
+The one it was tested with: an [AURSINC NanoVNA-H](https://www.amazon.com/dp/B08XNNVGM5), 9 kHz to 1.5 GHz (hardware 3.7_ZK), which the Android app reads over USB.
+
 Its numbered save slots hold calibrations, not sweeps. To bring a sweep in, use any of these:
 
 - **NanoVNA-Saver** on a PC, which writes a Touchstone file (`# HZ S RI R 50`).

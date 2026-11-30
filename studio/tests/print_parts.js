@@ -106,12 +106,14 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     const z0 = g.zero, xm = z0.x + 1.5 * z0.k, ym = z0.y + 2.5 * z0.k, xb = g.end + (z0.x - g.end) * cos, zt = (x) => T.hz(g.end) + (g.end - x) * Math.tan(T.ang * Math.PI / 180);
     return !inR(xb, ym, zt(xb) - 0.3) && inR(xm, ym, zt(xm) - 0.3) && !inR(xm, z0.y, zt(xm) - 0.3);
   })());
-  // the coax's tunnel (the owner's tested tail, 2026-11-10): its inner side 9.5 mm in from the coax's face as it leaves the window,
-  // straight back, then out through the face just in front of the reflector, and solid round it
+  // the coax's tunnel (the owner, 2026-11-30, for water): straight from the window's lower wall, down and back, out through the
+  // bottom face, so it's downhill from the window however the boom is mounted; open along its line and solid round it
   {
-    const x = 30, yi = S.w / 2 - 9.5;      // just behind the window, before it bends
-    truth("the coax's tunnel leaves the window 9.5 mm deep, point up, and is solid round it", !inR(x, yi + 0.3, 0) && inR(x, yi - 0.3, 0) && !inR(x, yi + 1.6, 1.9) && inR(x, yi + 1.6, 2.6) && inR(x, S.w / 2 - 0.5, 0));
-    truth("and comes out on the coax's face, in front of the reflector", !inR(10, S.w / 2 - 0.3, 0) && inR(20, S.w / 2 - 0.3, 0) && inR(3, S.w / 2 - 0.3, 0));
+    const tn = full.plan.sizes.tunnel, at = (u, dy = 0, dz = 0) => [tn.x0 + (tn.x1 - tn.x0) * u, tn.y0 + (tn.y1 - tn.y0) * u + dy, tn.z0 + (tn.z1 - tn.z0) * u + dz];
+    truth("the coax's tunnel runs down from the window at 25 degrees or more, steeper than the 5 degree taper", tn && tn.deg >= 25 && tn.z1 < tn.z0, tn ? `${tn.deg} degrees, from z ${tn.z0.toFixed(1)} to ${tn.z1.toFixed(1)}` : "none");
+    truth("it's open along its line, and solid either side of it", [0.2, 0.4, 0.6, 0.8].every((u) => !inR(...at(u))) && [0.3, 0.5, 0.7].every((u) => inR(...at(u, tn.r + 0.8)) && inR(...at(u, -tn.r - 0.8))));
+    truth("it comes out of the bottom face, behind the window and in front of the socket's mouth", tn.z1 < T.zb(tn.x1) && tn.x1 > MOUTH + 3 && tn.x0 < duv.elements[1].x - 3, `${(duv.elements[1].x - tn.x1).toFixed(1)} mm behind the driven element`);
+    truth("the coax's face has no opening where the old tunnel came out", inR(10, S.w / 2 - 0.3, 0) && inR(3, S.w / 2 - 0.3, 0));
   }
   // the tail's lock: the back M3 and three nut slots, open on the screws' side
   {

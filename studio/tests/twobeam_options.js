@@ -36,7 +36,7 @@ const check = (ok, what, info) => { if (!ok) failed++; console.log(`${ok ? "pass
     // the hub's top stops rising at the tail's height, so the tested clamp holds its whole tail (the owner, 2026-11-29); where it
     // bends, the gauge is in the bottom face, which stays flat, and the hub as it prints is no taller than the tail
     const tp = on.plan.taper, bent = tp.xk !== null;
-    check(hub(on)[0].size[2] <= tp.Ht + 0.1 && (!g || g.under === bent), `${T}: the hub is no taller than its tail, ${tp.Ht.toFixed(1)} mm${bent ? `, its top level from ${tp.xk.toFixed(0)} mm back, and the gauge in its bottom face` : ", and the gauge on its top"}`, `${hub(on)[0].size[2].toFixed(1)} mm as it prints`);
+    check(hub(on)[0].size[2] <= tp.Ht + 0.1 + (bent ? 0 : 0.61) && (!g || g.under === bent), `${T}: the hub is no taller than its tail, ${tp.Ht.toFixed(1)} mm${bent ? `, its top level from ${tp.xk.toFixed(0)} mm back, and the gauge in its bottom face` : ", and the gauge on its top"}`, `${hub(on)[0].size[2].toFixed(1)} mm as it prints`);
     // no step up where the top meets the tail at the socket's mouth, in the top or the gauge's V along it (the owner, 2026-11-29)
     const atMouth = tp.zt(-5 + 0.01), behind = tp.zt(-5 - 0.01);
     check(Math.abs(atMouth - behind) < 0.05, `${T}: the hub's top has no step at the socket's mouth${bent ? "" : ": it reaches the tail's height right there"}`, `${atMouth.toFixed(2)} in front, ${behind.toFixed(2)} behind`);

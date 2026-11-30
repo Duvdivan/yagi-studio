@@ -146,6 +146,32 @@ function nec(rods, feed, f, azimuths, segs = 121) {
     }
     truth(`${T} degrees: with the caps in, the window is shut`, leaks.length === 0, leaks.join(" ") || "no way out");
   }
+
+  // the owner's catches, 2026-11-30, on every version: tails that didn't fit the clamp, a bar and fillets ahead of the driven
+  // element where nothing is, a coax tunnel sloping down into the window, and no fillet where the hub stands above the arms
+  console.log("4. Every version's hub: its tail, its nose, the coax's tunnel, the fillet along its side");
+  for (const T of TB.ANGLES) for (const version of Object.keys(TB.PRESETS[T])) {
+    const d = YS.makeDesign(TB.make({ angle: T, version }));
+    let P;
+    try { P = YS.TWOBEAM_PARTS.build(wasm, d, { mount: "mast", bed: BED, coupon: false, inPlace: true }); } catch (e) { truth(`${T} ${version}: the parts build`, false, e.message); continue; }
+    const hub = P.parts.filter((q) => q.id.startsWith("hub")).map(solidOf).reduce((a, b) => a.add(b)), tp = P.plan.taper, A = P.arms, w = P.plan.sizes.w;
+    const solidAt = (x, y, z, s = 0.5) => Manifold.intersection(hub, Manifold.cube([s, s, s], true).translate([x, y, z])).volume() > 0.5 * s * s * s;
+    const REAR = YS.PARTS.REAR, tail = Manifold.intersection(hub, Manifold.cube([1, 400, 400], true).translate([REAR + 5, 0, 0])).boundingBox();
+    const th = tail.max[2] - tail.min[2], tw = tail.max[1] - tail.min[1];
+    truth(`${T} ${version}: the tail is the clamp's, 38.3 x 16 mm`, Math.abs(th - 38.3) < 0.15 && Math.abs(tw - 16) < 0.05, `${th.toFixed(1)} x ${tw.toFixed(1)} mm; ${P.parts.filter((q) => q.id.startsWith("hub")).length} piece(s)`);
+    if (!d.elements.some((e) => e.role === "yellow")) {
+      // nothing ahead: the hub stops where the stubs' front faces meet, with nothing past them, fillets included
+      const ap = A.xd + YS.TWOBEAM_PARTS.W / 2 / Math.sin(A.h), nose = ap + (w / 2) / Math.tan(A.h);
+      const past = [[ap + 1, 0], [nose + 1, w / 2 - 0.5], [nose + 1, -w / 2 + 0.5], [nose + 3, w / 2 + 1.5], [nose + 3, -w / 2 - 1.5]].filter(([x, y]) => solidAt(x, y, 0));
+      truth(`${T} ${version}: nothing runs on past where the stubs meet, ${(ap - A.xd).toFixed(1)} mm ahead of the driven element`, past.length === 0, past.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ") || "clear");
+    }
+    const tn = P.plan.sizes.tunnel;
+    const open = tn && [0.15, 0.35, 0.55, 0.75, 0.95].every((u) => !solidAt(tn.x0 + (tn.x1 - tn.x0) * u, tn.y0 + (tn.y1 - tn.y0) * u, tn.z0 + (tn.z1 - tn.z0) * u, 0.6));
+    truth(`${T} ${version}: the coax's tunnel runs down from the window and out of the bottom face, open all the way`, tn && tn.deg >= 25 && tn.z1 < tp.zb(tn.x1) && open, tn ? `${tn.deg} degrees, out ${(A.xd - tn.x1).toFixed(1)} mm behind the driven element` : "none");
+    // where the hub stands well above the arm, a fillet along its wall onto arm B's stub, where the arm's middle line meets the wall
+    const xm = A.xd + (w / 2) / Math.tan(A.h), H = YS.TWOBEAM_PARTS.H;
+    if (tp.zt(xm) > H / 2 + 5.5) truth(`${T} ${version}: a fillet along the hub's side onto the arms' tops`, solidAt(xm, w / 2 + 0.6, H / 2 + 0.6, 0.4) && !solidAt(xm, w / 2 + 4.2, H / 2 + 4.2, 0.4) && solidAt(xm, -w / 2 - 0.6, H / 2 + 0.6, 0.4));
+  }
   console.log(bad ? `${bad} FAILED` : "all passed");
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e.stack || e); process.exit(1); });

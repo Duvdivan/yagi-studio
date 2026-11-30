@@ -98,6 +98,7 @@
               <button class="btn" id="vna-scan" disabled>Read a sweep</button>
             </div>
             <p class="note" id="vna-note"></p>
+            <p class="note">Tested with an <a href="https://www.amazon.com/dp/B08XNNVGM5" target="_blank" rel="noopener">AURSINC NanoVNA-H</a> (9 kHz to 1.5 GHz), connected to the Android app over USB.</p>
             <details><summary>How to get a sweep off your NanoVNA</summary>
               <div class="stack" style="margin-top:6px">
                 <p class="note"><b>With a PC:</b> the free <a href="https://github.com/NanoVNA-Saver/nanovna-saver" target="_blank" rel="noopener">NanoVNA-Saver</a> reads the sweep over USB and saves it as a Touchstone file. Load or drop that .s1p here.</p>

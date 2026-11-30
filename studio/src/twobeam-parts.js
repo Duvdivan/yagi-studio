@@ -11,8 +11,11 @@
  *     with a keel under it down to the hub's bottom face so the hub still prints flat on it;
  *   - a second way into the solder window, from the driven element out toward the back, between arm B and the tail: the arms
  *     cover the window's side at wide angles (both sides at 180), and behind the corner there's room at every angle;
- *   - the two arms, the same part twice: the joint's fork at the root, then the three directors. The joint goes as far out
- *     as the first director allows, which passes through the fork's solid body past its crotch, as parts.js allows a rod to.
+ *   - the two arms, the same part twice: the joint's fork at the root, then the three directors. The joint comes in as close to
+ *     the hub as its fork clears it, unless the arm would then be too long for the bed (jointFor).
+ * With no rod ahead of the driven element, the hub is a level bar as tall as the tail and ends where the stubs' front faces meet.
+ * Where the hub stands above the arms, a fillet runs along its wall onto their tops. The coax comes down from the window through
+ * parts.js's tunnel and out of the hub's bottom face.
  * Frame: the hub's, as parts.js builds it: x along the bisector from its rear (the first rod at its own x), y toward arm B,
  * z up the rods.
  */
@@ -25,7 +28,7 @@
   const FIT = 0.05;                           // mm: added to a rod's diameter for its hole, as parts.js's FIT
   const WINDOW_FRONT = 6;                     // mm: the window runs this far ahead of the driven element (parts.js's WINDOW[0] / 2)
   const FILLET = 5;                           // mm: the radius rounding each inside corner where a stub meets the hub (the owner's ask)
-  const J0 = () => YS.PARTS.JOINT, JN = () => YS.PARTS.joint;
+  const J0 = () => YS.PARTS.JOINT, JN = () => YS.PARTS.joint, MOUTH0 = () => YS.PARTS.MOUTH;
 
   /** The hub as a straight Yagi for parts.js: its rods along the bisector, the mast where the design has it. */
   function hubDesign(design) {
@@ -40,15 +43,17 @@
     if (!c) { d.kind = "dipole"; d.mast.behind = design.mast.behind; }      // no rod behind the corner: the dipole's plain arm carries the driven element
     // the hub's gauge has a mark for every rod, the arms' too: one for each pair, as both arms' rods are the same
     d.guideOf = T.guideOf(design);
-    // the stubs come up to the arms' top, H / 2, so the gauge's names above that are clear of them
-    d.keepClear = [stubReach(T.angleOf(design) / 2 * Math.PI / 180).concat([H / 2 + 0.8])];
+    // the stubs come up to the arms' top, H / 2, and the fillet along the hub's wall above them FILLET more, so the gauge's names
+    // above that are clear of them
+    d.keepClear = [stubReach(T.angleOf(design) / 2 * Math.PI / 180).concat([H / 2 + FILLET + 0.8])];
     d.noDrivenScrews = true;
     // its top stops rising where the hub is as tall as the tail, so the tested clamp holds its whole tail and the hub is no taller
     // (the owner, 2026-11-29); the gauge then goes in the bottom face, which stays flat end to end
     d.capTop = true;
-    // with nothing ahead of the driven element (180 degrees, no centre director), the hub runs on 26 mm past it, not 10, so its
-    // taper rises enough for the window and a screw above and below it: 10 mm leaves each half 6 mm of plastic, too little
-    if (!y) d.frontRoom = 26;      // the stubs cover the hub's sides where the driven element's two screws would go in
+    // With nothing ahead of the driven element, the hub ends where the stubs' front faces meet, and stands as tall as the tail all
+    // along (the owner, 2026-11-30: the bar it ran on past them was vestigial). Its full height gives the driven element its whole
+    // window and grip, which a taper over the few mm in front of it couldn't. alterHub trims the end to the stubs' faces.
+    if (!y) { d.levelHub = true; d.front = noseOf(T.angleOf(design) / 2 * Math.PI / 180); }
     return d;
   }
 
@@ -69,6 +74,11 @@
     return { c, r, D, t1, t2, e1, e2, phiS, face: Math.hypot(e1[0] - e2[0], e1[1] - e2[1]) };
   }
 
+  /* Where a hub with nothing ahead of its driven element ends, from the driven element: where the stubs' front faces, carried on,
+     cross the hub's sides (they meet on its middle line at apexOf). At 180 degrees they're one flat face, W/2 ahead. */
+  const apexOf = (h) => W / 2 / Math.sin(h);
+  const noseOf = (h, w = W) => apexOf(h) + (w / 2) / Math.tan(h);
+
   /** Along the hub's sides, from the driven element: where a stub, its fillets and the chamfer cover them (the same both sides). Nothing is written there. */
   function stubReach(h, w = W) {
     const lo = (w / 2 * Math.cos(h) - W / 2) / Math.sin(h), hi = (w / 2 * Math.cos(h) + W / 2) / Math.sin(h);
@@ -80,8 +90,8 @@
     const T = YS.twobeam.angleOf(design), h = T / 2 * Math.PI / 180, JT = J0(), J = JN().y(W);
     const driven = plan.rods.find((r) => r.driven), xd = driven.x;
     const rods = design.elements.filter((e) => e.role[0] === "A").map((e) => ({ r: Math.hypot(e.x, e.y), d: e.d, L: e.L, role: e.role, hole: e.d + FIT })).sort((a, b) => a.r - b.r);
-    // the tongue's tip as far out as it goes: the first director then sits just past the fork's crotch, in its solid body; or
-    // nearer the corner (design.jointAt, which build chooses), so the stubs widen the hub less, when it wouldn't fit the bed
+    // the tongue's tip at design.jointAt (jointFor chooses it: as close to the hub as fits), or as far out as it goes, where the
+    // first director sits just past the fork's crotch, in its solid body
     const first = rods[0], far = first.r - first.hole / 2 - JT.tipClear - JT.crotch, t = design.jointAt != null ? Math.min(design.jointAt, far) : far;
     const tips = t - JT.forkTip - JN().prongTipR(J, t);         // the prongs' round tips, nearest the corner
     if (tips < W / 2 + 6) throw new Error(`The first director is too close to the corner for the arm's joint: its fork would reach ${tips.toFixed(0)} mm from the driven element.`);
@@ -148,6 +158,18 @@
     // room stays along the hub's side, behind the chamfer, with a flat cap of its own.
     const phiS = (A.h + Math.PI) / 2;
     let chamfer = null;
+    // nothing ahead of the driven element: the hub's end is cut back to the stubs' front faces carried on to its middle line, so
+    // they meet there in one V (one flat face at 180 degrees), and those corners have no fillets: there's no hub bar ahead to
+    // round them onto (the owner, 2026-11-30)
+    const ahead = design.elements.some((e) => e.role === "yellow");
+    if (!ahead) {
+      const ap = xd + apexOf(A.h), Y = w / 2 + 5, run = Y / Math.tan(A.h), big = xd + 500;
+      solid = K.cut(solid, [1, -1].map((k) => K.prism((k > 0 ? [[ap, 0], [big, 0], [big, Y], [ap + run, Y]] : [[ap, 0], [ap + run, -Y], [big, -Y], [big, 0]]), -500, 500)));
+    }
+    // the hub's top face, for the fillet along its wall above each stub, which mustn't stand above it
+    const bend = T.xk !== null && T.xk !== undefined ? T.xk : MOUTH0();
+    const tx = [sec.x0 - 300, bend - 0.01, bend + 0.01, T.end, sec.x1 + 300].filter((x, i, a) => x >= a[0] && x <= a[a.length - 1]).sort((a, b) => a - b);
+    const belowTop = K.acrossY([...tx.map((x) => [x, T.zt(x)]), [tx[tx.length - 1], -500], [tx[0], -500]], -500, 500);
 
     const stub = (phi) => {
       const u = [Math.cos(phi), Math.sin(phi)], n = [-u[1], u[0]], sy = Math.sign(u[1]);
@@ -166,6 +188,7 @@
         const d1 = [Math.sign(c[0] - P[1 - i][0]), 0], d2 = u, a = Math.acos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1]))), a2h = a / 2;
         // smaller where the arm's fork comes back toward the hub: the fillet stops short of its prongs' tips
         const rc = rAt(i ? 1 : -1, sy * w / 2), R = Math.min(FILLET, (A.tips - 1 - rc) * Math.tan(a2h));
+        if (!ahead && d1[0] > 0) return;
         if (sy > 0 && d1[0] < 0) {
           // the chamfer in place of the fillet, its face square to the slot
           const F = chamferOf(A.h, w), D = F.D, t1 = F.t1, t2 = F.t2, e1 = [xd + F.e1[0], F.e1[1]], e2 = [xd + F.e2[0], F.e2[1]];
@@ -197,6 +220,17 @@
         if (rEnd > root + 0.5) parts.push(onLine(K, K.prism(k > 0 ? [[root, 0], [rEnd, 0], [rEnd, W / 2], [root, W / 2]] : [[root, -W / 2], [rEnd, -W / 2], [rEnd, 0], [root, 0]], -120, H / 2), xd, phi));
         if (sy < 0 && d1[0] < 0) back = { C, R };
       });
+      // Where the hub stands taller than the arm, a fillet along the hub's wall onto the stub's top (the owner, 2026-11-30), FILLET
+      // in radius, on top of the stub and its corners' fillets and chamfer only, and no higher than the hub's top. Its face
+      // narrows toward the wall as it rises, so it prints without supports.
+      const f = FILLET, yw = w / 2, arc = [];
+      for (let j = 0; j <= 16; j++) { const q = 1.5 * Math.PI - (j / 16) * Math.PI / 2; arc.push([yw + f + f * Math.cos(q), H / 2 + f + f * Math.sin(q)]); }
+      const prof = [[yw - 0.3, H / 2 - 0.01], [yw + f, H / 2 - 0.01], ...arc.slice(1), [yw - 0.3, H / 2 + f]].map(([y, z]) => [sy * y, z]);
+      const bar = K.turn(K.prism(sy > 0 ? prof : prof.slice().reverse(), xd - 300, xd + 300), [90, 0, 90]);
+      // on what's really there at the wall: the stub's full section, its corners' fillets and chamfer, and the tongue's flare, which
+      // starts close to the hub now the joint comes in as far as it can, and narrows (all of them are the arm's full height)
+      const foot = K.at(K.fuse(parts), [0, 0, f + 1]);
+      parts.push(K.meet(K.meet(bar, foot), belowTop));
       return keepAbove(K.fuse(parts));
     };
     A.dirs.forEach((phi) => adds.push(stub(phi)));
@@ -223,6 +257,9 @@
       const each = [-T.zs, T.zs].map((zc) => {
         const face = zc - P.SCREW.lead / 2 > H / 2 ? side : Math.max(fillet, side);
         const local = P.screwHole(K, { x: 0, hole: d.hole }, zc, face, plan.o.pilot);
+        // the upper one goes in through the hub's own side, above the stub, where the fillet along the wall would cover it: that
+        // fillet is cleared round its head, back to the wall and no further into the hub
+        if (face === side) local.push(K.acrossY(Array.from({ length: 24 }, (_, j) => [(P.SCREW.head / 2 + 0.5) * Math.cos(j * Math.PI / 12), zc + (P.SCREW.head / 2 + 0.5) * Math.sin(j * Math.PI / 12)]), -face - 40, -face + 0.05));
         cuts.push(K.at(K.turn(K.fuse(local), [0, 0, turn]), [xd, 0, 0]));
         // the rod's hole a little wider where the screw's meets it, as on a plain boom
         const lo = zc - plan.o.pilot / 2 - 0.5, hi = zc + plan.o.pilot / 2 * Math.SQRT2 + 0.5;
@@ -273,23 +310,32 @@
   }
 
   /**
-   * Where each arm's joint goes: as far out as it goes, unless then the hub's piece with the stubs or the arm won't fit the bed;
-   * then nearer the corner, 2 mm at a time, which narrows the hub's piece and lengthens the arm, till both fit. If none does,
-   * as far out as it goes, and the parts' sizes say what doesn't fit.
+   * Where each arm's joint goes (the owner, 2026-11-30): as close to the hub as its fork clears it, so the stubs reach out no
+   * further than they must and the hub's piece is as small as it can be, unless the arm, which grows as the joint comes in, would
+   * then be too long for the bed. The fork's tips clear the hub's side by its corner's fillet (or the chamfer behind arm B), and,
+   * with nothing ahead of the driven element, the other arm's fork where the stubs' front faces meet. Of the places that fit,
+   * the one with the fewest hub pieces, then the closest. If none fits, as far out as it goes, and the parts' sizes say what doesn't.
    */
   function jointFor(design, opts) {
     const bed = YS.bedOf(opts.bed || 256), at = (t) => armPlan(Object.assign({}, design, { jointAt: t }), { rods: [{ driven: true, x: 0 }] });
-    const far = at(null).t;
-    for (let t = far; t > 0; t -= 2) {
+    const far = at(null).t, h = YS.twobeam.angleOf(design) / 2 * Math.PI / 180, ahead = design.elements.some((e) => e.role === "yellow");
+    const back = (W / 2 - W / 2 * Math.cos(h)) / Math.sin(h), front = (W / 2 + W / 2 * Math.cos(h)) / Math.sin(h);
+    const need = Math.max(back + 3, back + chamferOf(h, W).t2 + 2, ahead ? front + 3 : apexOf(h) + 2);
+    const fits = [];
+    for (let t = far; t > 0; t -= 1) {
       let A;
       try { A = at(t); } catch (e) { break; }
+      if (A.tips < need) break;
       const d = Object.assign({}, design, { jointAt: t });
-      const armFits = YS.placeOn(bed, (A.end - A.tips + 2) * (opts.scale || 1) + 10, 2 * A.J.thick * (opts.scale || 1) + 10, H).fits;
-      let hubFits = true;
-      try { YS.planParts(hubDesign(d), Object.assign({}, opts, { wide: widen(d) })); } catch (e) { hubFits = false; }
-      if (armFits && hubFits) return t;
+      const B = YS.PARTS.BRIM, armFits = YS.placeOn(bed, (A.end - A.tips + 2) * (opts.scale || 1) + B, (W + 8) * (opts.scale || 1) + B, H).fits;      // the arm as it prints, with the same brim margin its part is checked with
+      if (!armFits) continue;
+      let pieces = Infinity;
+      try { pieces = YS.planParts(hubDesign(d), Object.assign({}, opts, { wide: widen(d) })).sections.length; } catch (e) { /* doesn't fit */ }
+      if (pieces < Infinity) fits.push({ t, pieces });
     }
-    return far;
+    if (!fits.length) return far;
+    fits.sort((p, q) => p.pieces - q.pieces || p.t - q.t);
+    return fits[0].t;
   }
 
   /* The owner's text for the hub: all of it if it fits there full size, or if it'd be no bigger on the arms; else none (the arms
@@ -372,7 +418,7 @@
         : " The driven element's halves have none (no room for them here), so the silicone in the window holds them."));
     }
     L.push("", "Assembly:",
-      "1. Solder the coax and the hairpin (if any) to the driven element's halves in the hub's window first; reach in through the slot at the back.",
+      `1. Thread the coax up through the tunnel in the hub's bottom face into the window, then solder it and the hairpin (if any) to the driven element's halves; reach in through the slot at the back. Sweep and trim, then press the window's cap${R.caps && R.caps.length > 1 ? "s" : ""} in on neutral cure silicone and seal round the coax at the bottom.`,
       `2. Slide each arm's fork onto its tongue on the hub until the V seats, and bolt it. The arms point ${T} degrees apart.`,
       "3. Push the rods through and centre them, as on the DuvYagi. Arm A's and arm B's rods are cut to the same lengths.",
       "4. Mount the hub's tail as any Yagi Studio boom's: the mast clamp holds the mast where the model has it.");

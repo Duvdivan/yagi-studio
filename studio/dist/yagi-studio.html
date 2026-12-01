@@ -6279,12 +6279,21 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const types = `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>\n`;
     const rels = `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>\n`;
     const enc = new TextEncoder();
-    const data = enc.encode(model);
-    let packed = null;
+    return zipFiles([{ name: "[Content_Types].xml", data: enc.encode(types) }, { name: "_rels/.rels", data: enc.encode(rels) }, { name: "3D/3dmodel.model", data: enc.encode(model) }]);
+  }
+
+  /* Raw deflate where the browser has it, else null (and the file is stored, which every zip reader takes just as well). */
+  async function deflate(data) {
     try {
-      if (typeof CompressionStream === "function") packed = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
-    } catch (e) { packed = null; }        // an older browser without raw deflate: stored, which slicers read just as well
-    return zipStored([{ name: "[Content_Types].xml", data: enc.encode(types) }, { name: "_rels/.rels", data: enc.encode(rels) }, { name: "3D/3dmodel.model", data, packed }]);
+      if (typeof CompressionStream === "function") return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+    } catch (e) { /* an older browser */ }
+    return null;
+  }
+  /** A zip of files [{ name, data: Uint8Array }], each deflated where that makes it smaller. */
+  async function zipFiles(files) {
+    const out = [];
+    for (const f of files) { const packed = f.data.length > 256 ? await deflate(f.data) : null; out.push({ name: f.name, data: f.data, packed: packed && packed.length < f.data.length ? packed : null }); }
+    return zipStored(out);
   }
 
   /** ASCII STL: plain text, so the app's every way of saving a file can carry it. */
@@ -6374,7 +6383,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return placeOn(bed, guide.modelLength + 4, guide.modelWidth + 4, 0).fits;
   }
 
-  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, partsTo3mf, zipStored, guideFits, bedOf, longestOn, placeOn, placeShape });
+  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, partsTo3mf, zipStored, zipFiles, guideFits, bedOf, longestOn, placeOn, placeShape });
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
@@ -6533,6 +6542,15 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   /* What a rod's name can be written as: D1 from anything, and nothing the letters above can't draw. */
   const engravable = (s) => String(s).toUpperCase().split("").filter((c) => LETTERS[c]).join("");
 
+  /* A word in the letters above, as bars, in any kit. */
+  function wordOf(K, text, x0, y0, k, z0, z1, w, pitch) {
+    const out = [];
+    String(text).split("").forEach((ch, i) => {
+      (LETTERS[ch] || []).forEach((s) => out.push(K.bar(x0 + i * pitch + s[0] * k, y0 + s[1] * k, x0 + i * pitch + s[2] * k, y0 + s[3] * k, z0, z1, w)));
+    });
+    return out;
+  }
+
   /** The solids this file makes, on top of Manifold, keeping hold of them all to free together at the end. */
   function kit(wasm) {
     if (wasm.setup) wasm.setup();
@@ -6565,13 +6583,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       shear: (m, ax, ay) => keep(m.transform([1, 0, 0, 0, 0, 1, 0, 0, ax, ay, 1, 0, 0, 0, 0, 1])),
       /* Its separate solids. */
       pieces: (m) => m.decompose().map(keep),
-      word: (text, x0, y0, k, z0, z1, w, pitch) => {
-        const out = [];
-        String(text).split("").forEach((ch, i) => {
-          (LETTERS[ch] || []).forEach((s) => out.push(K.bar(x0 + i * pitch + s[0] * k, y0 + s[1] * k, x0 + i * pitch + s[2] * k, y0 + s[3] * k, z0, z1, w)));
-        });
-        return out;
-      },
+      word: (...a) => wordOf(K, ...a),
       /* A box along x with its long edges rounded, and its far end's edge too, by the convex hull of its outline at each height. */
       rbox: (x0, x1, y0, y1, z0, z1, edge, rim) => {
         const pts = [], levels = [[x0, 0], [x1 - rim, 0]];
@@ -7119,8 +7131,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       pts.push([[p.xa - p.R * Math.sin(q), p.y0, p.zw - p.R * (1 - Math.cos(q))], [-Math.cos(q), 0, -Math.sin(q)]]);
     }
     pts.push([[p.x1 + TUNNEL.past * ra[0], p.y1 + TUNNEL.past * ra[1], p.z1 + TUNNEL.past * ra[2]], ra]);
-    const rings = pts.map(([c, a]) => ring(c, a));
-    return K.fuse(rings.slice(1).map((rg, i) => K.hull([...rings[i], ...rg])));
+    // each segment runs on 0.05 mm into the next, so that they overlap: ending exactly on the next one's face, their union kept
+    // zero-thickness films across the tunnel at the bend (found 2026-12-01, comparing the STL with a STEP of the same boom)
+    const rings = pts.map(([c, a]) => ring(c, a)), past = pts.map(([c, a], i) => (i < pts.length - 1 ? ring(c.map((v, k) => v + 0.05 * a[k]), a) : null));
+    return K.fuse(rings.slice(1).map((rg, i) => K.hull([...rings[i], ...(past[i + 1] || rg)])));
   }
 
   /* The tail's lock (the owner's tested tail, 2026-11-10): an M3 hole along its middle from its end through the vertical hole, and
@@ -7852,10 +7866,17 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   /** Makes the solids. Returns [{ id, name, file, mesh, size, volume, print }] and the same plan as planParts. */
   function buildParts(wasm, design, opts) {
     const plan = planParts(design, opts), { o, rods, sizes, sections } = plan;
-    const K = kit(wasm), out = [];
-    if (plan.sleeve) return sleeveParts(wasm, design, plan, K, out);
-    const safe = design.name.replace(/[^\w-]+/g, "_");
+    // o.stepKit (src/step.js): the same parts over OpenCascade, as true surfaces for STEP files, full size and unmeshed
+    const step = o.stepKit, K = step || kit(wasm), out = [];
+    if (step && !step.word) step.word = (...a) => wordOf(step, ...a);
+    if (plan.sleeve) { if (step) return { parts: out, plan, skipped: ["the sleeve dipole's parts"] }; return sleeveParts(wasm, design, plan, K, out); }
+    const safe = design.name.replace(/[^\w-]+/g, "_"), skipped = [];
     const add = (id, name, solid, turn, print) => {
+      if (step) {
+        const placed = o.inPlace ? solid : typeof turn === "function" ? K.place(turn(solid)) : K.place(solid, turn);
+        out.push({ id, name, file: `${safe}_${id}.step`, node: placed, print });
+        return;
+      }
       // inPlace, for tests: left where it sits on the antenna, unturned and unscaled, so that parts can be fitted together
       // a turn can be a function, for turns about more than one axis in an order of its own
       const placed = o.inPlace ? K.at(solid, [0, 0, 0]) : typeof turn === "function" ? K.place(turn(solid), null, o.scale) : K.place(solid, turn, o.scale), b = placed.boundingBox();
@@ -7891,7 +7912,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       }
       if (o.mount === "grip") add("hand_grip", MOUNTS.grip.name, handGrip(K, rods, sizes, roll, soft), [0, -90, 0], MOUNTS.grip.print);
       if (o.mount === "tripod") add("tripod_mount", MOUNTS.tripod.name, tripodMount(K, rods, sizes, roll, soft), [0, -90, 0], MOUNTS.tripod.print);
-      if (o.mount === "pod") {
+      if (o.mount === "pod" && step) skipped.push("the node pod");
+      else if (o.mount === "pod") {
         // the node pod (pod.js), its socket cut to this boom's tail; it takes the rods vertical, so with them horizontal it's
         // made without the socket. inPlace (tests) puts it where it sits on the antenna, its parts unturned
         const T = plan.taper, podOpts = podOptions(o, design);
@@ -7911,7 +7933,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     } finally {
       K.free();
     }
-    return { parts: out, plan };
+    return { parts: out, plan, skipped };
   }
 
   /** A sleeve dipole's parts (src/sleeve-parts.js), placed and meshed as buildParts's are. */
@@ -8062,9 +8084,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
    * In Node, tests give it directly.
    */
   let loading = null;
-  function loadManifold() {
-    if (loading) return loading;
-    loading = (async () => {
+  function loadManifold(fresh) {
+    if (loading && !fresh) return loading;
+    const made = (async () => {
       const code = document.getElementById("ys-manifold-js").textContent;
       const bin = atob(document.getElementById("ys-manifold-wasm").textContent.trim());
       const bytes = new Uint8Array(bin.length);
@@ -8075,6 +8097,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       // it never fetches with the binary in hand, but without locateFile it works out a URL from this blob's first, which fails
       return mod.default({ wasmBinary: bytes, locateFile: (f) => f });
     })();
+    if (fresh) return made;           // an instance of its own (STEP files, src/step.js), dropped with everything made in it
+    loading = made;
     loading.catch(() => { loading = null; });
     return loading;
   }
@@ -9879,7 +9903,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     // the boom's pieces are the hub's: one piece, or rear and front when it's longer than the bed
     R.parts.filter((p) => /^boom/.test(p.id)).forEach((p) => {
       p.name = p.name.replace(/^Boom, section/, "Hub, section").replace(/^Rear boom/, "Hub, rear piece").replace(/^Front boom/, "Hub, front piece").replace(/^Boom$/, "Hub");
-      p.file = p.file.replace(/_boom(_\w+)?\.stl$/, (m, s) => `_hub${s || ""}.stl`);
+      p.file = p.file.replace(/_boom(_\w+)?\.(stl|step)$/, (m, s, e) => `_hub${s || ""}.${e}`);
       p.id = p.id.replace(/^boom/, "hub");
     });
     R.arms = A;
@@ -9888,7 +9912,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     R.hub = hub;
     // the hub's pieces that carry the stubs are crosses, not bars: placed on the bed by their outline (the owner's catch, 2026-11-29)
     const bed = R.plan.bed;
-    R.parts.filter((p) => /^hub/.test(p.id) && p.size[1] > W + 4).forEach((p) => {
+    R.parts.filter((p) => /^hub/.test(p.id) && p.size && p.size[1] > W + 4).forEach((p) => {      // (STEP parts have no mesh or size)
       const pts = [];
       p.mesh.t.forEach((t) => t.forEach((v) => pts.push([v[0], v[1]])));
       p.place = YS.placeShape(bed, pts, p.size[2], YS.PARTS.BRIM);
@@ -9925,6 +9949,298 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
 
   YS.TWOBEAM_PARTS = { hubDesign, armPlan, build, notes, W, H };
 })(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * STEP files of the printed parts, for people who want to edit them (the owner, 2026-11-30).
+ *
+ * The parts are made by parts.js through a small kit of solids (box, cylinder, prism, hull, cut, fuse...), normally over
+ * Manifold, which works in triangles. This file gives the same kit over OpenCascade (the replicad build of opencascade.js,
+ * LGPL-2.1, loaded on demand from jsDelivr and checked against its SHA-256 before it runs), so the same part code makes true
+ * surfaces: flat faces, round holes as cylinders, revolved shapes as cones and tori, which a CAD program such as Fusion can
+ * edit. Two kinds of shape can't be made that way, and come out as flat facets instead:
+ *   - a big convex hull with curved sides (the fillets rolled with a ball, the rounded edges of a block): its hull is taken
+ *     in Manifold and kept there while it meets other such shapes, and only the finished piece is turned into one faceted
+ *     solid when it joins a true one (each node keeps a lazy Manifold twin, so this costs one conversion, not hundreds);
+ *   - shapes stored as triangles in the first place (the owner's mast clamp, the painter pole's thread).
+ * Small hulls with few faces (a joint's fork, a tunnel's segment) are made as flat-faced solids directly.
+ *
+ * Not offered as STEP: the node pod and the sleeve dipole, whose parts (threads, lace, the bee) are made by their own kit.
+ * STEP files are full size: the printer's shrinkage scaling is left to the slicer.
+ */
+(function (root) {
+  "use strict";
+  const YS = (root.YS = root.YS || {});
+
+  const OCC = {
+    version: "1.2.1",
+    base: "https://cdn.jsdelivr.net/npm/replicad-opencascadejs@1.2.1/dist/",
+    js: ["replicad_single.js", "sha256-465b68c209b416396857fad30a6e33e7f5407907373cfe240c194af6d80c4a1d"],
+    wasm: ["replicad_single.wasm", "sha256-a9335919fa64bfeaee3e241d3139ad134022682429c6688e20d8ca12093d33d9"],
+    bytes: 22942327,     // the binary's size once unpacked, for the progress bar
+    mb: 6,                 // about what it downloads, compressed (brotli), in MB
+  };
+  const HULL_FLAT = 160;   // a hull of at most this many triangles is made as a flat-faced solid; bigger ones stay meshes until needed
+  const SEW_TOL = 1e-4;
+  const HEAVY = 4000;      // a stored mesh of more triangles than this (the owner's clamp) keeps every part made with it in Manifold, sewn once
+                           // at the end: OpenCascade's booleans on its thousands of facets left the clamp not quite closed    // mm: how near two facets' edges must be to sew them together
+
+  /* ---------- loading the module ---------- */
+
+  const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+  async function fetchChecked(name, sum, onBytes) {
+    const res = await fetch(OCC.base + name, { cache: "force-cache" });
+    if (!res.ok) throw new Error(`Couldn't download ${name} (${res.status}).`);
+    let buf;
+    if (res.body && onBytes) {
+      const reader = res.body.getReader(), chunks = [];
+      let n = 0;
+      for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); n += value.length; onBytes(n); }
+      buf = new Uint8Array(n);
+      let o = 0;
+      for (const c of chunks) { buf.set(c, o); o += c.length; }
+    } else buf = new Uint8Array(await res.arrayBuffer());
+    const got = "sha256-" + hex(await crypto.subtle.digest("SHA-256", buf));
+    if (got !== sum) throw new Error(`${name} isn't the file Yagi Studio expects, so it wasn't run.`);
+    return buf;
+  }
+
+  let loading = null;
+  /**
+   * Downloads and checks OpenCascade, once, and resolves to start(), which makes a fresh instance of it from those bytes. Each
+   * set of STEP files gets its own, dropped afterwards: the shapes made aren't freed one by one, and a run leaves about 450 MB
+   * behind, so a page that reused one instance would run out after a few. onProgress(fraction) as the binary arrives. In Node,
+   * tests pass init, which makes an instance.
+   */
+  function loadOCC(onProgress, init) {
+    if (loading) return loading;
+    loading = (async () => {
+      if (init) return init;
+      const js = await fetchChecked(OCC.js[0], OCC.js[1]);
+      const wasm = await fetchChecked(OCC.wasm[0], OCC.wasm[1], (n) => onProgress && onProgress(Math.min(0.99, n / OCC.bytes)));
+      const url = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
+      let mod;
+      try { mod = await import(url); } finally { URL.revokeObjectURL(url); }
+      // this build ignores wasmBinary and would fetch its binary from beside the page: it's handed the checked bytes instead
+      return () => mod.default({ instantiateWasm: (imports, done) => { WebAssembly.instantiate(wasm, imports).then((r) => done(r.instance)); return {}; } });
+    })();
+    loading.catch(() => { loading = null; });
+    return loading;
+  }
+
+  /* ---------- the kit ---------- */
+
+  /**
+   * parts.js's kit over OpenCascade, with Manifold (mf, the loaded module) alongside for hulls and as each shape's twin.
+   * A node: { kind: "exact" | "mesh", s(): its OpenCascade shape, m(): its Manifold, heavy: made with a big stored mesh }.
+   */
+  function kit(oc, mf) {
+    if (mf.setup) mf.setup();
+    const { Manifold, CrossSection } = mf;
+    const SEG = 48;
+    const lazy = (f) => { let v; let done = false; return () => { if (!done) { v = f(); done = true; } return v; }; };
+    const node = (kind, s, m, heavy) => ({ kind, heavy: !!heavy, s: lazy(s), m: lazy(m), boundingBox() { return bbox(this); }, volume() { return volume(this); }, genus() { return 0; }, status() { return "NoError"; } });
+    const P = (x, y, z) => new oc.gp_Pnt(x, y, z);
+    const range = () => new oc.Message_ProgressRange();
+
+    // a closed polygon (x, y) at height z as a wire, dropping repeated points
+    const wireOf = (pts, z) => {
+      const q = pts.filter((p, i) => { const r = pts[(i + 1) % pts.length]; return Math.hypot(p[0] - r[0], p[1] - r[1]) > 1e-6; });
+      const w = new oc.BRepBuilderAPI_MakeWire();
+      q.forEach((p, i) => { const r = q[(i + 1) % q.length]; w.Add(new oc.BRepBuilderAPI_MakeEdge(P(p[0], p[1], z), P(r[0], r[1], z)).Edge()); });
+      return w.Wire();
+    };
+    const area = (pts) => { let a = 0; pts.forEach((p, i) => { const r = pts[(i + 1) % pts.length]; a += p[0] * r[1] - r[0] * p[1]; }); return a / 2; };
+    const inside = (pt, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+    // loops (even-odd) as faces at z: each outer loop with the holes directly inside it
+    const facesOf = (loops, z) => {
+      const depth = loops.map((l, i) => loops.filter((o, j) => j !== i && inside(l[0], o)).length);
+      return loops.map((l, i) => [l, i]).filter(([, i]) => depth[i] % 2 === 0).map(([outer, i]) => {
+        const f = new oc.BRepBuilderAPI_MakeFace(wireOf(area(outer) > 0 ? outer : outer.slice().reverse(), z), true);
+        loops.forEach((h, j) => { if (depth[j] === depth[i] + 1 && inside(h[0], outer)) f.Add(wireOf(area(h) < 0 ? h : h.slice().reverse(), z)); });
+        return f.Face();
+      });
+    };
+    const prismOf = (face, h) => new oc.BRepPrimAPI_MakePrism(face, new oc.gp_Vec(0, 0, h), false, true).Shape();
+    const list = (a) => { const l = new oc.NCollection_List_TopoDS_Shape(); a.forEach((s) => l.Append(s)); return l; };
+    const boolOp = (Op, a, tools) => {
+      const op = new Op();
+      op.SetArguments(list([a])); op.SetTools(list(tools));
+      op.SetFuzzyValue(1e-5);
+      op.Build(range());
+      if (!op.IsDone()) throw new Error("OpenCascade couldn't combine two shapes here.");
+      return op.Shape();
+    };
+    const unify = (s) => { const u = new oc.ShapeUpgrade_UnifySameDomain(s, true, true, false); u.Build(); return u.Shape(); };
+    // triangles as a solid: a face each, sewn, made solid, its flat neighbours merged
+    const solidOfMesh = (man, dbg) => {
+      const g = man.getMesh(), v = g.vertProperties, t = g.triVerts, n = g.numProp;
+      const pt = (i) => P(v[i * n], v[i * n + 1], v[i * n + 2]);
+      const sew = new oc.BRepBuilderAPI_Sewing(SEW_TOL, true, true, true, false);
+      for (let k = 0; k < t.length; k += 3) {
+        const w = new oc.BRepBuilderAPI_MakeWire();
+        for (let j = 0; j < 3; j++) { const e = new oc.BRepBuilderAPI_MakeEdge(pt(t[k + j]), pt(t[k + (j + 1) % 3])); if (e.IsDone()) w.Add(e.Edge()); }
+        if (!w.IsDone()) continue;
+        const f = new oc.BRepBuilderAPI_MakeFace(w.Wire(), true);
+        if (f.IsDone()) sew.Add(f.Face());
+      }
+      sew.Perform(range());
+      if (dbg) Object.assign(dbg, { free: sew.NbFreeEdges(), multiple: sew.NbMultipleEdges(), degenerate: sew.NbDegeneratedShapes() });
+      const sh = sew.SewedShape(), T = oc.TopAbs_ShapeEnum;
+      let solid;
+      if (sh.ShapeType() === T.TopAbs_SHELL) solid = new oc.BRepBuilderAPI_MakeSolid(oc.TopoDS.Shell(sh)).Solid();
+      else {
+        const ms = new oc.BRepBuilderAPI_MakeSolid(), ex = new oc.TopExp_Explorer(sh, T.TopAbs_SHELL, T.TopAbs_SHAPE);
+        for (; ex.More(); ex.Next()) ms.Add(oc.TopoDS.Shell(ex.Current()));
+        solid = ms.Solid();
+      }
+      // a solid's shell may come out facing in: then its volume is negative, and it's turned the right way out
+      const pr = new oc.GProp_GProps(); oc.BRepGProp.VolumeProperties(solid, pr, false, false, false);
+      if (pr.Mass() < 0) solid.Reverse();
+      if (dbg) dbg.before = new oc.BRepCheck_Analyzer(solid, true, false).IsValid();
+      const u = unify(solid);
+      if (dbg) dbg.after = new oc.BRepCheck_Analyzer(u, true, false).IsValid();
+      return u;
+    };
+
+    const trsfOf = (fn) => { const t = new oc.gp_Trsf(); fn(t); return t; };
+    const moved = (s, t) => new oc.BRepBuilderAPI_Transform(s, t, true, false).Shape();
+    const rot = (r) => {       // Manifold's Euler order: about x, then y, then z
+      const t = new oc.gp_Trsf(), O = P(0, 0, 0);
+      [[2, [0, 0, 1]], [1, [0, 1, 0]], [0, [1, 0, 0]]].forEach(([i, d]) => {
+        if (!r[i]) return;
+        t.Multiply(trsfOf((q) => q.SetRotation(new oc.gp_Ax1(O, new oc.gp_Dir(d[0], d[1], d[2])), r[i] * Math.PI / 180)));
+      });
+      return t;
+    };
+
+    function bbox(nd) {
+      if (nd.kind === "mesh") return nd.m().boundingBox();
+      const b = new oc.Bnd_Box(); oc.BRepBndLib.AddOptimal(nd.s(), b, false, false);     // tight, not from the surfaces' control points
+      const lo = b.CornerMin(), hi = b.CornerMax();
+      return { min: [lo.X(), lo.Y(), lo.Z()], max: [hi.X(), hi.Y(), hi.Z()] };
+    }
+    function volume(nd) {
+      if (nd.kind === "mesh") return nd.m().volume();
+      const pr = new oc.GProp_GProps(); oc.BRepGProp.VolumeProperties(nd.s(), pr, false, false, false); return pr.Mass();
+    }
+    // the OpenCascade shape of a node, made from its mesh if that's all it is
+    const exactOf = (nd) => (nd.kind === "mesh" ? solidOfMesh(nd.m()) : nd.s());
+
+    const K = {
+      box: (x0, x1, y0, y1, z0, z1) => node("exact",
+        () => new oc.BRepPrimAPI_MakeBox(P(x0, y0, z0), P(x1, y1, z1)).Shape(),
+        () => Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0])),
+      cyl: (x, y, z0, d, h) => node("exact",
+        () => new oc.BRepPrimAPI_MakeCylinder(new oc.gp_Ax2(P(x, y, z0), new oc.gp_Dir(0, 0, 1)), d / 2, h).Shape(),
+        () => Manifold.cylinder(h, d / 2, d / 2, SEG).translate([x, y, z0])),
+      // a cone along z from the origin, r0 at the bottom and r1 at height h, as a revolved outline
+      cone: (r0, r1, h) => K.revolve([[0, 0], [r0, 0], [r1, h], [0, h]]),
+      prism: (pts, z0, z1) => K.region([pts], z0, z1),
+      region: (loops, z0, z1) => node("exact",
+        () => { const fs = facesOf(loops, z0).map((f) => prismOf(f, z1 - z0)); return fs.length === 1 ? fs[0] : boolOp(oc.BRepAlgoAPI_Fuse, fs[0], fs.slice(1)); },
+        () => new CrossSection(loops, "EvenOdd").extrude(z1 - z0).translate([0, 0, z0])),
+      /* Sheared: x and y move by ax and ay times z. In Manifold: parts.js shears only prisms (raised writing), whose sheared
+         faces are all flat, so when the mesh is made a solid its triangles merge back into those flat faces. (OpenCascade's
+         intersection of overlapping sheared letters crashed.) */
+      shear: (nd, ax, ay) => { const m = () => nd.m().transform([1, 0, 0, 0, 0, 1, 0, 0, ax, ay, 1, 0, 0, 0, 0, 1]); return node("mesh", () => solidOfMesh(m()), m); },
+      pieces: (nd) => {
+        if (nd.kind === "mesh") return nd.m().decompose().map((q) => node("mesh", () => solidOfMesh(q), () => q));
+        const out = [], T = oc.TopAbs_ShapeEnum, ex = new oc.TopExp_Explorer(nd.s(), T.TopAbs_SOLID, T.TopAbs_SHAPE);
+        for (; ex.More(); ex.Next()) { const s = ex.Current(); out.push(node("exact", () => s, () => { throw new Error("no mesh of a piece"); })); }
+        return out;
+      },
+      /* A solid of revolution around z, from its outline as [radius, z]. */
+      revolve: (outline) => node("exact",
+        () => {
+          const w = new oc.BRepBuilderAPI_MakeWire(), q = outline.filter((p, i) => { const r = outline[(i + 1) % outline.length]; return Math.hypot(p[0] - r[0], p[1] - r[1]) > 1e-6; });
+          q.forEach((p, i) => { const r = q[(i + 1) % q.length]; w.Add(new oc.BRepBuilderAPI_MakeEdge(P(p[0], 0, p[1]), P(r[0], 0, r[1])).Edge()); });
+          const f = new oc.BRepBuilderAPI_MakeFace(w.Wire(), true).Face();
+          return new oc.BRepPrimAPI_MakeRevol(f, new oc.gp_Ax1(P(0, 0, 0), new oc.gp_Dir(0, 0, 1)), 2 * Math.PI, false).Shape();
+        },
+        () => { const a = area(outline); return Manifold.revolve([a > 0 ? outline : outline.slice().reverse()], SEG); }),
+      hull: (pts) => {
+        const m = Manifold.hull(pts);
+        return node(m.numTri() <= HULL_FLAT ? "exact" : "mesh", () => solidOfMesh(m), () => m);
+      },
+      meet: (a, b) => (a.kind === "mesh" || b.kind === "mesh"
+        ? node("mesh", () => solidOfMesh(a.m().intersect(b.m())), () => a.m().intersect(b.m()), a.heavy || b.heavy)
+        : node("exact", () => boolOp(oc.BRepAlgoAPI_Common, a.s(), [exactOf(b)]), () => a.m().intersect(b.m()))),
+      cut: (a, tools) => {
+        if (!tools.length) return a;
+        const m = () => a.m().subtract(Manifold.union(tools.map((t) => t.m())));
+        if (a.kind === "mesh") return node("mesh", () => solidOfMesh(m()), m, a.heavy);
+        // the meshy tools are joined in Manifold first, so they're converted once
+        const meshy = tools.filter((t) => t.kind === "mesh"), exact = tools.filter((t) => t.kind !== "mesh");
+        return node("exact", () => boolOp(oc.BRepAlgoAPI_Cut, a.s(), [...exact.map((t) => t.s()), ...(meshy.length ? [solidOfMesh(Manifold.union(meshy.map((t) => t.m())))] : [])]), m);
+      },
+      fuse: (items) => {
+        if (items.length === 1) return items[0];
+        const m = () => Manifold.union(items.map((t) => t.m()));
+        const meshy = items.filter((t) => t.kind === "mesh"), exact = items.filter((t) => t.kind !== "mesh");
+        if (!exact.length || items.some((t) => t.heavy)) return node("mesh", () => solidOfMesh(m()), m, items.some((t) => t.heavy));
+        return node("exact", () => {
+          const all = [...exact.map((t) => t.s()), ...(meshy.length ? [solidOfMesh(Manifold.union(meshy.map((t) => t.m())))] : [])];
+          return all.length === 1 ? all[0] : boolOp(oc.BRepAlgoAPI_Fuse, all[0], all.slice(1));
+        }, m);
+      },
+      turn: (nd, r) => node(nd.kind, () => moved(nd.s(), rot(r)), () => nd.m().rotate(r), nd.heavy),
+      at: (nd, t) => node(nd.kind, () => moved(nd.s(), trsfOf((q) => q.SetTranslation(new oc.gp_Vec(t[0], t[1], t[2])))), () => nd.m().translate(t), nd.heavy),
+      /* A solid from base-64 Float32 positions and Uint32 triangles: triangles it is, so it's faceted. */
+      fromData: (positions, triangles, bits) => {
+        const bytes = (s) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
+        const m = new Manifold(new mf.Mesh({ numProp: 3, vertProperties: new Float32Array(bytes(positions)), triVerts: Uint32Array.from(bits === 16 ? new Uint16Array(bytes(triangles)) : new Uint32Array(bytes(triangles))) }));
+        return node("mesh", () => solidOfMesh(m), () => m, m.numTri() > HEAVY);
+      },
+      free: () => {},
+      /* Print orientation, resting on the bed at the origin; not scaled (STEP files are full size). */
+      place: (nd, turn) => { const t = turn ? K.turn(nd, turn) : nd, b = t.boundingBox(); return K.at(t, [-b.min[0], -b.min[1], -b.min[2]]); },
+      mesh: () => ({ t: [] }),
+      exact: exactOf,
+      meshSolid: (m, o) => solidOfMesh(m, o),      // for tests
+    };
+    // the rest, as parts.js's kit makes them from these
+    Object.assign(K, {
+      cylX: (x0, y, z, d, h) => K.at(K.turn(K.cyl(0, 0, 0, d, h), [0, 90, 0]), [x0, y, z]),
+      cylY: (x, y0, z, d, h) => K.at(K.turn(K.cyl(0, 0, 0, d, h), [-90, 0, 0]), [x, y0, z]),
+      coneY: (x, y0, z, d0, d1, h) => K.at(K.turn(K.cone(d0 / 2, d1 / 2, h), [-90, 0, 0]), [x, y0, z]),
+      hex: (x, y, flats, z0, z1) => { const r = flats / Math.sqrt(3), pts = []; for (let i = 0; i < 6; i++) pts.push([x + r * Math.cos(i * Math.PI / 3), y + r * Math.sin(i * Math.PI / 3)]); return K.prism(pts, z0, z1); },
+      bar: (x0, y0, x1, y1, z0, z1, w) => {
+        const n = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / n, uy = (y1 - y0) / n, a = uy * w / 2, b = -ux * w / 2;
+        const p0 = [x0 - ux * w / 2, y0 - uy * w / 2], p1 = [x1 + ux * w / 2, y1 + uy * w / 2];
+        return K.prism([[p0[0] + a, p0[1] + b], [p1[0] + a, p1[1] + b], [p1[0] - a, p1[1] - b], [p0[0] - a, p0[1] - b]], z0, z1);
+      },
+      tilt: (nd, px, pz, deg) => K.at(K.turn(K.at(nd, [-px, 0, -pz]), [0, deg, 0]), [px, 0, pz]),
+      acrossY: (pts, y0, y1) => K.at(K.turn(K.prism(pts, 0, y1 - y0), [90, 0, 0]), [0, y1, 0]),
+      rbox: (x0, x1, y0, y1, z0, z1, edge, rim) => {
+        const pts = [], levels = [[x0, 0], [x1 - rim, 0]];
+        for (let i = 1; rim > 0 && i <= 6; i++) { const a = i / 6 * Math.PI / 2; levels.push([x1 - rim + rim * Math.sin(a), rim * (1 - Math.cos(a))]); }
+        levels.forEach(([x, inset]) => {
+          const r = Math.max(edge - inset, 0.001);
+          [[y1 - edge, z1 - edge, 0], [y0 + edge, z1 - edge, 1], [y0 + edge, z0 + edge, 2], [y1 - edge, z0 + edge, 3]].forEach(([y, z, q]) => {
+            for (let i = 0; i <= 8; i++) { const a = (q + i / 8) * Math.PI / 2; pts.push([x, y + r * Math.cos(a), z + r * Math.sin(a)]); }
+          });
+        });
+        return K.hull(pts);
+      },
+    });
+    return K;
+  }
+
+  /** A part's shape as a STEP file's text. */
+  function stepOf(oc, K, nd, name) {
+    const s = K.exact(nd), w = new oc.STEPControl_Writer(), file = "/part.step";
+    oc.Interface_Static.SetCVal("write.step.product.name", String(name).replace(/[^\x20-\x7e]/g, ""));
+    oc.Interface_Static.SetCVal("write.step.unit", "MM");
+    w.Transfer(s, oc.STEPControl_StepModelType.STEPControl_AsIs, true, range0(oc));
+    w.Write(file);
+    const text = oc.FS.readFile(file, { encoding: "utf8" });
+    oc.FS.unlink(file);
+    return text;
+  }
+  const range0 = (oc) => new oc.Message_ProgressRange();
+
+  Object.assign(YS, { STEP: { OCC, loadOCC, kit, stepOf, reset: () => { loading = null; } } });
+})(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
  * Yagi Studio: the heavy calculations, as plain functions of plain data, so they can run in a Web
@@ -12521,6 +12837,56 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   };
   /* Whether a binary file (a 3MF) can be saved: everywhere but the Android app from before 1.9, whose bridge carries only text. */
   A.binaryOK = () => !root.ysNative || !!root.ysNative.binary;
+
+  /* STEP files (src/step.js): not in the Android app, which has no internet permission to fetch OpenCascade with, nor where
+     the browser can't check a download's fingerprint (crypto.subtle needs a secure page). */
+  A.stepOK = () => !root.ysNative && A.binaryOK() && !!(root.crypto && root.crypto.subtle) && typeof fetch === "function";
+
+  /**
+   * Asks first, then downloads OpenCascade (once), makes the parts again with it and saves them as STEP files in one zip.
+   * make(manifold, stepKit) returns buildParts's result with stepKit; name is the zip's name, without .zip.
+   */
+  A.stepFiles = (make, name) => {
+    const O = YS.STEP.OCC;
+    A.modal(`<h2>STEP files, for editing in CAD</h2>
+      <p>Yagi Studio makes its print files as meshes of triangles. For STEP files it needs OpenCascade, a CAD geometry engine, so it
+      downloads that the first time (about ${O.mb} MB, from jsDelivr, a public library server; your browser keeps it after that), then makes
+      every part again with it. That takes from a few seconds to about a minute, and the page may not respond while it works.</p>
+      <p>Flat faces, round holes and turned shapes come out as true surfaces you can edit. The fillets and rounded edges come out as many
+      small flat faces, and so does the mast clamp, which Yagi Studio has only as a mesh. The node pod and the sleeve dipole aren't made
+      as STEP yet. The files are full size, without the shrinkage scaling the STL files may have.</p>
+      <p class="note" id="step-msg"></p>
+      <div class="row"><button class="btn primary" id="step-go">Make the STEP files</button><button class="btn" data-close>Cancel</button></div>`, (back, close) => {
+      $$("[data-close]", back).forEach((b) => { b.onclick = close; });
+      const msg = $("#step-msg", back), go = $("#step-go", back);
+      const say = async (t) => { msg.textContent = t; await new Promise((r) => setTimeout(r, 30)); };
+      go.onclick = async () => {
+        go.disabled = true;
+        try {
+          await say("Downloading OpenCascade…");
+          const start = await YS.STEP.loadOCC((f) => { msg.textContent = `Downloading OpenCascade… ${Math.round(f * 100)}%`; });
+          await say("Making the parts with true surfaces…");
+          const started = performance.now(), oc = await start(), mf = await YS.loadManifold(true);     // fresh ones, dropped after
+          const K = YS.STEP.kit(oc, mf), R = make(mf, K), files = [];
+          for (let i = 0; i < R.parts.length; i++) {
+            const p = R.parts[i];
+            await say(`Writing ${p.name} (${i + 1} of ${R.parts.length})…`);
+            files.push({ name: p.file, data: new TextEncoder().encode(YS.STEP.stepOf(oc, K, p.node, p.name)) });
+          }
+          if (!files.length) throw new Error("There are no parts here that can be made as STEP yet.");
+          await say("Packing them…");
+          const zip = await YS.zipFiles(files);
+          await A.download(`${name}_STEP.zip`, zip, "application/zip");
+          msg.textContent = `Done in ${fmt((performance.now() - started) / 1000, 0)} s: ${files.length} STEP file${files.length > 1 ? "s" : ""} in one zip.` + (R.skipped && R.skipped.length ? ` Not included: ${R.skipped.join(", ")}.` : "");
+          go.textContent = "Make them again";
+        } catch (e) {
+          YS.STEP.reset();        // a failure inside OpenCascade can leave it unusable: the next try starts it afresh
+          msg.textContent = "That didn't work: " + ((e && e.message) || e) + " The STL files and the 3MF still work.";
+        }
+        go.disabled = false;
+      };
+    });
+  };
   A.copy = async (text, label) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -15705,8 +16071,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       <table class="tbl"><tbody>
         ${R.parts.map((p, i) => `<tr><td style="text-align:left;white-space:normal"><button class="linkish" data-show="${i}" aria-label="Show ${esc(p.name)}">${esc(p.name)}</button><div class="note">${p.size.map((v) => fmt(v, 0)).join(" x ")} mm${p.placing ? `. ${p.place.fits ? "" : '<span class="pill warn">Check that</span> '}${esc(p.placing)}` : ""}</div></td><td style="text-align:right"><button class="btn small" data-get="${i}" aria-label="Download ${esc(p.name)}">Download</button></td></tr>`).join("")}
       </tbody></table>
-      <div class="row"><button class="btn" id="p-notes">Download the build notes</button><button class="btn" id="p-all">Download everything</button>${A.binaryOK() ? '<button class="btn" id="p-3mf">Download one 3MF</button>' : ""}</div>
-      <p class="note">These are print-ready STL files, in the right orientation, and their build notes list the settings and hardware. The 3MF holds every part as it prints, for your slicer to arrange on plates, with no printer settings in it. ${YS.dipole.isCollinear(S.design) ? "None of a collinear's parts has been printed or built yet: test-fit the rods in the hub and the joints, the hub on its foot, and the stub's legs in the joints' windows and grooves, before you solder." : YS.dipole.isSleeve(S.design) ? "None of a sleeve dipole's parts has been printed or built yet: test-fit the rod and the tube in the hub, and the hub on its foot, before you solder." : YS.dipole.isDipole(S.design) ? "The boom's tail, its coax tunnel and the mast clamp have been printed and tested on Yagis; a dipole's arm, its longer window and its match haven't been built yet." : "The boom and the mast clamp have been printed, built and tested; the other mounts have only been checked as models. Measure the check notches on every print, and test-fit a mount before you rely on it."}</p>`;
+      <div class="row"><button class="btn" id="p-notes">Download the build notes</button><button class="btn" id="p-all">Download everything</button>${A.binaryOK() ? '<button class="btn" id="p-3mf">Download one 3MF</button>' : ""}${A.stepOK() ? '<button class="btn" id="p-step">STEP files, to edit</button>' : ""}</div>
+      <p class="note">These are print-ready STL files, in the right orientation, and their build notes list the settings and hardware. The 3MF holds every part as it prints, for your slicer to arrange on plates, with no printer settings in it. The STEP files are for editing the parts in a CAD program such as Fusion. ${YS.dipole.isCollinear(S.design) ? "None of a collinear's parts has been printed or built yet: test-fit the rods in the hub and the joints, the hub on its foot, and the stub's legs in the joints' windows and grooves, before you solder." : YS.dipole.isSleeve(S.design) ? "None of a sleeve dipole's parts has been printed or built yet: test-fit the rod and the tube in the hub, and the hub on its foot, before you solder." : YS.dipole.isDipole(S.design) ? "The boom's tail, its coax tunnel and the mast clamp have been printed and tested on Yagis; a dipole's arm, its longer window and its match haven't been built yet." : "The boom and the mast clamp have been printed, built and tested; the other mounts have only been checked as models. Measure the check notches on every print, and test-fit a mount before you rely on it."}</p>`;
     const name = S.design.name.replace(/[^\w-]+/g, "_");
     const notes = () => A.download(`${name}_build_notes.txt`, YS.partsNotes(S.design, R), "text/plain");
     const one = (p) => A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl");
@@ -15714,6 +16080,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     $$("[data-get]", host).forEach((b) => { b.onclick = () => one(R.parts[+b.dataset.get]); });
     $("#p-notes").onclick = notes;
     $("#p-all").onclick = async () => { for (const p of R.parts) await one(p); await notes(); };
+    if ($("#p-step")) $("#p-step").onclick = () => A.stepFiles((mf, K) => YS.buildParts(mf, S.design, Object.assign(printOptions(), { stepKit: K })), name);
     if ($("#p-3mf")) $("#p-3mf").onclick = async () => A.download(`${name}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
   }
 
@@ -16167,9 +16534,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const safe = S.design.name.replace(/[^\w-]+/g, "_");
       $("#tb-p-warn").innerHTML = (R.warnings || []).map((w) => `<p class="note"><span class="pill warn">Note</span> ${esc(w)}</p>`).join("");
       $("#tb-p-files").innerHTML = R.parts.map((p, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(p.name)}</button><span class="note">${p.size.map((v) => v.toFixed(0)).join(" × ")} mm${p.placing ? " · " + esc(p.placing) : ""}</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
-        + `<div class="row"><button class="btn" id="tb-p-notes">Build notes</button>${A.binaryOK() ? '<button class="btn" id="tb-p-3mf">One 3MF, every part</button>' : ""}</div>`;
+        + `<div class="row"><button class="btn" id="tb-p-notes">Build notes</button>${A.binaryOK() ? '<button class="btn" id="tb-p-3mf">One 3MF, every part</button>' : ""}${A.stepOK() ? '<button class="btn" id="tb-p-step">STEP files, to edit</button>' : ""}</div>`;
       $$("[data-show]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { shown = +x.dataset.show; drawPart(); }; });
       $$("[data-dl]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { const p = R.parts[+x.dataset.dl]; A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl"); }; });
+      if ($("#tb-p-step")) $("#tb-p-step").onclick = () => A.stepFiles((mf, K) => YS.TWOBEAM_PARTS.build(mf, S.design, Object.assign(options(), { stepKit: K })), safe);
       if ($("#tb-p-3mf")) $("#tb-p-3mf").onclick = async () => A.download(`${safe}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
       $("#tb-p-notes").onclick = () => A.download(`${safe}_build_notes.txt`, YS.TWOBEAM_PARTS.notes(S.design, R), "text/plain");
       st.textContent = `${R.parts.length} files.`;

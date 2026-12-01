@@ -271,6 +271,16 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     truth("the 3MF: a zip of the three files a 3MF needs, their CRCs right, the model deflated", ["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"].every((n) => files[n] && files[n].ok) && files["3D/3dmodel.model"].packed && /unit="millimeter"/.test(model), `${(b.length / 1e6).toFixed(2)} MB, the model ${(files["3D/3dmodel.model"].data.length / 1e6).toFixed(2)} MB unpacked`);
     truth("every part in it, each as an object with its triangles, none overlapping another", objs.length === full.parts.length && tris.every((n, i) => n === stlTris[i]) && moves.length === objs.length && !clash, `${objs.length} objects, ${tris.map((n, i) => n + "/" + stlTris[i]).join(", ")} triangles${clash ? ", footprints overlap" : ""}`);
   }
+  // every part's STL closed, each edge shared by exactly two triangles: the coax tunnel's bend once left zero-thickness films
+  // across the tunnel, where its segments met face to face (found 2026-12-01 comparing an STL with a STEP of it)
+  {
+    const open = full.parts.map((p) => {
+      const lines = YS.meshToStl(p.mesh, p.id).split("\n").filter((l) => l.startsWith("  vertex")).map((l) => l.trim().slice(7)), edges = new Map();
+      for (let i = 0; i < lines.length; i += 3) for (let j = 0; j < 3; j++) { const a = lines[i + j], b = lines[i + (j + 1) % 3], k = a < b ? a + "|" + b : b + "|" + a; edges.set(k, (edges.get(k) || 0) + 1); }
+      return [p.id, [...edges.values()].filter((n) => n !== 2).length];
+    });
+    truth("every part's STL is closed, each edge shared by two triangles (no films in the coax tunnel)", open.every(([, n]) => n === 0), open.filter(([, n]) => n).map(([id, n]) => `${id}: ${n}`).join(", ") || "all closed");
+  }
   const notes = YS.partsNotes(duv, full);
   truth("the notes warn off carbon fiber, and give the soldering order and the screws", /Not carbon fiber/.test(notes) && /heat sink/.test(notes) && /neutral cure silicone/.test(notes) && /M3 x 8 screws/.test(notes) && /stays in the boom/.test(notes));
   // to look at in a slicer, outside the repository

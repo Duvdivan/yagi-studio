@@ -434,7 +434,7 @@
     // the boom's pieces are the hub's: one piece, or rear and front when it's longer than the bed
     R.parts.filter((p) => /^boom/.test(p.id)).forEach((p) => {
       p.name = p.name.replace(/^Boom, section/, "Hub, section").replace(/^Rear boom/, "Hub, rear piece").replace(/^Front boom/, "Hub, front piece").replace(/^Boom$/, "Hub");
-      p.file = p.file.replace(/_boom(_\w+)?\.stl$/, (m, s) => `_hub${s || ""}.stl`);
+      p.file = p.file.replace(/_boom(_\w+)?\.(stl|step)$/, (m, s, e) => `_hub${s || ""}.${e}`);
       p.id = p.id.replace(/^boom/, "hub");
     });
     R.arms = A;
@@ -443,7 +443,7 @@
     R.hub = hub;
     // the hub's pieces that carry the stubs are crosses, not bars: placed on the bed by their outline (the owner's catch, 2026-11-29)
     const bed = R.plan.bed;
-    R.parts.filter((p) => /^hub/.test(p.id) && p.size[1] > W + 4).forEach((p) => {
+    R.parts.filter((p) => /^hub/.test(p.id) && p.size && p.size[1] > W + 4).forEach((p) => {      // (STEP parts have no mesh or size)
       const pts = [];
       p.mesh.t.forEach((t) => t.forEach((v) => pts.push([v[0], v[1]])));
       p.place = YS.placeShape(bed, pts, p.size[2], YS.PARTS.BRIM);

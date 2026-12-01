@@ -479,6 +479,56 @@
   };
   /* Whether a binary file (a 3MF) can be saved: everywhere but the Android app from before 1.9, whose bridge carries only text. */
   A.binaryOK = () => !root.ysNative || !!root.ysNative.binary;
+
+  /* STEP files (src/step.js): not in the Android app, which has no internet permission to fetch OpenCascade with, nor where
+     the browser can't check a download's fingerprint (crypto.subtle needs a secure page). */
+  A.stepOK = () => !root.ysNative && A.binaryOK() && !!(root.crypto && root.crypto.subtle) && typeof fetch === "function";
+
+  /**
+   * Asks first, then downloads OpenCascade (once), makes the parts again with it and saves them as STEP files in one zip.
+   * make(manifold, stepKit) returns buildParts's result with stepKit; name is the zip's name, without .zip.
+   */
+  A.stepFiles = (make, name) => {
+    const O = YS.STEP.OCC;
+    A.modal(`<h2>STEP files, for editing in CAD</h2>
+      <p>Yagi Studio makes its print files as meshes of triangles. For STEP files it needs OpenCascade, a CAD geometry engine, so it
+      downloads that the first time (about ${O.mb} MB, from jsDelivr, a public library server; your browser keeps it after that), then makes
+      every part again with it. That takes from a few seconds to about a minute, and the page may not respond while it works.</p>
+      <p>Flat faces, round holes and turned shapes come out as true surfaces you can edit. The fillets and rounded edges come out as many
+      small flat faces, and so does the mast clamp, which Yagi Studio has only as a mesh. The node pod and the sleeve dipole aren't made
+      as STEP yet. The files are full size, without the shrinkage scaling the STL files may have.</p>
+      <p class="note" id="step-msg"></p>
+      <div class="row"><button class="btn primary" id="step-go">Make the STEP files</button><button class="btn" data-close>Cancel</button></div>`, (back, close) => {
+      $$("[data-close]", back).forEach((b) => { b.onclick = close; });
+      const msg = $("#step-msg", back), go = $("#step-go", back);
+      const say = async (t) => { msg.textContent = t; await new Promise((r) => setTimeout(r, 30)); };
+      go.onclick = async () => {
+        go.disabled = true;
+        try {
+          await say("Downloading OpenCascade…");
+          const start = await YS.STEP.loadOCC((f) => { msg.textContent = `Downloading OpenCascade… ${Math.round(f * 100)}%`; });
+          await say("Making the parts with true surfaces…");
+          const started = performance.now(), oc = await start(), mf = await YS.loadManifold(true);     // fresh ones, dropped after
+          const K = YS.STEP.kit(oc, mf), R = make(mf, K), files = [];
+          for (let i = 0; i < R.parts.length; i++) {
+            const p = R.parts[i];
+            await say(`Writing ${p.name} (${i + 1} of ${R.parts.length})…`);
+            files.push({ name: p.file, data: new TextEncoder().encode(YS.STEP.stepOf(oc, K, p.node, p.name)) });
+          }
+          if (!files.length) throw new Error("There are no parts here that can be made as STEP yet.");
+          await say("Packing them…");
+          const zip = await YS.zipFiles(files);
+          await A.download(`${name}_STEP.zip`, zip, "application/zip");
+          msg.textContent = `Done in ${fmt((performance.now() - started) / 1000, 0)} s: ${files.length} STEP file${files.length > 1 ? "s" : ""} in one zip.` + (R.skipped && R.skipped.length ? ` Not included: ${R.skipped.join(", ")}.` : "");
+          go.textContent = "Make them again";
+        } catch (e) {
+          YS.STEP.reset();        // a failure inside OpenCascade can leave it unusable: the next try starts it afresh
+          msg.textContent = "That didn't work: " + ((e && e.message) || e) + " The STL files and the 3MF still work.";
+        }
+        go.disabled = false;
+      };
+    });
+  };
   A.copy = async (text, label) => {
     try {
       await navigator.clipboard.writeText(text);

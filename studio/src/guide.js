@@ -236,12 +236,21 @@
     const types = `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>\n`;
     const rels = `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>\n`;
     const enc = new TextEncoder();
-    const data = enc.encode(model);
-    let packed = null;
+    return zipFiles([{ name: "[Content_Types].xml", data: enc.encode(types) }, { name: "_rels/.rels", data: enc.encode(rels) }, { name: "3D/3dmodel.model", data: enc.encode(model) }]);
+  }
+
+  /* Raw deflate where the browser has it, else null (and the file is stored, which every zip reader takes just as well). */
+  async function deflate(data) {
     try {
-      if (typeof CompressionStream === "function") packed = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
-    } catch (e) { packed = null; }        // an older browser without raw deflate: stored, which slicers read just as well
-    return zipStored([{ name: "[Content_Types].xml", data: enc.encode(types) }, { name: "_rels/.rels", data: enc.encode(rels) }, { name: "3D/3dmodel.model", data, packed }]);
+      if (typeof CompressionStream === "function") return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+    } catch (e) { /* an older browser */ }
+    return null;
+  }
+  /** A zip of files [{ name, data: Uint8Array }], each deflated where that makes it smaller. */
+  async function zipFiles(files) {
+    const out = [];
+    for (const f of files) { const packed = f.data.length > 256 ? await deflate(f.data) : null; out.push({ name: f.name, data: f.data, packed: packed && packed.length < f.data.length ? packed : null }); }
+    return zipStored(out);
   }
 
   /** ASCII STL: plain text, so the app's every way of saving a file can carry it. */
@@ -331,5 +340,5 @@
     return placeOn(bed, guide.modelLength + 4, guide.modelWidth + 4, 0).fits;
   }
 
-  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, partsTo3mf, zipStored, guideFits, bedOf, longestOn, placeOn, placeShape });
+  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, partsTo3mf, zipStored, zipFiles, guideFits, bedOf, longestOn, placeOn, placeShape });
 })(typeof globalThis !== "undefined" ? globalThis : this);

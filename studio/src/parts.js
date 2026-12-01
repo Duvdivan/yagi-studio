@@ -120,6 +120,15 @@
   /* What a rod's name can be written as: D1 from anything, and nothing the letters above can't draw. */
   const engravable = (s) => String(s).toUpperCase().split("").filter((c) => LETTERS[c]).join("");
 
+  /* A word in the letters above, as bars, in any kit. */
+  function wordOf(K, text, x0, y0, k, z0, z1, w, pitch) {
+    const out = [];
+    String(text).split("").forEach((ch, i) => {
+      (LETTERS[ch] || []).forEach((s) => out.push(K.bar(x0 + i * pitch + s[0] * k, y0 + s[1] * k, x0 + i * pitch + s[2] * k, y0 + s[3] * k, z0, z1, w)));
+    });
+    return out;
+  }
+
   /** The solids this file makes, on top of Manifold, keeping hold of them all to free together at the end. */
   function kit(wasm) {
     if (wasm.setup) wasm.setup();
@@ -152,13 +161,7 @@
       shear: (m, ax, ay) => keep(m.transform([1, 0, 0, 0, 0, 1, 0, 0, ax, ay, 1, 0, 0, 0, 0, 1])),
       /* Its separate solids. */
       pieces: (m) => m.decompose().map(keep),
-      word: (text, x0, y0, k, z0, z1, w, pitch) => {
-        const out = [];
-        String(text).split("").forEach((ch, i) => {
-          (LETTERS[ch] || []).forEach((s) => out.push(K.bar(x0 + i * pitch + s[0] * k, y0 + s[1] * k, x0 + i * pitch + s[2] * k, y0 + s[3] * k, z0, z1, w)));
-        });
-        return out;
-      },
+      word: (...a) => wordOf(K, ...a),
       /* A box along x with its long edges rounded, and its far end's edge too, by the convex hull of its outline at each height. */
       rbox: (x0, x1, y0, y1, z0, z1, edge, rim) => {
         const pts = [], levels = [[x0, 0], [x1 - rim, 0]];
@@ -706,8 +709,10 @@
       pts.push([[p.xa - p.R * Math.sin(q), p.y0, p.zw - p.R * (1 - Math.cos(q))], [-Math.cos(q), 0, -Math.sin(q)]]);
     }
     pts.push([[p.x1 + TUNNEL.past * ra[0], p.y1 + TUNNEL.past * ra[1], p.z1 + TUNNEL.past * ra[2]], ra]);
-    const rings = pts.map(([c, a]) => ring(c, a));
-    return K.fuse(rings.slice(1).map((rg, i) => K.hull([...rings[i], ...rg])));
+    // each segment runs on 0.05 mm into the next, so that they overlap: ending exactly on the next one's face, their union kept
+    // zero-thickness films across the tunnel at the bend (found 2026-12-01, comparing the STL with a STEP of the same boom)
+    const rings = pts.map(([c, a]) => ring(c, a)), past = pts.map(([c, a], i) => (i < pts.length - 1 ? ring(c.map((v, k) => v + 0.05 * a[k]), a) : null));
+    return K.fuse(rings.slice(1).map((rg, i) => K.hull([...rings[i], ...(past[i + 1] || rg)])));
   }
 
   /* The tail's lock (the owner's tested tail, 2026-11-10): an M3 hole along its middle from its end through the vertical hole, and
@@ -1439,10 +1444,17 @@
   /** Makes the solids. Returns [{ id, name, file, mesh, size, volume, print }] and the same plan as planParts. */
   function buildParts(wasm, design, opts) {
     const plan = planParts(design, opts), { o, rods, sizes, sections } = plan;
-    const K = kit(wasm), out = [];
-    if (plan.sleeve) return sleeveParts(wasm, design, plan, K, out);
-    const safe = design.name.replace(/[^\w-]+/g, "_");
+    // o.stepKit (src/step.js): the same parts over OpenCascade, as true surfaces for STEP files, full size and unmeshed
+    const step = o.stepKit, K = step || kit(wasm), out = [];
+    if (step && !step.word) step.word = (...a) => wordOf(step, ...a);
+    if (plan.sleeve) { if (step) return { parts: out, plan, skipped: ["the sleeve dipole's parts"] }; return sleeveParts(wasm, design, plan, K, out); }
+    const safe = design.name.replace(/[^\w-]+/g, "_"), skipped = [];
     const add = (id, name, solid, turn, print) => {
+      if (step) {
+        const placed = o.inPlace ? solid : typeof turn === "function" ? K.place(turn(solid)) : K.place(solid, turn);
+        out.push({ id, name, file: `${safe}_${id}.step`, node: placed, print });
+        return;
+      }
       // inPlace, for tests: left where it sits on the antenna, unturned and unscaled, so that parts can be fitted together
       // a turn can be a function, for turns about more than one axis in an order of its own
       const placed = o.inPlace ? K.at(solid, [0, 0, 0]) : typeof turn === "function" ? K.place(turn(solid), null, o.scale) : K.place(solid, turn, o.scale), b = placed.boundingBox();
@@ -1478,7 +1490,8 @@
       }
       if (o.mount === "grip") add("hand_grip", MOUNTS.grip.name, handGrip(K, rods, sizes, roll, soft), [0, -90, 0], MOUNTS.grip.print);
       if (o.mount === "tripod") add("tripod_mount", MOUNTS.tripod.name, tripodMount(K, rods, sizes, roll, soft), [0, -90, 0], MOUNTS.tripod.print);
-      if (o.mount === "pod") {
+      if (o.mount === "pod" && step) skipped.push("the node pod");
+      else if (o.mount === "pod") {
         // the node pod (pod.js), its socket cut to this boom's tail; it takes the rods vertical, so with them horizontal it's
         // made without the socket. inPlace (tests) puts it where it sits on the antenna, its parts unturned
         const T = plan.taper, podOpts = podOptions(o, design);
@@ -1498,7 +1511,7 @@
     } finally {
       K.free();
     }
-    return { parts: out, plan };
+    return { parts: out, plan, skipped };
   }
 
   /** A sleeve dipole's parts (src/sleeve-parts.js), placed and meshed as buildParts's are. */
@@ -1649,9 +1662,9 @@
    * In Node, tests give it directly.
    */
   let loading = null;
-  function loadManifold() {
-    if (loading) return loading;
-    loading = (async () => {
+  function loadManifold(fresh) {
+    if (loading && !fresh) return loading;
+    const made = (async () => {
       const code = document.getElementById("ys-manifold-js").textContent;
       const bin = atob(document.getElementById("ys-manifold-wasm").textContent.trim());
       const bytes = new Uint8Array(bin.length);
@@ -1662,6 +1675,8 @@
       // it never fetches with the binary in hand, but without locateFile it works out a URL from this blob's first, which fails
       return mod.default({ wasmBinary: bytes, locateFile: (f) => f });
     })();
+    if (fresh) return made;           // an instance of its own (STEP files, src/step.js), dropped with everything made in it
+    loading = made;
     loading.catch(() => { loading = null; });
     return loading;
   }

@@ -324,9 +324,10 @@
       const safe = S.design.name.replace(/[^\w-]+/g, "_");
       $("#tb-p-warn").innerHTML = (R.warnings || []).map((w) => `<p class="note"><span class="pill warn">Note</span> ${esc(w)}</p>`).join("");
       $("#tb-p-files").innerHTML = R.parts.map((p, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(p.name)}</button><span class="note">${p.size.map((v) => v.toFixed(0)).join(" × ")} mm${p.placing ? " · " + esc(p.placing) : ""}</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
-        + `<div class="row"><button class="btn" id="tb-p-notes">Build notes</button></div>`;
+        + `<div class="row"><button class="btn" id="tb-p-notes">Build notes</button>${A.binaryOK() ? '<button class="btn" id="tb-p-3mf">One 3MF, every part</button>' : ""}</div>`;
       $$("[data-show]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { shown = +x.dataset.show; drawPart(); }; });
       $$("[data-dl]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { const p = R.parts[+x.dataset.dl]; A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl"); }; });
+      if ($("#tb-p-3mf")) $("#tb-p-3mf").onclick = async () => A.download(`${safe}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
       $("#tb-p-notes").onclick = () => A.download(`${safe}_build_notes.txt`, YS.TWOBEAM_PARTS.notes(S.design, R), "text/plain");
       st.textContent = `${R.parts.length} files.`;
       drawPart();

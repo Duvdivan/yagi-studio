@@ -47,7 +47,7 @@ class MainActivity : Activity() {
     private var picking: ValueCallback<Array<Uri>>? = null
     private var saving: Saving? = null
 
-    private class Saving(val id: Int, val text: String)
+    private class Saving(val id: Int, val bytes: ByteArray)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,8 +120,14 @@ class MainActivity : Activity() {
     /** What the page asks of Android. These run on a background thread that the WebView owns. */
     inner class Bridge {
         @JavascriptInterface
-        fun saveFile(id: Int, name: String, text: String) = runOnUiThread {
-            saving = Saving(id, text)
+        fun saveFile(id: Int, name: String, text: String) = startSave(id, name, text.toByteArray())
+
+        /** A binary file (a 3MF, which is a zip), carried across the bridge as base64. */
+        @JavascriptInterface
+        fun saveBytes(id: Int, name: String, base64: String) = startSave(id, name, Base64.decode(base64, Base64.NO_WRAP))
+
+        private fun startSave(id: Int, name: String, bytes: ByteArray) = runOnUiThread {
+            saving = Saving(id, bytes)
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType(typeToSave(name))
                 .putExtra(Intent.EXTRA_TITLE, name)
@@ -176,6 +182,7 @@ class MainActivity : Activity() {
         "txt" -> "text/plain"
         "json" -> "application/json"
         "csv" -> "text/csv"
+        "3mf" -> "model/3mf"
         else -> "application/octet-stream"
     }
 
@@ -199,7 +206,7 @@ class MainActivity : Activity() {
                 saving = null
                 if (uri == null) answer(job.id, true, "") else thread {
                     val wrote = runCatching {
-                        contentResolver.openOutputStream(uri, "wt")!!.use { it.write(job.text.toByteArray()) }
+                        contentResolver.openOutputStream(uri, "wt")!!.use { it.write(job.bytes) }
                     }
                     answer(job.id, wrote.isSuccess, if (wrote.isSuccess) "saved" else (wrote.exceptionOrNull()?.message ?: "It couldn't be written."))
                 }

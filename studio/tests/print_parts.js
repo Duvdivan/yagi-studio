@@ -252,6 +252,25 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     }
     truth("the window's cap can be left off", !by(YS.buildParts(wasm, duv, { bed: BED, mount: "none", coupon: false, windowCap: false }), "window_cap"));
   }
+  // one 3MF with every part (the owner, 2026-11-30): a zip whose CRCs check, its model deflated, each part an object with its own triangles,
+  // laid out on the bed with no two footprints overlapping (Bambu Studio's command line opened one and kept all four objects)
+  {
+    const zlib = require("zlib"), b = Buffer.from(await YS.partsTo3mf(full.parts)), files = {};
+    for (let o = 0; b.readUInt32LE(o) === 0x04034b50;) {
+      const n = b.readUInt32LE(o + 18), nl = b.readUInt16LE(o + 26), name = b.toString("utf8", o + 30, o + 30 + nl), raw = b.subarray(o + 30 + nl, o + 30 + nl + n);
+      const data = b.readUInt16LE(o + 8) === 8 ? zlib.inflateRawSync(raw) : raw;
+      files[name] = { ok: zlib.crc32(data) === b.readUInt32LE(o + 14) && data.length === b.readUInt32LE(o + 22), data, packed: b.readUInt16LE(o + 8) === 8 };
+      o += 30 + nl + n;
+    }
+    const model = files["3D/3dmodel.model"] ? files["3D/3dmodel.model"].data.toString("utf8") : "", objs = model.split("<object ").slice(1);
+    const tris = objs.map((s) => (s.match(/<triangle /g) || []).length), moves = [...model.matchAll(/transform="1 0 0 0 1 0 0 0 1 ([-\d.e]+) ([-\d.e]+) ([-\d.e]+)"/g)].map((m) => m.slice(1).map(Number));
+    // the same triangles as each part's STL, which also leaves out slivers thinner than its 4 decimals
+    const stlTris = full.parts.map((p) => (YS.meshToStl(p.mesh, p.id).match(/facet normal/g) || []).length);
+    const boxes = full.parts.map((p, i) => { const lo = [0, 1].map((k) => Math.min(...p.mesh.t.flat().map((c) => c[k]))), hi = [0, 1].map((k) => Math.max(...p.mesh.t.flat().map((c) => c[k]))); return [lo.map((v, k) => v + moves[i][k]), hi.map((v, k) => v + moves[i][k])]; });
+    const clash = boxes.some((a, i) => boxes.some((c, j) => j > i && a[0][0] < c[1][0] && c[0][0] < a[1][0] && a[0][1] < c[1][1] && c[0][1] < a[1][1]));
+    truth("the 3MF: a zip of the three files a 3MF needs, their CRCs right, the model deflated", ["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"].every((n) => files[n] && files[n].ok) && files["3D/3dmodel.model"].packed && /unit="millimeter"/.test(model), `${(b.length / 1e6).toFixed(2)} MB, the model ${(files["3D/3dmodel.model"].data.length / 1e6).toFixed(2)} MB unpacked`);
+    truth("every part in it, each as an object with its triangles, none overlapping another", objs.length === full.parts.length && tris.every((n, i) => n === stlTris[i]) && moves.length === objs.length && !clash, `${objs.length} objects, ${tris.map((n, i) => n + "/" + stlTris[i]).join(", ")} triangles${clash ? ", footprints overlap" : ""}`);
+  }
   const notes = YS.partsNotes(duv, full);
   truth("the notes warn off carbon fiber, and give the soldering order and the screws", /Not carbon fiber/.test(notes) && /heat sink/.test(notes) && /neutral cure silicone/.test(notes) && /M3 x 8 screws/.test(notes) && /stays in the boom/.test(notes));
   // to look at in a slicer, outside the repository

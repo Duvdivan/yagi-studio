@@ -457,6 +457,7 @@
       }
     }
     const host = await A.capability("downloads");
+    if (host && typeof text !== "string") { A.toast(`${name} can't be saved from here. Download the STL files instead.`); return; }
     if (host) {
       // the hosted viewer saves only some file types: the rest travel as .txt, unchanged inside
       const allowed = /\.(txt|json|md|csv)$/i.test(name), filename = allowed ? name : name + ".txt";
@@ -476,6 +477,8 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
+  /* Whether a binary file (a 3MF) can be saved: everywhere but the Android app from before 1.9, whose bridge carries only text. */
+  A.binaryOK = () => !root.ysNative || !!root.ysNative.binary;
   A.copy = async (text, label) => {
     try {
       await navigator.clipboard.writeText(text);

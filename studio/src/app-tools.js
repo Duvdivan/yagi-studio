@@ -1429,8 +1429,8 @@
       <table class="tbl"><tbody>
         ${R.parts.map((p, i) => `<tr><td style="text-align:left;white-space:normal"><button class="linkish" data-show="${i}" aria-label="Show ${esc(p.name)}">${esc(p.name)}</button><div class="note">${p.size.map((v) => fmt(v, 0)).join(" x ")} mm${p.placing ? `. ${p.place.fits ? "" : '<span class="pill warn">Check that</span> '}${esc(p.placing)}` : ""}</div></td><td style="text-align:right"><button class="btn small" data-get="${i}" aria-label="Download ${esc(p.name)}">Download</button></td></tr>`).join("")}
       </tbody></table>
-      <div class="row"><button class="btn" id="p-notes">Download the build notes</button><button class="btn" id="p-all">Download everything</button></div>
-      <p class="note">These are print-ready STL files, in the right orientation, and their build notes list the settings and hardware. ${YS.dipole.isCollinear(S.design) ? "None of a collinear's parts has been printed or built yet: test-fit the rods in the hub and the joints, the hub on its foot, and the stub's legs in the joints' windows and grooves, before you solder." : YS.dipole.isSleeve(S.design) ? "None of a sleeve dipole's parts has been printed or built yet: test-fit the rod and the tube in the hub, and the hub on its foot, before you solder." : YS.dipole.isDipole(S.design) ? "The boom's tail, its coax tunnel and the mast clamp have been printed and tested on Yagis; a dipole's arm, its longer window and its match haven't been built yet." : "The boom and the mast clamp have been printed, built and tested; the other mounts have only been checked as models. Measure the check notches on every print, and test-fit a mount before you rely on it."}</p>`;
+      <div class="row"><button class="btn" id="p-notes">Download the build notes</button><button class="btn" id="p-all">Download everything</button>${A.binaryOK() ? '<button class="btn" id="p-3mf">Download one 3MF</button>' : ""}</div>
+      <p class="note">These are print-ready STL files, in the right orientation, and their build notes list the settings and hardware. The 3MF holds every part as it prints, for your slicer to arrange on plates, with no printer settings in it. ${YS.dipole.isCollinear(S.design) ? "None of a collinear's parts has been printed or built yet: test-fit the rods in the hub and the joints, the hub on its foot, and the stub's legs in the joints' windows and grooves, before you solder." : YS.dipole.isSleeve(S.design) ? "None of a sleeve dipole's parts has been printed or built yet: test-fit the rod and the tube in the hub, and the hub on its foot, before you solder." : YS.dipole.isDipole(S.design) ? "The boom's tail, its coax tunnel and the mast clamp have been printed and tested on Yagis; a dipole's arm, its longer window and its match haven't been built yet." : "The boom and the mast clamp have been printed, built and tested; the other mounts have only been checked as models. Measure the check notches on every print, and test-fit a mount before you rely on it."}</p>`;
     const name = S.design.name.replace(/[^\w-]+/g, "_");
     const notes = () => A.download(`${name}_build_notes.txt`, YS.partsNotes(S.design, R), "text/plain");
     const one = (p) => A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl");
@@ -1438,6 +1438,7 @@
     $$("[data-get]", host).forEach((b) => { b.onclick = () => one(R.parts[+b.dataset.get]); });
     $("#p-notes").onclick = notes;
     $("#p-all").onclick = async () => { for (const p of R.parts) await one(p); await notes(); };
+    if ($("#p-3mf")) $("#p-3mf").onclick = async () => A.download(`${name}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
   }
 
   /* The part, drawn back to front with flat shading: enough to see what it is, and with no library. */

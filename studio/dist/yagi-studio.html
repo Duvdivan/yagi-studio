@@ -6229,6 +6229,64 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return { mesh, length: BAR.length, width: BAR.width, height: BAR.height + RAISE, modelLength: BAR.length, modelWidth: BAR.width };
   }
 
+  /* A zip: local headers, the files, then the central directory. CRC-32 by the usual table. files: [{ name, data: Uint8Array,
+     packed? }]: data is the file itself; packed, if given, is it deflated (raw), and is written in its place, as method 8. */
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (d) => { let c = 0xffffffff; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  function zipStored(files) {
+    const enc = new TextEncoder(), chunks = [], dir = [];
+    let at = 0;
+    const head = (sig, fields) => { const b = new DataView(new ArrayBuffer(fields.reduce((s, [n]) => s + n, 4))); b.setUint32(0, sig, true); let o = 4; for (const [n, v] of fields) { n === 2 ? b.setUint16(o, v, true) : b.setUint32(o, v, true); o += n; } return new Uint8Array(b.buffer); };
+    for (const f of files) {
+      const name = enc.encode(f.name), crc = crc32(f.data), n = f.data.length, body = f.packed || f.data, m = f.packed ? 8 : 0, c = body.length;
+      const local = head(0x04034b50, [[2, 20], [2, 0], [2, m], [2, 0], [2, 0x21], [4, crc], [4, c], [4, n], [2, name.length], [2, 0]]);
+      dir.push([head(0x02014b50, [[2, 20], [2, 20], [2, 0], [2, m], [2, 0], [2, 0x21], [4, crc], [4, c], [4, n], [2, name.length], [2, 0], [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), name]);
+      chunks.push(local, name, body);
+      at += local.length + name.length + c;
+    }
+    const start = at;
+    for (const [h, name] of dir) { chunks.push(h, name); at += h.length + name.length; }
+    chunks.push(head(0x06054b50, [[2, 0], [2, 0], [2, dir.length], [2, dir.length], [4, at - start], [4, start], [2, 0]]));
+    const out = new Uint8Array(at + 22);
+    let o = 0;
+    for (const c of chunks) { out.set(c, o); o += c.length; }
+    return out;
+  }
+
+  /** One 3MF holding every part as its own object, each as it prints (lying on the bed, in its print orientation), set out in
+   *  rows 10 mm apart so none overlaps; the slicer's arrange puts them on plates. Geometry only: no printer or filament settings,
+   *  so it opens in any slicer and takes the person's own. parts: [{ name, mesh: { t } }]; resolves to the file's bytes, the model
+   *  deflated where the browser can (its text is mostly numbers, so about a fifth the size), else stored. */
+  async function partsTo3mf(parts, rowWidth = 256) {
+    const fix = (v) => +v.toFixed(4), objs = [], items = [];
+    let x = 0, y = 0, rowH = 0;
+    parts.forEach((p, i) => {
+      const seen = new Map(), vs = [], ts = [], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const t of p.mesh.t) for (const c of t) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], c[k]); hi[k] = Math.max(hi[k], c[k]); }
+      for (const t of p.mesh.t) {
+        const ids = t.map((c) => { const q = c.map(fix), key = q.join(","); if (!seen.has(key)) { seen.set(key, vs.length); vs.push(q); } return seen.get(key); });
+        if (ids[0] !== ids[1] && ids[1] !== ids[2] && ids[0] !== ids[2]) ts.push(ids);
+      }
+      const w = hi[0] - lo[0], d = hi[1] - lo[1];
+      if (x > 0 && x + w > rowWidth) { x = 0; y += rowH + 10; rowH = 0; }
+      const tx = x - lo[0], ty = y - lo[1], tz = -lo[2];
+      x += w + 10; rowH = Math.max(rowH, d);
+      const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+      objs.push(`<object id="${i + 1}" type="model" name="${esc(p.name)}"><mesh><vertices>${vs.map((v) => `<vertex x="${v[0]}" y="${v[1]}" z="${v[2]}"/>`).join("")}</vertices><triangles>${ts.map((t) => `<triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("")}</triangles></mesh></object>`);
+      items.push(`<item objectid="${i + 1}" transform="1 0 0 0 1 0 0 0 1 ${fix(tx)} ${fix(ty)} ${fix(tz)}"/>`);
+    });
+    const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">Yagi Studio</metadata><resources>${objs.join("")}</resources><build>${items.join("")}</build></model>\n`;
+    const types = `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>\n`;
+    const rels = `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>\n`;
+    const enc = new TextEncoder();
+    const data = enc.encode(model);
+    let packed = null;
+    try {
+      if (typeof CompressionStream === "function") packed = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+    } catch (e) { packed = null; }        // an older browser without raw deflate: stored, which slicers read just as well
+    return zipStored([{ name: "[Content_Types].xml", data: enc.encode(types) }, { name: "_rels/.rels", data: enc.encode(rels) }, { name: "3D/3dmodel.model", data, packed }]);
+  }
+
   /** ASCII STL: plain text, so the app's every way of saving a file can carry it. */
   function toStl(mesh, name) {
     const lines = [`solid ${name}`];
@@ -6316,7 +6374,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return placeOn(bed, guide.modelLength + 4, guide.modelWidth + 4, 0).fits;
   }
 
-  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, guideFits, bedOf, longestOn, placeOn, placeShape });
+  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, partsTo3mf, zipStored, guideFits, bedOf, longestOn, placeOn, placeShape });
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
@@ -12441,6 +12499,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       }
     }
     const host = await A.capability("downloads");
+    if (host && typeof text !== "string") { A.toast(`${name} can't be saved from here. Download the STL files instead.`); return; }
     if (host) {
       // the hosted viewer saves only some file types: the rest travel as .txt, unchanged inside
       const allowed = /\.(txt|json|md|csv)$/i.test(name), filename = allowed ? name : name + ".txt";
@@ -12460,6 +12519,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
+  /* Whether a binary file (a 3MF) can be saved: everywhere but the Android app from before 1.9, whose bridge carries only text. */
+  A.binaryOK = () => !root.ysNative || !!root.ysNative.binary;
   A.copy = async (text, label) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -15644,8 +15705,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       <table class="tbl"><tbody>
         ${R.parts.map((p, i) => `<tr><td style="text-align:left;white-space:normal"><button class="linkish" data-show="${i}" aria-label="Show ${esc(p.name)}">${esc(p.name)}</button><div class="note">${p.size.map((v) => fmt(v, 0)).join(" x ")} mm${p.placing ? `. ${p.place.fits ? "" : '<span class="pill warn">Check that</span> '}${esc(p.placing)}` : ""}</div></td><td style="text-align:right"><button class="btn small" data-get="${i}" aria-label="Download ${esc(p.name)}">Download</button></td></tr>`).join("")}
       </tbody></table>
-      <div class="row"><button class="btn" id="p-notes">Download the build notes</button><button class="btn" id="p-all">Download everything</button></div>
-      <p class="note">These are print-ready STL files, in the right orientation, and their build notes list the settings and hardware. ${YS.dipole.isCollinear(S.design) ? "None of a collinear's parts has been printed or built yet: test-fit the rods in the hub and the joints, the hub on its foot, and the stub's legs in the joints' windows and grooves, before you solder." : YS.dipole.isSleeve(S.design) ? "None of a sleeve dipole's parts has been printed or built yet: test-fit the rod and the tube in the hub, and the hub on its foot, before you solder." : YS.dipole.isDipole(S.design) ? "The boom's tail, its coax tunnel and the mast clamp have been printed and tested on Yagis; a dipole's arm, its longer window and its match haven't been built yet." : "The boom and the mast clamp have been printed, built and tested; the other mounts have only been checked as models. Measure the check notches on every print, and test-fit a mount before you rely on it."}</p>`;
+      <div class="row"><button class="btn" id="p-notes">Download the build notes</button><button class="btn" id="p-all">Download everything</button>${A.binaryOK() ? '<button class="btn" id="p-3mf">Download one 3MF</button>' : ""}</div>
+      <p class="note">These are print-ready STL files, in the right orientation, and their build notes list the settings and hardware. The 3MF holds every part as it prints, for your slicer to arrange on plates, with no printer settings in it. ${YS.dipole.isCollinear(S.design) ? "None of a collinear's parts has been printed or built yet: test-fit the rods in the hub and the joints, the hub on its foot, and the stub's legs in the joints' windows and grooves, before you solder." : YS.dipole.isSleeve(S.design) ? "None of a sleeve dipole's parts has been printed or built yet: test-fit the rod and the tube in the hub, and the hub on its foot, before you solder." : YS.dipole.isDipole(S.design) ? "The boom's tail, its coax tunnel and the mast clamp have been printed and tested on Yagis; a dipole's arm, its longer window and its match haven't been built yet." : "The boom and the mast clamp have been printed, built and tested; the other mounts have only been checked as models. Measure the check notches on every print, and test-fit a mount before you rely on it."}</p>`;
     const name = S.design.name.replace(/[^\w-]+/g, "_");
     const notes = () => A.download(`${name}_build_notes.txt`, YS.partsNotes(S.design, R), "text/plain");
     const one = (p) => A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl");
@@ -15653,6 +15714,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     $$("[data-get]", host).forEach((b) => { b.onclick = () => one(R.parts[+b.dataset.get]); });
     $("#p-notes").onclick = notes;
     $("#p-all").onclick = async () => { for (const p of R.parts) await one(p); await notes(); };
+    if ($("#p-3mf")) $("#p-3mf").onclick = async () => A.download(`${name}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
   }
 
   /* The part, drawn back to front with flat shading: enough to see what it is, and with no library. */
@@ -16105,9 +16167,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const safe = S.design.name.replace(/[^\w-]+/g, "_");
       $("#tb-p-warn").innerHTML = (R.warnings || []).map((w) => `<p class="note"><span class="pill warn">Note</span> ${esc(w)}</p>`).join("");
       $("#tb-p-files").innerHTML = R.parts.map((p, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(p.name)}</button><span class="note">${p.size.map((v) => v.toFixed(0)).join(" × ")} mm${p.placing ? " · " + esc(p.placing) : ""}</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
-        + `<div class="row"><button class="btn" id="tb-p-notes">Build notes</button></div>`;
+        + `<div class="row"><button class="btn" id="tb-p-notes">Build notes</button>${A.binaryOK() ? '<button class="btn" id="tb-p-3mf">One 3MF, every part</button>' : ""}</div>`;
       $$("[data-show]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { shown = +x.dataset.show; drawPart(); }; });
       $$("[data-dl]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { const p = R.parts[+x.dataset.dl]; A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl"); }; });
+      if ($("#tb-p-3mf")) $("#tb-p-3mf").onclick = async () => A.download(`${safe}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
       $("#tb-p-notes").onclick = () => A.download(`${safe}_build_notes.txt`, YS.TWOBEAM_PARTS.notes(S.design, R), "text/plain");
       st.textContent = `${R.parts.length} files.`;
       drawPart();

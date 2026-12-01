@@ -75,7 +75,14 @@
   /* For app-core.js and friends: resolves true once saved, false if the person backed out. */
   root.ysNative = {
     platform: "android",
-    save: async (name, text) => (await ask("saveFile", name, text)) === "saved",
+    // text as it is; bytes (a 3MF) as base64, through saveBytes, which APKs before 1.9 don't have (binary says whether this one does)
+    binary: typeof B.saveBytes === "function",
+    save: async (name, data) => {
+      if (typeof data === "string") return (await ask("saveFile", name, data)) === "saved";
+      let bin = "";
+      for (let i = 0; i < data.length; i += 0x8000) bin += String.fromCharCode.apply(null, data.subarray(i, i + 0x8000));
+      return (await ask("saveBytes", name, btoa(bin))) === "saved";
+    },
   };
 
   /* The bars behind the status bar and navigation follow the page's theme, including its own switch. */

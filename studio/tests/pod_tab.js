@@ -40,6 +40,15 @@ let bad = 0; const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass 
     const [dl] = await Promise.all([p.waitForEvent("download"), p.click("#p-notes")]);
     const text = require("fs").readFileSync(await dl.path(), "utf8");
     ok("the build notes have the pod's, its brim and the SMA insert's O-ring among them", /THE NODE POD/.test(text) && /ON A BRIM/.test(text) && /18 x 2.5 mm O-ring/.test(text));
+    // one 3MF with every part, the pod's among them (the owner, 2026-11-30)
+    const [d3] = await Promise.all([p.waitForEvent("download"), p.click("#p-3mf")]), bin = require("fs").readFileSync(await d3.path());
+    let model = "";
+    for (let o = 0; bin.readUInt32LE(o) === 0x04034b50;) {      // the zip's entries; the model is deflated
+      const n = bin.readUInt32LE(o + 18), nl = bin.readUInt16LE(o + 26), name = bin.toString("utf8", o + 30, o + 30 + nl), raw = bin.subarray(o + 30 + nl, o + 30 + nl + n);
+      if (name === "3D/3dmodel.model") model = (bin.readUInt16LE(o + 8) === 8 ? require("zlib").inflateRawSync(raw) : raw).toString("utf8");
+      o += 30 + nl + n;
+    }
+    ok("Download one 3MF saves a zip with every part listed, the pod's body among them", /\.3mf$/.test(d3.suggestedFilename()) && (model.match(/<object /g) || []).length === names.length && model.includes("Pod: body"), `${d3.suggestedFilename()}, ${(bin.length / 1e6).toFixed(1)} MB`);
   }
   ok("no page errors", errs.length === 0, errs.join(" | "));
   await b.close();

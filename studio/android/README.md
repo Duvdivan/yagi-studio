@@ -28,7 +28,7 @@ Plugging in a NanoVNA offers to open the app. Links to the web, such as NanoVNA-
 
 ## How much has been tested
 
-On an Android 15 emulator, in its real WebView (Chrome 124), `../tests/android_device.js` passes on: the page and its fonts loading with no network, the solver in 5 worker threads giving the PC's numbers, bent rods through the general solver, WebGL, the network picker, saving and opening files through Android's own screens, the cutting guide from calibration to a saved STL, printing, rotation, night mode, the Back button, and designs surviving a stop. The release APK was run too, for starting, saving and returning.
+On an Android 15 emulator, in its real WebView (Chrome 124), `../tests/android_device.js` passes on: the page and its fonts loading with no network, the solver in 5 worker threads giving the PC's numbers, bent rods through the general solver, WebGL, the network picker, saving and opening files through Android's own screens, the cutting guide from calibration to a saved STL, every part as one 3MF, STEP files made with the OpenCascade inside the APK and saved as a zip (1.9), printing, rotation, night mode, the Back button, and designs surviving a stop. The release APK was run too, for starting, saving and returning.
 
 On a real phone, the owner's, the NanoVNA link works: a NanoVNA-H (hardware 3.7_ZK) plugged straight into the phone's USB-C port, read through Connect NanoVNA (the owner, 2026-11-15).
 

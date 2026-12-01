@@ -3,7 +3,7 @@
  *
  * The parts are made by parts.js through a small kit of solids (box, cylinder, prism, hull, cut, fuse...), normally over
  * Manifold, which works in triangles. This file gives the same kit over OpenCascade (the replicad build of opencascade.js,
- * LGPL-2.1, loaded on demand from jsDelivr and checked against its SHA-256 before it runs), so the same part code makes true
+ * LGPL-2.1, loaded on demand from jsDelivr, or from inside the Android app, and checked against its SHA-256 before it runs), so the same part code makes true
  * surfaces: flat faces, round holes as cylinders, revolved shapes as cones and tori, which a CAD program such as Fusion can
  * edit. Two kinds of shape can't be made that way, and come out as flat facets instead:
  *   - a big convex hull with curved sides (the fillets rolled with a ball, the rounded edges of a block): its hull is taken
@@ -36,7 +36,8 @@
 
   const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
   async function fetchChecked(name, sum, onBytes) {
-    const res = await fetch(OCC.base + name, { cache: "force-cache" });
+    // the Android app carries the same files in its assets (build.py), having no internet permission
+    const res = await fetch((root.ysNative ? "occ/" : OCC.base) + name, { cache: "force-cache" });
     if (!res.ok) throw new Error(`Couldn't download ${name} (${res.status}).`);
     let buf;
     if (res.body && onBytes) {

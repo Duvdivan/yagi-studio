@@ -185,6 +185,30 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
   const boomFile = sh("ls -la /sdcard/Download/ | grep -i boom_rear");
   ok("the boom saves as an STL", /boom_rear\.stl\b/.test(boomFile), boomFile.replace(/\s+/g, " ").slice(0, 120));
   ok("and it's whole", sh("cat /sdcard/Download/*boom_rear.stl | tail -1").includes("endsolid"));
+  // binary files through the bridge's saveBytes (1.9): one 3MF, then the STEP files' zip, made with the OpenCascade inside the APK
+  sh("rm -f /sdcard/Download/*.3mf /sdcard/Download/*_STEP.zip");
+  p.ev(`document.querySelector("#p-3mf").click()`);
+  await sleep(4000);
+  tapText(/^SAVE$/i);
+  await sleep(3000);
+  const tmf = sh("ls -la /sdcard/Download/ | grep -i '\\.3mf'");
+  ok("every part saves as one 3MF, a zip", /\.3mf\b/.test(tmf) && sh("head -c 2 /sdcard/Download/*.3mf") === "PK", tmf.replace(/\s+/g, " ").slice(0, 120));
+  await p.ev(`document.querySelector("#p-step").click()`);
+  await sleep(500);
+  ok("STEP asks first, and says OpenCascade comes inside the app", await p.ev(`document.querySelector(".modal").textContent.includes("comes inside the app")`));
+  p.ev(`document.querySelector("#step-go").click()`);
+  for (let i = 0; i < 180 && !/documentsui/i.test(sh("dumpsys window | grep mCurrentFocus")); i++) await sleep(1000);
+  tapText(/^SAVE$/i);
+  await sleep(5000);
+  const stepZip = sh("ls -la /sdcard/Download/ | grep -i _STEP.zip");
+  ok("the STEP files save as one zip", /_STEP\.zip\b/.test(stepZip) && sh("head -c 2 /sdcard/Download/*_STEP.zip") === "PK", stepZip.replace(/\s+/g, " ").slice(0, 120) + "; " + (await p.ev(`document.querySelector("#step-msg").textContent`)));
+  if (/_STEP\.zip\b/.test(stepZip)) {
+    adb("pull", sh("ls /sdcard/Download/*_STEP.zip").split("\n")[0].trim(), OUT + "step.zip");
+    const names = [], b = fs.readFileSync(OUT + "step.zip");
+    for (let o = 0; b.readUInt32LE(o) === 0x04034b50;) { const n = b.readUInt32LE(o + 18), nl = b.readUInt16LE(o + 26); names.push(b.toString("utf8", o + 30, o + 30 + nl)); o += 30 + nl + n; }
+    ok("with a STEP file for each part", names.length >= 4 && names.every((n) => n.endsWith(".step")), names.join(", "));
+  }
+  await p.ev(`document.querySelector(".modal-back") && document.querySelector(".modal-back").remove()`);
   await p.ev(`YS.app.go("design")`);
   await sleep(400);
 

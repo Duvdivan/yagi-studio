@@ -480,9 +480,9 @@
   /* Whether a binary file (a 3MF) can be saved: everywhere but the Android app from before 1.9, whose bridge carries only text. */
   A.binaryOK = () => !root.ysNative || !!root.ysNative.binary;
 
-  /* STEP files (src/step.js): not in the Android app, which has no internet permission to fetch OpenCascade with, nor where
-     the browser can't check a download's fingerprint (crypto.subtle needs a secure page). */
-  A.stepOK = () => !root.ysNative && A.binaryOK() && !!(root.crypto && root.crypto.subtle) && typeof fetch === "function";
+  /* STEP files (src/step.js): not where the browser can't check OpenCascade's fingerprint (crypto.subtle needs a secure page).
+     The Android app carries OpenCascade inside it. */
+  A.stepOK = () => A.binaryOK() && !!(root.crypto && root.crypto.subtle) && typeof fetch === "function";
 
   /**
    * Asks first, then downloads OpenCascade (once), makes the parts again with it and saves them as STEP files in one zip.
@@ -491,9 +491,10 @@
   A.stepFiles = (make, name) => {
     const O = YS.STEP.OCC;
     A.modal(`<h2>STEP files, for editing in CAD</h2>
-      <p>Yagi Studio makes its print files as meshes of triangles. For STEP files it needs OpenCascade, a CAD geometry engine, so it
-      downloads that the first time (about ${O.mb} MB, from jsDelivr, a public library server; your browser keeps it after that), then makes
-      every part again with it. That takes from a few seconds to about a minute, and the page may not respond while it works.</p>
+      <p>Yagi Studio makes its print files as meshes of triangles. For STEP files it needs OpenCascade, a CAD geometry engine, ${root.ysNative
+        ? "which comes inside the app, so it loads that first"
+        : `so it downloads that the first time (about ${O.mb} MB, from jsDelivr, a public library server; your browser keeps it after that)`}, then makes
+      every part again with it. That takes from a few seconds to about a minute, and the ${root.ysNative ? "app" : "page"} may not respond while it works.</p>
       <p>Flat faces, round holes and turned shapes come out as true surfaces you can edit. The fillets and rounded edges come out as many
       small flat faces, and so does the mast clamp, which Yagi Studio has only as a mesh. The node pod and the sleeve dipole aren't made
       as STEP yet. The files are full size, without the shrinkage scaling the STL files may have.</p>
@@ -505,8 +506,9 @@
       go.onclick = async () => {
         go.disabled = true;
         try {
-          await say("Downloading OpenCascade…");
-          const start = await YS.STEP.loadOCC((f) => { msg.textContent = `Downloading OpenCascade… ${Math.round(f * 100)}%`; });
+          const verb = root.ysNative ? "Loading" : "Downloading";
+          await say(`${verb} OpenCascade…`);
+          const start = await YS.STEP.loadOCC((f) => { msg.textContent = `${verb} OpenCascade… ${Math.round(f * 100)}%`; });
           await say("Making the parts with true surfaces…");
           const started = performance.now(), oc = await start(), mf = await YS.loadManifold(true);     // fresh ones, dropped after
           const K = YS.STEP.kit(oc, mf), R = make(mf, K), files = [];

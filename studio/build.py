@@ -13,6 +13,8 @@ import base64
 import hashlib
 import json
 import shutil
+import tempfile
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -59,6 +61,36 @@ def document(inner):
             f'{head}<style>{style}</style>\n</head>\n<body>\n{after}</body>\n</html>\n')
 
 
+# OpenCascade for STEP files (src/step.js): the page fetches it from jsDelivr; the Android app, which has no internet
+# permission, carries it in its assets instead. The same files as step.js's OCC, checked against the same SHA-256.
+OCC_VERSION = "1.2.1"
+OCC_BASE = f"https://cdn.jsdelivr.net/npm/replicad-opencascadejs@{OCC_VERSION}/"
+OCC_FILES = {"dist/replicad_single.js": "465b68c209b416396857fad30a6e33e7f5407907373cfe240c194af6d80c4a1d",
+             "dist/replicad_single.wasm": "a9335919fa64bfeaee3e241d3139ad134022682429c6688e20d8ca12093d33d9",
+             "LICENSE": None}
+
+
+def occ_files():
+    """OpenCascade's files, downloaded once into the temp folder and checked: {name: path}, or None offline."""
+    cache = Path(tempfile.gettempdir()) / f"yagi-studio-occ-{OCC_VERSION}"
+    cache.mkdir(exist_ok=True)
+    out = {}
+    for name, want in OCC_FILES.items():
+        f = cache / Path(name).name
+        try:
+            if not f.exists():
+                with urllib.request.urlopen(OCC_BASE + name, timeout=120) as r:
+                    f.write_bytes(r.read())
+        except OSError as e:
+            print(f"  (couldn't download OpenCascade's {name}: {e}; the app is built without STEP files)")
+            return None
+        if want and hashlib.sha256(f.read_bytes()).hexdigest() != want:
+            f.unlink()
+            raise SystemExit(f"OpenCascade's {name} doesn't match its SHA-256 in build.py and src/step.js")
+        out[Path(name).name] = f
+    return out
+
+
 def android():
     """The app's page: its fonts travel inside the APK, and the WebView's gaps are filled first."""
     faces = "".join(f"@font-face {{ font-family: '{family}'; font-weight: {weight}; font-display: swap; "
@@ -68,6 +100,21 @@ def android():
     # the licences go inside the APK with it: the AGPL's and Manifold's (Apache 2.0) ask for a copy wherever the app goes
     shutil.copy(HERE / "LICENSE", out / "LICENSE.txt")
     shutil.copy(SRC / "vendor" / "manifold-LICENSE", out / "manifold-LICENSE.txt")
+    # OpenCascade, for STEP files, with its licence (LGPL-2.1) and where its source is
+    occ = occ_files()
+    shutil.rmtree(out / "occ", ignore_errors=True)
+    if occ:
+        (out / "occ").mkdir()
+        for name in ("replicad_single.js", "replicad_single.wasm"):
+            shutil.copy(occ[name], out / "occ" / name)
+        shutil.copy(occ["LICENSE"], out / "occ" / "LICENSE.txt")
+        (out / "occ" / "SOURCE.txt").write_text("\n".join([
+            f"OpenCascade, as built by replicad: the npm package replicad-opencascadejs {OCC_VERSION}, unchanged (LGPL-2.1, LICENSE.txt).",
+            f"Its files: https://www.npmjs.com/package/replicad-opencascadejs/v/{OCC_VERSION}",
+            "Its build's source: https://github.com/sgenoud/replicad (packages/replicad-opencascadejs)",
+            "OpenCascade's source: https://github.com/Open-Cascade-SAS/OCCT",
+            "Yagi Studio loads it only to make STEP files; you may replace these two files with a compatible build of your own.", ""]),
+            encoding="utf-8")
     full = document(page("Yagi Studio", f"<style>\n{faces}</style>", read("android-shim.js") + "\n"))
     (out / "index.html").write_text(full, encoding="utf-8")
     print(f"android/app/src/main/assets/index.html  {len(full) / 1024:.0f} KB")

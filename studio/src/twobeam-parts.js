@@ -27,6 +27,7 @@
   const SLOT = { w: 11, past: 5 };            // mm: the window's second way in: across, and how far it's cut past the chamfer's face
   const FIT = 0.05;                           // mm: added to a rod's diameter for its hole, as parts.js's FIT
   const WINDOW_FRONT = 6;                     // mm: the window runs this far ahead of the driven element (parts.js's WINDOW[0] / 2)
+  const BROW_FROM = 2;                        // mm ahead of the driven element: where a hub with nothing ahead of it starts curving its top down to the arms' over its nose
   const FILLET = 5;                           // mm: the radius rounding each inside corner where a stub meets the hub (the owner's ask)
   const J0 = () => YS.PARTS.JOINT, JN = () => YS.PARTS.joint, MOUTH0 = () => YS.PARTS.MOUTH;
 
@@ -53,7 +54,7 @@
     // With nothing ahead of the driven element, the hub ends where the stubs' front faces meet, and stands as tall as the tail all
     // along (the owner, 2026-11-30: the bar it ran on past them was vestigial). Its full height gives the driven element its whole
     // window and grip, which a taper over the few mm in front of it couldn't. alterHub trims the end to the stubs' faces.
-    if (!y) { d.levelHub = true; d.front = noseOf(T.angleOf(design) / 2 * Math.PI / 180); }
+    if (!y) { d.levelHub = true; d.front = noseOf(T.angleOf(design) / 2 * Math.PI / 180); d.browFrom = BROW_FROM; }
     return d;
   }
 
@@ -166,16 +167,24 @@
       const ap = xd + apexOf(A.h), Y = w / 2 + 5, run = Y / Math.tan(A.h), big = xd + 500;
       solid = K.cut(solid, [1, -1].map((k) => K.prism((k > 0 ? [[ap, 0], [big, 0], [big, Y], [ap + run, Y]] : [[ap, 0], [ap + run, -Y], [big, -Y], [big, 0]]), -500, 500)));
     }
+    // the curve over a nose with nothing ahead (below): where it starts and ends along the hub, and its height above the arms at x
+    const bw = ahead ? null : { xb: xd + BROW_FROM, xa: xd + apexOf(A.h), D: T.zt(xd) - H / 2 };
+    const above = (x) => (!bw || x <= bw.xb ? T.zt(x) - H / 2 : x >= bw.xa ? 0 : bw.D * (1 + Math.cos(Math.PI * (x - bw.xb) / (bw.xa - bw.xb))) / 2);
     // the hub's top face, for the fillet along its wall above each stub, which mustn't stand above it
     const bend = T.xk !== null && T.xk !== undefined ? T.xk : MOUTH0();
     const tx = [sec.x0 - 300, bend - 0.01, bend + 0.01, T.end, sec.x1 + 300].filter((x, i, a) => x >= a[0] && x <= a[a.length - 1]).sort((a, b) => a - b);
     const belowTop = K.acrossY([...tx.map((x) => [x, T.zt(x)]), [tx[tx.length - 1], -500], [tx[0], -500]], -500, 500);
 
+    const yinOf = (sy) => sy * (w / 2 - 1.5);      // where a stub's sides start, just inside the hub's side wall
     const stub = (phi) => {
       const u = [Math.cos(phi), Math.sin(phi)], n = [-u[1], u[0]], sy = Math.sign(u[1]);
       const pt = (r, k) => [xd + r * u[0] + k * W / 2 * n[0], r * u[1] + k * W / 2 * n[1]];
       const rAt = (k, y) => (y - k * W / 2 * n[1]) / u[1];          // along side k to where it reaches y
-      const yin = sy * (w / 2 - 1.5), outline = [pt(rAt(-1, yin), -1), pt(root + 0.5, -1), pt(root + 0.5, 1), pt(rAt(1, yin), 1)];
+      // Full width out to just short of the arm's fork tips (the owner, 2026-11-30): the tongue's flare, which narrows, then shows
+      // only inside the fork, so there's no waist between the hub and the arm, and the stub's sides stay flat for the fillets.
+      // The fork's tips are 15.8 mm across there, so they meet the stub's 16 mm end flush, 0.5 mm off it when seated.
+      const full = Math.max(root + 0.5, A.tips - 0.5, rAt(-1, yinOf(sy)) + 0.5, rAt(1, yinOf(sy)) + 0.5);
+      const yin = yinOf(sy), outline = [pt(rAt(-1, yin), -1), pt(full, -1), pt(full, 1), pt(rAt(1, yin), 1)];
       // the keel under the tongue is the tongue's own outline carried straight down to the bed, so nothing overhangs as it prints
       // (the owner's catch, 2026-11-29: a narrower keel left the tongue's underside hanging). The fork's prongs end at the
       // tongue's bottom, play outside its outline, so they're clear of it.
@@ -223,10 +232,23 @@
       // Where the hub stands taller than the arm, a fillet along the hub's wall onto the stub's top (the owner, 2026-11-30), FILLET
       // in radius, on top of the stub and its corners' fillets and chamfer only, and no higher than the hub's top. Its face
       // narrows toward the wall as it rises, so it prints without supports.
-      const f = FILLET, yw = w / 2, arc = [];
-      for (let j = 0; j <= 16; j++) { const q = 1.5 * Math.PI - (j / 16) * Math.PI / 2; arc.push([yw + f + f * Math.cos(q), H / 2 + f + f * Math.sin(q)]); }
-      const prof = [[yw - 0.3, H / 2 - 0.01], [yw + f, H / 2 - 0.01], ...arc.slice(1), [yw - 0.3, H / 2 + f]].map(([y, z]) => [sy * y, z]);
-      const bar = K.turn(K.prism(sy > 0 ? prof : prof.slice().reverse(), xd - 300, xd + 300), [90, 0, 90]);
+      // Its radius is FILLET, or the hub's height above the arm where that's less: over a nose that curves down, it shrinks to
+      // nothing where the curve meets the arms, so it fades out with it instead of being cut off in a point (the owner, 2026-11-30).
+      // Made as a ball rolled along the corner: the corner's square of the radius at each step, less the ball, hulled step to step.
+      const f = FILLET, yw = w / 2;
+      const rAtX = (x) => (bw && x > bw.xb ? Math.max(0.05, Math.min(f, above(x))) : f);      // the full radius away from the nose's curve (the hub's top clips it)
+      const xs = [xd - 300];
+      if (bw) { const x0 = bw.xb + (bw.xa - bw.xb) * Math.acos(Math.min(1, 2 * f / bw.D - 1)) / Math.PI; for (let j = 0; j <= 40; j++) xs.push(x0 + (bw.xa + 0.2 - x0) * (1 - Math.cos((j / 40) * Math.PI / 2))); }
+      else xs.push(xd + 300);
+      const sq = (x, r) => [[x, sy * (yw - 0.3), H / 2 - 0.01], [x, sy * (yw + r), H / 2 - 0.01], [x, sy * (yw + r), H / 2 + r], [x, sy * (yw - 0.3), H / 2 + r]];
+      const ball = (x, r) => { const pts = []; for (let i = 0; i <= 16; i++) for (let j = 0; j < 32; j++) { const th = (i / 16) * Math.PI, ph = (j / 32) * 2 * Math.PI; pts.push([x + r * Math.cos(th), sy * (yw + r) + r * Math.sin(th) * Math.cos(ph), H / 2 + r + r * Math.sin(th) * Math.sin(ph)]); } return pts; };
+      const blocks = [], balls = [];
+      for (let i = 0; i + 1 < xs.length; i++) {
+        const a = rAtX(xs[i]), b = rAtX(xs[i + 1]);
+        blocks.push(K.hull([...sq(xs[i], a), ...sq(xs[i + 1], b)]));
+        balls.push(K.hull([...ball(xs[i], a), ...ball(xs[i + 1], b)]));
+      }
+      const bar = K.cut(K.fuse(blocks), [K.fuse(balls)]);
       // on what's really there at the wall: the stub's full section, its corners' fillets and chamfer, and the tongue's flare, which
       // starts close to the hub now the joint comes in as far as it can, and narrows (all of them are the arm's full height)
       const foot = K.at(K.fuse(parts), [0, 0, f + 1]);
@@ -234,10 +256,29 @@
       return keepAbove(K.fuse(parts));
     };
     A.dirs.forEach((phi) => adds.push(stub(phi)));
+    // With nothing ahead, the arms' front faces meet in a V on the hub's middle line: a fillet rounds it (the owner, 2026-11-30),
+    // FILLET in radius, from the bed to the hub's top, as the faces carry on up the hub's nose. At 180 degrees they're one flat face.
+    // and its top curves down over the nose to the arms' top, which it reaches where the arms' faces meet: so nothing of the hub
+    // stands above the arms in front of that, and the fillets along its sides and in the V fade out into the curve instead of
+    // ending in sharp crescents against the faces carried up the nose (the owner's catch, 2026-11-30). An S-curve, level where it
+    // leaves the top, 2 mm ahead of the driven element, so the rod keeps its full grip, and level where it lands on the arms, so it
+    // blends into them; about 57 degrees at its steepest, a top surface, so no supports. The gauge's end wall stands behind it.
+    let brow = null;
+    if (bw) {
+      const prof = [];
+      for (let j = 0; j <= 32; j++) { const x = bw.xb + (bw.xa - bw.xb) * j / 32; prof.push([x, H / 2 + above(x)]); }
+      brow = K.acrossY([...prof, [bw.xa + 500, H / 2], [bw.xa + 500, 500], [bw.xb, 500]], -500, 500);
+    }
+    if (!ahead && A.h < 80 * Math.PI / 180) {
+      const c = [xd + apexOf(A.h), 0], R = FILLET, L = R / Math.tan(A.h), C = [c[0] + R / Math.sin(A.h), 0], arc = [];
+      const q1 = Math.atan2(L * Math.sin(A.h), c[0] + L * Math.cos(A.h) - C[0]), q2 = 2 * Math.PI - q1;      // from the tangent point on arm B's face round the corner side to arm A's
+      for (let j = 0; j <= 16; j++) { const q = q1 + (q2 - q1) * j / 16; arc.push([C[0] + R * Math.cos(q), C[1] + R * Math.sin(q)]); }
+      adds.push(keepAbove(K.meet(K.prism([[c[0] - 0.4, 0], ...arc], -120, 500), belowTop)));
+    }
     const d = plan.rods.find((r) => r.driven);
     let s = K.fuse([solid, ...adds]);
     const whole = s;          // before the window and the slot are cut again through the stubs: the hub's outside, for the tests
-    const cuts = [];
+    const cuts = brow ? [brow] : [];
     // every rod's hole in this piece again, through anything a stub or a fillet put over it
     plan.rods.filter((r) => r.x >= sec.x0 && r.x <= sec.x1 && !r.driven).forEach((r) => cuts.push(K.cyl(r.x, 0, -200, r.hole, 400)));
     // the window again where a stub filled it: inside the hub, and open on its side only behind the chamfer (a hairpin's room);
@@ -304,9 +345,17 @@
    * boom's front piece, so it has the same choices as one: screws holding the rods, each rod's length on its side, the up arrows,
    * Yagi Studio's name and the owner's text. opts: the 3D print tab's.
    */
+  /* The plan the arms are made with: the hub's, but at the arms' own height, H, level, with no tunnel. A level hub (nothing ahead
+     of its driven element, or the arms-only one) is as tall as the tail, and the arms made with its sizes came out 38.3 mm tall,
+     their forks nearly twice the height of the 20 mm tongues they slide onto (the owner's catch, 2026-11-30). */
+  function armPlanOf(plan) {
+    const flat = { m: 0, hz: () => H / 2, zb: () => -H / 2, zt: () => H / 2, Ht: H, half: H / 2, peak: H, xk: null, level: false, dipole: false };
+    return Object.assign({}, plan, { sizes: Object.assign({}, plan.sizes, { h: H, level: false, dipole: false, tunnel: null }), taper: Object.assign({}, plan.taper, flat) });
+  }
+
   function arm(K, A, plan, opts) {
     const rods = A.rods.map((r, i) => ({ x: r.r, d: r.d, L: r.L, name: "D" + (i + 1), driven: false, hole: r.hole, material: "aluminium", winBack: 0 }));
-    return YS.forkPiece(K, plan, rods, { t: A.t, bolts: A.bolts }, A.end, Object.assign({}, opts, { pieceName: "the arms" }));
+    return YS.forkPiece(K, armPlanOf(plan), rods, { t: A.t, bolts: A.bolts }, A.end, Object.assign({}, opts, { pieceName: "the arms" }));
   }
 
   /**
@@ -320,7 +369,10 @@
     const bed = YS.bedOf(opts.bed || 256), at = (t) => armPlan(Object.assign({}, design, { jointAt: t }), { rods: [{ driven: true, x: 0 }] });
     const far = at(null).t, h = YS.twobeam.angleOf(design) / 2 * Math.PI / 180, ahead = design.elements.some((e) => e.role === "yellow");
     const back = (W / 2 - W / 2 * Math.cos(h)) / Math.sin(h), front = (W / 2 + W / 2 * Math.cos(h)) / Math.sin(h);
-    const need = Math.max(back + 3, back + chamferOf(h, W).t2 + 2, ahead ? front + 3 : apexOf(h) + 2);
+    // the hub's bar fills the arm's width out to its front corner on the hub's side whether or not anything's ahead (with nothing
+    // ahead it's only cut back to the arm's front face), so the fork's tips stay clear of that corner too: at 90 degrees, letting
+    // them in to the nose's V had them 100 mm3 into the hub (the owner's catch, 2026-11-30); with a fillet there, 3 mm, else 1
+    const need = Math.max(back + 3, back + chamferOf(h, W).t2 + 2, front + (ahead ? 3 : 1));
     const fits = [];
     for (let t = far; t > 0; t -= 1) {
       let A;
@@ -347,7 +399,7 @@
     const k = C && C.placed ? C.placed.k : 0;
     if (k >= 1) return text;
     const A = armPlan(design, plan), rods = A.rods.map((r) => ({ x: r.r, d: r.d, L: r.L, driven: false, hole: r.hole, winBack: 0 }));
-    const onArm = YS.forkPiece(null, plan, rods, { t: A.t, bolts: A.bolts }, A.end, { brand: false, customText: text, label: opts.label !== false, pieceName: "the arms", planOnly: true }).custom;
+    const onArm = YS.forkPiece(null, armPlanOf(plan), rods, { t: A.t, bolts: A.bolts }, A.end, { brand: false, customText: text, label: opts.label !== false, pieceName: "the arms", planOnly: true }).custom;
     return k > 0 && !(onArm && onArm.placed && onArm.placed.k > k) ? text : "";
   }
 

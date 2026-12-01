@@ -92,7 +92,7 @@
   const CORNER_R = 20;             // mm: v5's rounds on the block's two front corners
   const NUTS = { thin: { name: "Thin square nuts, 5.3 x 1.75 mm", flats: 5.3, t: 1.75 }, standard: { name: "Standard square nuts, 5.4 x 2.4 mm", flats: 5.4, t: 2.4 }, hex: { name: "Hex nuts, 5.5 mm across flats", flats: 5.5, t: 2.4 } };
   const NUT_SLOT = { play: 0.3, in: 10 };   // the tail's nut slots: room round a nut and in its thickness, and how far in from the top, the bottom, and the tail's end
-  const TUNNEL = { d: 3.2, slope: [25, 70], y: [0.4, -3.2], clear: 1.2, past: 2 };   // the coax's tunnel, for RG316: across; how steeply it runs down and back from the window, degrees (the least that misses every rod); across the boom where it leaves the window and where it comes out of the bottom face (the screws' side, clear of a gauge's V there); the plastic kept round a rod's hole; how far it's cut on past the bottom face
+  const TUNNEL = { d: 3.2, slope: [25, 70], y: [0.4, -3.2], clear: 1.2, past: 2, straight: 3, bend: 10 };   // the coax's tunnel, for RG316: across; how steeply it runs down and back to the bottom face, degrees (the least that misses every rod); across the boom where it enters the window and where it comes out of the bottom face (the screws' side, clear of a gauge's V there); the plastic kept round a rod's hole; how far it's cut on past the bottom face; how far it runs level behind the window's back wall, so the coax comes in square to it; the radius of its bend down from level, mm (about RG316's least)
 
   /* Letters on a 3 x 5 grid, as bars, so each is a groove a nozzle can follow. */
   const LETTERS = {
@@ -340,7 +340,10 @@
     const under = bent && !shallow && !(sizes.levelTop && fitCount(flatAt(taper.xk + MARK_FROM)) >= fitCount(flatAt(MOUTH + MARK_FROM)));      // unless the bend costs it a mark
     const bend = bent && !under && !shallow ? taper.xk : MOUTH;      // where the top's V stops and the tail's begins
     // a rod butts against the wall at the V's front end, and the V runs off the boom's rear end, so that an uncut rod of any length lies in it
-    const end = (section.next === null ? section.x1 : section.next.t - JOINT.flare[0]) - GAUGE_WALL;
+    // design.browFrom: a two-beam hub whose top curves down over its nose from this far ahead of the driven element, so the gauge's
+    // end wall stands behind that, at the top's full height
+    const dBrow = design.browFrom != null && rods.find((r) => r.driven);
+    const end = Math.min((section.next === null ? section.x1 : section.next.t - JOINT.flare[0]), dBrow && dBrow.x >= section.x0 && dBrow.x <= section.x1 ? dBrow.x + design.browFrom : Infinity) - GAUGE_WALL;
     // On a tapered boom the top slopes, so everything here is laid out flat, along the slope, as if the top were level, and turned
     // onto it when cut: lengths along the V are what a rod measures. flat() is where a point of the boom lands in that layout.
     // The V then stops at the socket's mouth, where the tail's top drops away from it, and an uncut rod overhangs there.
@@ -644,39 +647,67 @@
   const teardrop = (x, d) => [...arc(x, 0, d / 2, -225, 45, 32), [x, d / 2 * Math.SQRT2]];
   const hexUp = (x, flats) => { const r = flats / Math.sqrt(3); return [0, 1, 2, 3, 4, 5].map((k) => [x + r * Math.sin(k * Math.PI / 3), r * Math.cos(k * Math.PI / 3)]); };
 
-  /* The coax's tunnel (the owner, 2026-11-30, for water): straight from the solder window's lower wall, down and back, out through
-     the bottom face. So it runs downhill away from the window however the boom is mounted (at least 25 degrees, against a taper of
-     5 at most), and water that gets in at its mouth can't run up into the solder; any in the window drains out through it. It starts
-     behind the driven element's hole and is steepened, 5 degrees at a time, until its line from above misses every other rod's hole
-     and it comes out in front of the socket's mouth (or a joint's fork). It leaves the window near the rods' line and comes out on
-     the screws' side of the bottom face, where a gauge turned under the boom has neither its V nor its marks. Null if none fits:
-     then the old open groove along the coax's face carries it. sec: the piece holding the driven element. */
+  /* The coax's tunnel. It enters the solder window through the middle of its back wall, level and square to the wall, pointing
+     straight at the feed point where the driven element's halves meet (the owner, 2026-11-30: coming up through the window's lower
+     wall it left the coax at an awkward angle to wire). Behind the wall it runs level for TUNNEL.straight, bends down on a
+     TUNNEL.bend radius, then runs straight down and back out through the bottom face (2026-11-30, for water: at least 25 degrees, so
+     it's downhill from the bend however the boom is mounted; water in the window's lower half no longer drains through it, the price
+     of the easier wiring, so seal the window). The slope is steepened, 5 degrees at a time, until the whole path from above misses
+     every other rod's hole and it comes out in front of the socket's mouth (or a joint's fork). It comes out on the screws' side of
+     the bottom face, where a gauge turned under the boom has neither its V nor its marks. Null if none fits: then the old open groove
+     along the coax's face carries it. sec: the piece holding the driven element. Returns the window's entry (xw, zw), the bend, and
+     the straight run from the bend's end (x0, y0, z0) to the bottom face (x1, y1, z1). */
   function tunnelPath(driven, rods, T, sec) {
-    const r = TUNNEL.d / 2, x0 = driven.x - driven.hole / 2 - r - TUNNEL.clear, z0 = -T.win / 2 + r, [y0, y1] = TUNNEL.y;
+    const r = TUNNEL.d / 2, R = TUNNEL.bend, xw = driven.x - driven.winBack, zw = 0, [y0, y1] = TUNNEL.y;
     const lo = sec.prev ? sec.prev.t + JOINT.down[1] + r + 1 : MOUTH + r + 5;      // 5 mm clear of the socket's mouth, room for the coax to turn down past the clamp
+    const clearOf = (ax, ay, bx, by) => (q) => {
+      const dx = bx - ax, dy = by - ay, u = Math.max(0, Math.min(1, ((q.x - ax) * dx + (0 - ay) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(ax + u * dx - q.x, ay + u * dy) >= q.hole / 2 + r + TUNNEL.clear;
+    };
+    for (let deg = TUNNEL.slope[0]; deg <= TUNNEL.slope[1]; deg += 5) {
+      const g = deg * Math.PI / 180, k = Math.tan(g), xa = xw - TUNNEL.straight;
+      const x0 = xa - R * Math.sin(g), z0 = zw - R * (1 - Math.cos(g));     // where the bend ends and the straight run down begins
+      let x1 = null;
+      for (let x = x0; x > lo; x -= 0.25) if (z0 - k * (x0 - x) <= T.zb(x) - r) { x1 = x; break; }
+      if (x1 === null) continue;
+      const level = clearOf(xw, y0, x0, y0), down = clearOf(x0, y0, x1, y1);
+      if (rods.every((q) => q === driven || (level(q) && down(q)))) return { xw, zw, xa, R, x0, y0, z0, x1, y1, z1: z0 - k * (x0 - x1), deg, r };
+    }
+    // no room behind the window (a long window for a hairpin, close to the socket's mouth or a joint): the first tunnel, straight
+    // from the window's lower wall just behind the driven element's hole, which needs the least room
+    const x0 = driven.x - driven.hole / 2 - r - TUNNEL.clear, z0 = -T.win / 2 + r;
     for (let deg = TUNNEL.slope[0]; deg <= TUNNEL.slope[1]; deg += 5) {
       const k = Math.tan(deg * Math.PI / 180);
       let x1 = null;
       for (let x = x0; x > lo; x -= 0.25) if (z0 - k * (x0 - x) <= T.zb(x) - r) { x1 = x; break; }
       if (x1 === null) continue;
-      const dx = x1 - x0, dy = y1 - y0;
-      const off = (q) => { const u = Math.max(0, Math.min(1, ((q.x - x0) * dx - y0 * dy) / (dx * dx + dy * dy))); return Math.hypot(x0 + u * dx - q.x, y0 + u * dy); };
-      if (rods.every((q) => q === driven || off(q) >= q.hole / 2 + r + TUNNEL.clear)) return { x0, y0, z0, x1, y1, z1: z0 - k * (x0 - x1), deg, r };
+      const down = clearOf(x0, y0, x1, y1);
+      if (rods.every((q) => q === driven || down(q))) return { low: true, x0, y0, z0, x1, y1, z1: z0 - k * (x0 - x1), deg, r };
     }
     return null;
   }
 
-  /* The tunnel's solid: a teardrop along its line, point up as the boom prints (square to the bottom face), so it needs no supports;
-     from 2 mm up inside the window to TUNNEL.past beyond the bottom face. */
+  /* The tunnel's solid: teardrops along its path, point up as the boom prints (square to the bottom face), so it needs no supports,
+     hulled pair by pair: from 2 mm inside the window, level to the bend, round the bend, and down to TUNNEL.past beyond the bottom
+     face. */
   function coaxTunnel(K, p, T) {
-    const a0 = [p.x1 - p.x0, p.y1 - p.y0, p.z1 - p.z0], L = Math.hypot(...a0), a = a0.map((v) => v / L);
-    const m = p.x0 < T.end ? T.m : 0, U = [-m, 0, 1].map((v) => v / Math.hypot(m, 1)), d = U[0] * a[0] + U[2] * a[2];
-    const P0 = [U[0] - d * a[0], -d * a[1], U[2] - d * a[2]], pn = Math.hypot(...P0), P = P0.map((v) => v / pn);
-    const Q = [a[1] * P[2] - a[2] * P[1], a[2] * P[0] - a[0] * P[2], a[0] * P[1] - a[1] * P[0]];
+    const m = p.x0 < T.end ? T.m : 0, U = [-m, 0, 1].map((v) => v / Math.hypot(m, 1));
     const tear = [...steps(-225, 45, 16).map((g) => [p.r * Math.cos(g * Math.PI / 180), p.r * Math.sin(g * Math.PI / 180)]), [0, p.r * Math.SQRT2]];
-    const ring = (c) => tear.map(([u, v]) => [0, 1, 2].map((i) => c[i] + u * Q[i] + v * P[i]));
-    const s = [p.x0, p.y0, p.z0].map((v, i) => v - 2 * a[i]), e = [p.x1, p.y1, p.z1].map((v, i) => v + TUNNEL.past * a[i]);
-    return K.hull([...ring(s), ...ring(e)]);
+    const ring = (c, a0) => {
+      const L = Math.hypot(...a0), a = a0.map((v) => v / L), d = U[0] * a[0] + U[2] * a[2];
+      const P0 = [U[0] - d * a[0], -d * a[1], U[2] - d * a[2]], pn = Math.hypot(...P0), P = P0.map((v) => v / pn);
+      const Q = [a[1] * P[2] - a[2] * P[1], a[2] * P[0] - a[0] * P[2], a[0] * P[1] - a[1] * P[0]];
+      return tear.map(([u, v]) => [0, 1, 2].map((i) => c[i] + u * Q[i] + v * P[i]));
+    };
+    const g = p.deg * Math.PI / 180, run = [p.x1 - p.x0, p.y1 - p.y0, p.z1 - p.z0], rl = Math.hypot(...run), ra = run.map((v) => v / rl);
+    const pts = p.low ? [[[p.x0 - 2 * ra[0], p.y0 - 2 * ra[1], p.z0 - 2 * ra[2]], ra]] : [[[p.xw + 2, p.y0, p.zw], [-1, 0, 0]], [[p.xa, p.y0, p.zw], [-1, 0, 0]]];
+    if (!p.low) for (let i = 1, n = Math.max(2, Math.ceil(p.deg / 7.5)); i <= n; i++) {
+      const q = g * i / n;
+      pts.push([[p.xa - p.R * Math.sin(q), p.y0, p.zw - p.R * (1 - Math.cos(q))], [-Math.cos(q), 0, -Math.sin(q)]]);
+    }
+    pts.push([[p.x1 + TUNNEL.past * ra[0], p.y1 + TUNNEL.past * ra[1], p.z1 + TUNNEL.past * ra[2]], ra]);
+    const rings = pts.map(([c, a]) => ring(c, a));
+    return K.fuse(rings.slice(1).map((rg, i) => K.hull([...rings[i], ...rg])));
   }
 
   /* The tail's lock (the owner's tested tail, 2026-11-10): an M3 hole along its middle from its end through the vertical hole, and
@@ -1588,7 +1619,7 @@
       : `This design's boom doesn't take the printed clamp (${design.polarization === "horizontal" ? "its rods are horizontal" : "its boom's tail or width is a different size"}), so this one is made here in the same shape: the same V, strap slots, screws and keel, without the printed one's small edge rounds. It hasn't been printed itself.`);
     if (o.mount === "mast") L.push(MOUNTS.mast.print, `Before the boom goes in, push the three nuts (${(NUTS[o.nut] || NUTS.standard).name.toLowerCase()}) into the tail's slots from the screws' side, and run a screw through each to line it up. Then slide the tail in, and fit a short screw from the top and one from the bottom into the tail's nuts, or one long one straight through, and the back screw from the pole's seat into the nut in the tail's end. Strap it to the pole with two hose clamps through the curved slots, or through the extra exits into the V for a thin pole.`);
     const tun = plan.sizes.tunnel;
-    if (driven && tun) L.push("", "THE COAX", `It runs in a tunnel from the solder window's lower wall, down and back at ${tun.deg} degrees, and out through the boom's bottom face ${fmt1(driven.x - tun.x1)} mm behind the driven element${joints && plan.sections.findIndex((s) => driven.x >= s.x0 && driven.x <= s.x1) > 0 ? ", on the piece that holds it" : ""}. Being downhill from the window, rain can't run up it into the solder, and anything in the window drains out. Thread the coax up through it from below before soldering. Take it back under the boom to the mast with a drip loop below the exit. ${TUNNEL.d} mm across: made for RG316 (2.5 mm) or thinner. Seal round the coax at the bottom with neutral cure silicone.`);
+    if (driven && tun) L.push("", "THE COAX", `It runs in a tunnel ${tun.low ? `from the solder window's lower wall (there's no room behind the window for one that enters level at its middle), down and back at ${tun.deg} degrees` : `that enters the solder window level through the middle of its back wall, pointing straight at the feed point between the driven element's halves, then bends down and back at ${tun.deg} degrees`} and out through the boom's bottom face ${fmt1(driven.x - tun.x1)} mm behind the driven element${joints && plan.sections.findIndex((s) => driven.x >= s.x0 && driven.x <= s.x1) > 0 ? ", on the piece that holds it" : ""}. Being downhill from the bend, rain can't run up it into the solder, but water in the window's lower half can't drain out through it, so fill the window with silicone or fit its cap. Thread the coax up through it from below before soldering${tun.low ? "" : ": it comes out square to the window's back wall, ready to split to the two halves"}. Take it back under the boom to the mast with a drip loop below the exit. ${TUNNEL.d} mm across: made for RG316 (2.5 mm) or thinner. Seal round the coax at the bottom with neutral cure silicone.`);
     else if (driven && plan.sections[0].x1 >= driven.x) L.push("", "THE COAX", "There's no room for a tunnel down from the window, so it lies in the open groove along the boom's coax side, back to the rear end. Tape it in, and seal where it leaves the window with neutral cure silicone.");
     L.push("", "HARDWARE");
     rods.forEach((r) => L.push(`  ${r.driven ? `${r.name}: 2 rods` : `${r.name}: 1 rod`}, ${r.d} mm ${r.material === "aluminium" ? "aluminum" : r.material}`));

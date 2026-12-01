@@ -113,6 +113,10 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     truth("the coax's tunnel runs down from the window at 25 degrees or more, steeper than the 5 degree taper", tn && tn.deg >= 25 && tn.z1 < tn.z0, tn ? `${tn.deg} degrees, from z ${tn.z0.toFixed(1)} to ${tn.z1.toFixed(1)}` : "none");
     truth("it's open along its line, and solid either side of it", [0.2, 0.4, 0.6, 0.8].every((u) => !inR(...at(u))) && [0.3, 0.5, 0.7].every((u) => inR(...at(u, tn.r + 0.8)) && inR(...at(u, -tn.r - 0.8))));
     truth("it comes out of the bottom face, behind the window and in front of the socket's mouth", tn.z1 < T.zb(tn.x1) && tn.x1 > MOUTH + 3 && tn.x0 < duv.elements[1].x - 3, `${(duv.elements[1].x - tn.x1).toFixed(1)} mm behind the driven element`);
+    // it enters the window level through the middle of its back wall, square to it (the owner, 2026-11-30, for easier wiring)
+    truth("it enters the window level through the middle of its back wall, solid above and below", tn.zw === 0 && [tn.xw - 0.5, tn.xw - 2.5].every((x) => !inR(x, tn.y0, 0) && inR(x, tn.y0, tn.r + 0.8) && inR(x, tn.y0, -tn.r - 0.8)) && !inR(tn.xw + 1, tn.y0, 0),
+      `back wall at ${(duv.elements[1].x - tn.xw).toFixed(1)} mm behind the driven element, level for ${(tn.xw - tn.xa).toFixed(1)} mm, then a ${tn.R} mm bend`);
+    truth("and is open round its bend", [0.3, 0.6, 0.9].every((f) => { const q = tn.deg * Math.PI / 180 * f; return !inR(tn.xa - tn.R * Math.sin(q), tn.y0, -tn.R * (1 - Math.cos(q))); }));
     truth("the coax's face has no opening where the old tunnel came out", inR(10, S.w / 2 - 0.3, 0) && inR(3, S.w / 2 - 0.3, 0));
   }
   // the tail's lock: the back M3 and three nut slots, open on the screws' side

@@ -162,14 +162,28 @@ function nec(rods, feed, f, azimuths, segs = 121) {
     if (!d.elements.some((e) => e.role === "yellow")) {
       // nothing ahead: the hub stops where the stubs' front faces meet, with nothing past them, fillets included
       const ap = A.xd + YS.TWOBEAM_PARTS.W / 2 / Math.sin(A.h), nose = ap + (w / 2) / Math.tan(A.h);
-      const past = [[ap + 1, 0], [nose + 1, w / 2 - 0.5], [nose + 1, -w / 2 + 0.5], [nose + 3, w / 2 + 1.5], [nose + 3, -w / 2 - 1.5]].filter(([x, y]) => solidAt(x, y, 0));
+      const dFill = T < 180 ? 5 / Math.sin(A.h) - 5 : 0, past = [[ap + dFill + 0.6, 0], [nose + 1, w / 2 - 0.5], [nose + 1, -w / 2 + 0.5], [nose + 3, w / 2 + 1.5], [nose + 3, -w / 2 - 1.5]].filter(([x, y]) => solidAt(x, y, 0));
       truth(`${T} ${version}: nothing runs on past where the stubs meet, ${(ap - A.xd).toFixed(1)} mm ahead of the driven element`, past.length === 0, past.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ") || "clear");
+      // and a fillet rounds the V where the arms' front faces meet (none at 180, where they're one face)
+      if (T < 180) truth(`${T} ${version}: a fillet rounds the V where the arms meet, ${dFill.toFixed(1)} mm deep on the middle line`, solidAt(ap + dFill / 2, 0, 0, 0.2) && solidAt(ap + dFill / 2, 0, YS.TWOBEAM_PARTS.H / 2 - 1, 0.2) && !solidAt(ap + dFill + 0.3, 0, 0, 0.2));
+    }
+    // every version's arms seat without overlapping the hub (at 90 degrees with nothing ahead, the forks once went 100 mm3 into it)
+    {
+      const aB = solidOf(P.parts.find((q) => q.id === "arm")), aA = solidOf(P.parts.find((q) => q.id === "arm_a"));
+      const ov = Math.max(Manifold.intersection(hub, aB).volume(), Manifold.intersection(hub, aA).volume());
+      truth(`${T} ${version}: the arms seat without overlapping the hub`, ov < 0.5, `${ov.toFixed(2)} mm3; the forks' tips ${A.tips.toFixed(1)} mm out`);
+    }
+    // the arms are the arms' own height, as tall as the tongue they slide onto, whatever the hub's height (the owner's catch, 2026-11-30)
+    {
+      const ab = P.parts.find((q) => q.id === "arm"), sz = ab.mesh.t.flat().reduce((m, v) => [Math.min(m[0], v[2]), Math.max(m[1], v[2])], [1e9, -1e9]);
+      truth(`${T} ${version}: the arms are ${YS.TWOBEAM_PARTS.H} mm tall, as the tongues are`, Math.abs(sz[0] + YS.TWOBEAM_PARTS.H / 2) < 0.05 && sz[1] < YS.TWOBEAM_PARTS.H / 2 + 0.7, `z ${sz[0].toFixed(1)} to ${sz[1].toFixed(1)}`);
     }
     const tn = P.plan.sizes.tunnel;
     const open = tn && [0.15, 0.35, 0.55, 0.75, 0.95].every((u) => !solidAt(tn.x0 + (tn.x1 - tn.x0) * u, tn.y0 + (tn.y1 - tn.y0) * u, tn.z0 + (tn.z1 - tn.z0) * u, 0.6));
-    truth(`${T} ${version}: the coax's tunnel runs down from the window and out of the bottom face, open all the way`, tn && tn.deg >= 25 && tn.z1 < tp.zb(tn.x1) && open, tn ? `${tn.deg} degrees, out ${(A.xd - tn.x1).toFixed(1)} mm behind the driven element` : "none");
+    truth(`${T} ${version}: the coax's tunnel runs down from the window and out of the bottom face, open all the way`, tn && tn.deg >= 25 && tn.z1 < tp.zb(tn.x1) && open, tn ? `${tn.deg} degrees, out ${(A.xd - tn.x1).toFixed(1)} mm behind the driven element, ${tn.low ? "from the window's lower wall (no room behind it)" : "level into the middle of its back wall"}` : "none");
     // where the hub stands well above the arm, a fillet along its wall onto arm B's stub, where the arm's middle line meets the wall
-    const xm = A.xd + (w / 2) / Math.tan(A.h), H = YS.TWOBEAM_PARTS.H;
+    // (with nothing ahead, just behind where the top starts curving down over the nose, as the fillet fades out along the curve)
+    const H = YS.TWOBEAM_PARTS.H, xm = d.elements.some((e) => e.role === "yellow") ? A.xd + (w / 2) / Math.tan(A.h) : A.xd + 1;
     if (tp.zt(xm) > H / 2 + 5.5) truth(`${T} ${version}: a fillet along the hub's side onto the arms' tops`, solidAt(xm, w / 2 + 0.6, H / 2 + 0.6, 0.4) && !solidAt(xm, w / 2 + 4.2, H / 2 + 4.2, 0.4) && solidAt(xm, -w / 2 - 0.6, H / 2 + 0.6, 0.4));
   }
   console.log(bad ? `${bad} FAILED` : "all passed");

@@ -594,8 +594,10 @@
             if (!best || v + 0.005 * -dL < best.swr + 0.005 * -best.dL) best = { dL, len, swr: v };
           }
         }
+        // GCARC is named only on GCARC's own design (the owner, 2026-12-02): elsewhere it means nothing to the builder
+        const gcarc = /GCARC/i.test(design.name || "") ? " That's how GCARC's Yagi is matched." : "";
         if (best && best.swr < Math.min(p.swr, run(s0, target).swr) - 0.1) out.push(make("trimpin", `File the driven element, and add a hairpin across the feed`,
-          "No new rods, as GCARC's Yagi is matched: the driven element filed a little short looks partly like a capacitor, and a hairpin across it cancels that and lifts its resistance to 50 ohm. Filing is for keeps; the hairpin can be bent shorter or longer on the VNA.",
+          "No new rods: the driven element filed a little short looks partly like a capacitor, and a hairpin across it cancels that and lifts its resistance to 50 ohm." + gcarc + " Filing is for keeps; the hairpin can be bent shorter or longer on the VNA.",
           { coil: 0, hairpin: pin(best.len) }, [pinAdd(best.len)], best.dL));
       }
       // both, where neither alone gets close: the hairpin for the resistance, the capacitor for what's left

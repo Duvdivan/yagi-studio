@@ -11,7 +11,7 @@ let bad = 0; const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass 
   const b = which === "webkit" ? await webkit.launch() : await chromium.launch({ channel: "chrome", headless: true });
   const ctx = await b.newContext(Object.assign({ acceptDownloads: true }, which === "webkit" ? devices["iPad (gen 7)"] : { viewport: { width: 1400, height: 1000 } })), p = await ctx.newPage();
   const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#radio-later").catch(() => {});
+  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length);
   await p.evaluate(() => YS.app.go("print")); await p.waitForTimeout(600);
 

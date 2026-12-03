@@ -16,7 +16,7 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   const b = await chromium.launch({ channel: "chrome", headless: true });
   const p = await (await b.newContext({ viewport: { width: 1400, height: 1000 } })).newPage();
   const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#radio-later").catch(() => {});
+  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length);
   const seen = (sel) => p.isVisible(sel);
   ok("a Yagi opens on the Yagi path, and the header says so", (await p.getAttribute("#app", "data-kind")) === "yagi" && (await p.textContent("#kind-badge")) === "Yagi");

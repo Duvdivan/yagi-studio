@@ -20,7 +20,7 @@ const after = sweep([[850, 1.52], [860, 1.53], [870, 1.62], [880, 1.75], [890, 1
 (async () => {
   const b = await chromium.launch({ channel: "chrome", headless: true }), p = await (await b.newContext({ viewport: { width: 1500, height: 1000 } })).newPage();
   const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-  await p.goto("file:///" + require("path").join(__dirname, "..", "dist", "yagi-studio.html").split(require("path").sep).join("/")); await p.waitForTimeout(1500); await p.click("#radio-later").catch(() => {});
+  await p.goto("file:///" + require("path").join(__dirname, "..", "dist", "yagi-studio.html").split(require("path").sep).join("/")); await p.waitForTimeout(1500); await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length);
   await p.evaluate(() => YS.app.go("tune"));
   for (const [name, readings] of [["before the trim", before], ["after it", after]]) {

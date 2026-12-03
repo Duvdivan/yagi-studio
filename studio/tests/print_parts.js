@@ -119,11 +119,23 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     truth("and is open round its bend", [0.3, 0.6, 0.9].every((f) => { const q = tn.deg * Math.PI / 180 * f; return !inR(tn.xa - tn.R * Math.sin(q), tn.y0, -tn.R * (1 - Math.cos(q))); }));
     truth("the coax's face has no opening where the old tunnel came out", inR(10, S.w / 2 - 0.3, 0) && inR(3, S.w / 2 - 0.3, 0));
   }
+  // the rear piece with no mount, so no clamp moves its tail's lock, and without screw holes
+  const noScrews = by(YS.buildParts(wasm, duv, { mount: "none", bed: BED, inPlace: true, coupon: false }), "boom_rear").mesh;
   // the tail's lock: the back M3 and three nut slots, open on the screws' side
   {
-    const px = REAR + 7, bot = T.zb(px), top = bot + T.Ht, zc = bot + T.Ht / 2, t = 2.4 + 0.3;
+    const NS = PARTS.NUT_SLOT, NH = PARTS.NUTS.hex, px = REAR + 7, bot = T.zb(px), top = bot + T.Ht, zc = bot + T.Ht / 2, t = NH.t + NS.thick;
     truth("the tail's nut slots: 10 mm in from its top and bottom, open on the screws' side", !inR(px, -S.w / 2 + 0.3, top - 10 - t / 2) && !inR(px, 0, top - 10 - t / 2) && inR(px, 4, top - 10 - t / 2) && !inR(px, -S.w / 2 + 0.3, bot + 10 + t / 2) && inR(px, -S.w / 2 + 0.3, top - 6));
     truth("and 10 mm in from its end, on the back M3, which reaches the vertical hole", !inR(REAR + 10 + t / 2, -S.w / 2 + 0.3, zc) && !inR(REAR + 0.2, 0, zc) && !inR(REAR + 5, 0, zc) && inR(REAR + 5, 0, zc + 2));
+    // hex nuts by default (the builds used them); the slots' sizes, a hex nut's corner, and the mouths, on a tail no clamp has moved
+    const inN = (x, y, z) => inside(noScrews, x, y, z), w = NH.flats + NS.across, tip = w / Math.sqrt(3), c = NS.mouth;
+    const zt = top - NS.in - t / 2, xs = REAR + NS.in + t / 2, ux = px + w / 2 - 0.1;
+    truth("the lying slots are the nut and 0.5 mm thick, the nut and 0.4 mm across", [top - NS.in - 0.1, top - NS.in - t + 0.1, bot + NS.in + 0.1, bot + NS.in + t - 0.1].every((z) => !inN(ux, -2.5, z)) &&
+      [top - NS.in + 0.1, top - NS.in - t - 0.1].every((z) => inN(ux, -2.5, z)) && inN(px + w / 2 + 0.1, -2.5, zt) && inN(px - w / 2 - 0.1, -2.5, zt), `${w.toFixed(1)} x ${t.toFixed(1)} mm`);
+    const r = NH.flats / Math.sqrt(3) - 0.05, corners = [[0, r], [0, -r], [NH.flats / 2 - 0.05, r / 2], [-NH.flats / 2 + 0.05, r / 2]];
+    truth("each ends square, with a point beyond for a hex nut's corner, so a hex nut centres on its hole", [zt, bot + NS.in + t / 2].every((z) => !inN(px, tip - 0.1, z) && inN(px, tip + 0.1, z) && inN(ux, w / 2 + 0.1, z) && corners.every(([u, y]) => !inN(px + u, y, z))) &&
+      !inN(xs, tip - 0.1, zc) && inN(xs, tip + 0.1, zc) && inN(xs, w / 2 + 0.1, zc + w / 2 - 0.1) && corners.every(([u, y]) => !inN(xs, y, zc + u)), `the point ${tip.toFixed(2)} mm past the hole`);
+    truth("and each mouth is chamfered 0.5 mm, 45 degrees", !inN(px + w / 2 + c - 0.15, -S.w / 2 + 0.05, zt) && inN(px + w / 2 + 0.1, -S.w / 2 + c + 0.1, zt) &&
+      !inN(px, -S.w / 2 + 0.05, top - NS.in + c - 0.15) && inN(px, -S.w / 2 + c + 0.1, top - NS.in + 0.1) && !inN(REAR + NS.in - c + 0.15, -S.w / 2 + 0.05, zc + 1) && inN(REAR + NS.in - 0.1, -S.w / 2 + c + 0.1, zc + 1));
   }
   truth("the notches are 100 mm apart between inner walls, along the slope", n && near(n.to - n.from, 100, 1e-9), n && `${n.from.toFixed(1)} to ${n.to.toFixed(1)}`);
   if (n) {
@@ -153,7 +165,6 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
   truth("the holes are under M3, with a wider lead-in", inR(73.5, -4, -1.45) && !inR(73.5, -S.w / 2 + 0.2, -1.45));     // below the middle: above it, the hole comes to a point
   const F0 = by(here, "boom_front").mesh;
   [272.4, 378.6].forEach((x) => truth(`the front piece's rod at ${x} has one too`, !inside(F0, x, -4, 0) && inside(F0, x, -4, 2.6)));
-  const noScrews = by(YS.buildParts(wasm, duv, { mount: "none", bed: BED, inPlace: true, coupon: false }), "boom_rear").mesh;
   truth("and none without the option", inside(noScrews, 73.5, -5, 0) && inside(noScrews, xd, -5, T.zs));
   // the rod's hole is 0.15 mm wider each side where a screw's hole meets it, as the slicer leaves out hole compensation there
   truth("each rod's hole is wider where its screw's hole meets it, and only there", [0, 73.5, 163.8].every((x) => !inR(x, 1.525 + 0.09, 0) && inR(x, 1.525 + 0.09, 6) && inR(x, 1.525 + 0.25, 0)) &&

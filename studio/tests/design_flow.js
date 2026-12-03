@@ -16,10 +16,10 @@ let bad = 0; const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass 
   const b = which === "webkit" ? await webkit.launch() : await chromium.launch({ channel: "chrome", headless: true });
   const ctx = await b.newContext(which === "webkit" ? { ...devices["iPhone 13"] } : { viewport: { width: 1500, height: 1000 } });
   const p = await ctx.newPage(); const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-  await p.goto("file:///" + require("path").join(__dirname, "..", "dist", "yagi-studio.html").split(require("path").sep).join("/")); await p.waitForTimeout(1500); await p.click("#radio-later").catch(() => {});
+  await p.goto("file:///" + require("path").join(__dirname, "..", "dist", "yagi-studio.html").split(require("path").sep).join("/")); await p.waitForTimeout(1500); await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length);
   const tabs = await p.$$eval("#tabs button", (bs) => bs.map((x) => x.textContent));
-  ok("no Optimize tab", !tabs.includes("Optimize") && tabs[0] === "Design", tabs.join(", "));
+  ok("no Optimize tab, Quick Build first, then Design", !tabs.includes("Optimize") && tabs[0] === "Quick Build" && tabs[1] === "Design", tabs.join(", "));
   ok("the Design tab has the goals and polish cards", await p.isVisible("#gc-design") && (which === "webkit" || await p.isVisible("#pc-run")));
   await p.waitForTimeout(800);
   ok("the DuvYagi is judged against the goals", /Meets them all|Not yet/.test(await p.textContent("#gc-status")), await p.textContent("#gc-status"));

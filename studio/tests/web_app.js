@@ -38,7 +38,8 @@ async function chrome() {
   await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 }).catch(() => {});
   ok("the service worker takes over", await p.evaluate(() => !!navigator.serviceWorker.controller));
   const cached = await p.evaluate(async () => { const n = (await caches.keys())[0]; return (await (await caches.open(n)).keys()).map((r) => r.url.split("/").pop()); });
-  ok("every file is stored", cached.length === 21 && cached.includes("index.html") && cached.includes("ibm-plex-sans.woff2"), `${cached.length} files`);
+  const photos = require("fs").readdirSync(require("path").join(__dirname, "..", "src", "quick"));      // Quick Build's, stored for offline use too
+  ok("every file is stored", cached.length === 21 + photos.length && cached.includes("index.html") && cached.includes("ibm-plex-sans.woff2") && photos.every((f) => cached.includes(f)), `${cached.length} files, ${photos.length} of them Quick Build's photos`);
   const cdp = await ctx.newCDPSession(p);
   const inst = await cdp.send("Page.getInstallabilityErrors").catch((e) => ({ installabilityErrors: [{ errorId: e.message }] }));
   ok("Chrome finds it installable", inst.installabilityErrors.length === 0, JSON.stringify(inst.installabilityErrors));
@@ -48,7 +49,7 @@ async function chrome() {
   await ctx.setOffline(true);
   await p.reload();
   await p.waitForTimeout(1500);
-  await p.click("#radio-later").catch(() => {});
+  await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length && YS.app.S.solvedQuality === YS.app.S.quality, null, { timeout: 30000 });
   const swr = await atTarget(p);
   ok("with no network it opens and solves in its workers", Math.abs(swr - DEFAULT_SWR) < 0.02, `SWR ${swr.toFixed(3)}, ${await p.evaluate(() => YS.app.pool.threads)} threads`);
@@ -107,7 +108,7 @@ async function ios(name, device) {
   ok(`${name}: recognised as Apple's`, await p.evaluate(() => window.ysWeb.ios));
   ok(`${name}: focusing a field won't zoom the page`, (await p.getAttribute('meta[name="viewport"]', "content")).includes("maximum-scale=1"));
   ok(`${name}: says how to install`, /Add to Home Screen/.test(await p.textContent(".install-hint").catch(() => "")));
-  await p.click("#radio-later").catch(() => {});
+  await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length && YS.app.S.solvedQuality === YS.app.S.quality, null, { timeout: 60000 });
   const swr = await atTarget(p);
   ok(`${name}: the solver gives the same answer in WebKit`, Math.abs(swr - DEFAULT_SWR) < 0.02, `SWR ${swr.toFixed(3)}, ${await p.evaluate(() => YS.app.pool.threads)} threads`);

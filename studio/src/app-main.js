@@ -7,11 +7,12 @@
   const YS = root.YS, A = YS.app, S = A.S;
   const { $, $$, esc } = A;
 
-  const TABS = [["design", "Design"], ["check", "Build check"], ["cut", "Cut list"], ["print", "3D print"], ["tune", "Tune my antenna"]];
+  // Quick Build (src/app-quick.js) first, so it's one tap from anywhere in the studio (the owner, 2026-12-03)
+  const TABS = [["quick", "Quick Build"], ["design", "Design"], ["check", "Build check"], ["cut", "Cut list"], ["print", "3D print"], ["tune", "Tune my antenna"]];
   const mounted = {};
 
   function renderTop() {
-    $("#tabs").innerHTML = TABS.map(([k, v]) => `<button role="tab" data-v="${k}" aria-selected="${S.view === k}">${v}</button>`).join("");
+    $("#tabs").innerHTML = TABS.map(([k, v]) => `<button role="tab" data-v="${k}" aria-selected="${S.view === k}"${k === "quick" ? ' class="tab-quick"' : ""}>${v}</button>`).join("");
     $$("#tabs button").forEach((b) => { b.onclick = () => A.go(b.dataset.v); });
   }
 
@@ -19,6 +20,7 @@
   A.go = (view) => {
     if (!TABS.some((t) => t[0] === view)) view = "design";       // Optimize is part of Design now, so an old #optimize link lands there
     S.view = view;
+    $("#app").dataset.view = view;      // Quick Build hides the open design's name and tools, which aren't about it
     // a two-beam Yagi (src/app-twobeam.js) has a screen of its own on each tab, in a host beside the tab's own
     const tb = A.kind() === "twobeam" && A.tbViews && A.tbViews[view];
     TABS.forEach(([k]) => {
@@ -358,10 +360,11 @@
     A.requestSolve("full");
     A.updateUndo();
     detectServer();
-    // ask once what the antenna is for; the Frequency card can change it later
+    // a first visit: the welcome offers Quick Build or the full studio (the owner, 2026-11-30), and the studio asks once what
+    // the antenna is for; the Frequency card can change it later
     if (!store.radioAsked) {
       A.storage.write({ radioAsked: true });
-      A.radio.open();
+      A.quickWelcome(() => A.radio.open());
     }
   }
 

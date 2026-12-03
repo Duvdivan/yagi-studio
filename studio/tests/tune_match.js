@@ -12,7 +12,7 @@ const ok = (name, cond, detail) => { console.log(`${cond ? "pass" : "FAIL"}  ${n
 (async () => {
   const b = await chromium.launch({ headless: true }), p = await (await b.newContext({ viewport: { width: 1400, height: 1000 } })).newPage();
   const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#radio-later").catch(() => {});
+  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length);
   await p.evaluate(() => {
     const d = YS.PRESETS.gcarc();

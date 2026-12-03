@@ -385,6 +385,96 @@ input::placeholder { color: var(--muted); opacity: .75; }
 /* the web app: how to install it */
 .install-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; font-size: 13px; }
 .install-hint a { color: var(--accent); }
+/* --- Quick Build (src/app-quick.js): a reading page, from the owner's mockup, in the studio's colours --- */
+.tabs button.tab-quick { font-weight: 600; color: var(--accent); }
+.tabs button.tab-quick[aria-selected="true"] { color: var(--accent-ink); }
+#app[data-view="quick"] :is(#design-name, #kind-badge, #new-design, #open, #save, #undo, #redo) { display: none; }
+#app[data-view="quick"] #exp-badge { display: none !important; }
+#host-quick { overflow-y: auto; }
+.qb { font-size: 15px; line-height: 1.55; color: var(--ink); --qb-rod: var(--pin); --qb-boom: color-mix(in srgb, var(--line2) 70%, var(--panel)); }
+.qb * { min-width: 0; }
+.qb-wrap { max-width: 1180px; margin: 0 auto; padding-bottom: 24px; }
+.qb h1 { font: 600 clamp(30px, 5vw, 44px)/1.05 var(--display); letter-spacing: -.01em; margin: 14px 0 6px; }
+.qb-lede { color: var(--ink2); max-width: 62ch; margin: 0 0 12px; }
+.qb-note { font-size: 13.5px; color: var(--ink2); background: var(--sunken); border-radius: 7px; padding: 8px 12px; margin: 8px 0; }
+.qb-note.qb-warn { border-left: 3px solid var(--warn); }
+.qb-narrow { max-width: 62ch; margin: 0 0 18px; }
+.qb a { color: var(--accent); }
+.qb-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.qb-pick { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 12px; cursor: pointer; text-align: left; font: inherit; color: inherit; display: flex; flex-direction: column; gap: 8px; }
+.qb-pick:hover { border-color: var(--line2); }
+.qb-pick[aria-pressed="true"] { border: 2px solid var(--accent); padding: 13px 15px 11px; box-shadow: 0 0 0 4px var(--accent-soft); }
+.qb-pick h2 { font: 600 28px/1 var(--display); margin: 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.qb-tag { font: 600 12.5px/1 var(--sans); color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); padding: 5px 8px; border-radius: 20px; }
+.qb-fig { position: relative; height: 170px; }
+.qb-fig svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.qb-fig text { font: 500 12px var(--mono); fill: var(--ink2); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+.qb-fig .qb-boom { fill: var(--qb-boom); }
+.qb-fig .qb-rod { stroke: var(--qb-rod); stroke-width: 3; stroke-linecap: round; }
+.qb-fig .qb-de { stroke: var(--marker); stroke-width: 3; stroke-linecap: round; }
+.qb-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 12px; }
+.qb-facts div { display: flex; flex-direction: column; }
+.qb-facts b { font: 600 18px/1.2 var(--sans); white-space: nowrap; }
+.qb-facts span { font-size: 12.5px; color: var(--muted); }
+.qb-why { font-size: 13.5px; color: var(--ink2); margin: 0; }
+.qb-main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; margin: 22px 0 28px; align-items: start; }
+.qb-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.qb-step { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 14px; }
+.qb-num { grid-row: span 2; width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--accent); color: var(--accent); font: 600 22px/36px var(--display); text-align: center; }
+.qb-step.done .qb-num { background: var(--accent); color: var(--accent-ink); }
+.qb-step h3 { margin: 6px 0 0; font: 600 18px/1.25 var(--sans); display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.qb-step h3 label { font: 400 13.5px/1 var(--sans); color: var(--muted); display: flex; gap: 6px; align-items: center; cursor: pointer; white-space: nowrap; }
+.qb-step input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+.qb-body p { margin: 6px 0; }
+.qb-body ul { margin: 6px 0; padding-left: 20px; }
+.qb-body li { margin: 3px 0; }
+.qb-sub { font: 600 15px/1.3 var(--sans); margin: 14px 0 2px !important; }
+.qb-btns { margin: 8px 0 2px; gap: 8px; }
+.qb .btn { min-height: 40px; padding: 8px 14px; font-size: 14px; white-space: normal; text-align: left; }
+.qb .btn.small { min-height: 34px; padding: 5px 12px; }
+.qb-scroll { overflow-x: auto; }
+.qb-table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+.qb-table th, .qb-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.qb-table th { font-weight: 600; color: var(--muted); font-size: 12.5px; }
+.qb-table td.qb-n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qb-table .qb-de-row td:first-child { color: var(--marker); font-weight: 600; }
+.qb-filetable td:last-child { text-align: right; width: 1%; white-space: nowrap; }
+.qb-filetable .qb-note { background: none; padding: 0; margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.qb-aside { position: sticky; top: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.qb-aside h4 { margin: 0 0 4px; font: 600 24px/1.1 var(--display); }
+.qb-bar { height: 8px; background: var(--sunken); border-radius: 6px; overflow: hidden; margin: 10px 0 4px; }
+.qb-bar i { display: block; height: 100%; background: var(--accent); }
+.qb-aside dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; font-size: 13.5px; margin: 12px 0; }
+.qb-aside dt { color: var(--muted); }
+.qb-aside dd { margin: 0; font-weight: 500; }
+.qb-seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 7px; overflow: hidden; vertical-align: middle; margin: 4px 0; }
+.qb-seg button { font: 500 14px var(--sans); padding: 6px 11px; border: 0; background: var(--panel); color: var(--ink2); cursor: pointer; min-height: 36px; }
+.qb-seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+.qb-foot { font-size: 13px; color: var(--muted); }
+.qb-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 12px; margin: 10px 0 12px; align-items: start; }
+.qb-shots figure { margin: 0; display: flex; flex-direction: column; gap: 5px; }
+.qb-shots img { display: block; width: 100%; height: auto; border-radius: 7px; border: 1px solid var(--line); background: var(--sunken); cursor: zoom-in; }
+.qb-shots img.qb-missing { display: none; }
+.qb-shots figcaption { font-size: 13px; line-height: 1.45; color: var(--ink2); }
+.qb-shots .qb-wide { grid-column: 1 / -1; }
+.qb-shots .qb-wide img { max-width: 640px; }
+.qb-todo { border: 2px dashed var(--line2); border-radius: 7px; min-height: 130px; display: grid; place-items: center; text-align: center; padding: 14px; font-size: 13px; color: var(--muted); }
+.qb-todo b { display: block; font-weight: 600; color: var(--ink2); }
+.qb-lb { position: fixed; inset: 0; z-index: 50; background: rgba(8, 14, 22, .9); display: grid; place-items: center; padding: 16px; cursor: zoom-out; }
+.qb-lb figure { margin: 0; max-width: min(1100px, 100%); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.qb-lb img { max-width: 100%; max-height: 82vh; border-radius: 8px; }
+.qb-lb figcaption { color: #e7eef5; font-size: 15px; max-width: 70ch; text-align: center; }
+.btn.kind-card.qb-rec { border: 2px solid var(--accent); background: var(--accent-soft); }
+@media (max-width: 860px) { .qb-main { grid-template-columns: minmax(0, 1fr); } .qb-aside { position: static; order: -1; } }
+@media (max-width: 640px) {
+  .qb { font-size: 15px; }
+  .qb-picks { grid-template-columns: minmax(0, 1fr); }
+  .qb-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qb-step { grid-template-columns: minmax(0, 1fr); }
+  .qb-num { grid-row: auto; }
+  .qb-shots { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .qb-shots figure:only-child { grid-column: 1 / -1; }
+}
 </style>
 <div id="app">
   <header class="top">
@@ -417,6 +507,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
     </div>
   </header>
   <main>
+    <div id="host-quick" hidden></div>
     <div id="host-design"></div>
     <div id="host-check" hidden></div>
     <div id="host-cut" hidden></div>
@@ -3338,8 +3429,10 @@ input::placeholder { color: var(--muted); opacity: .75; }
             if (!best || v + 0.005 * -dL < best.swr + 0.005 * -best.dL) best = { dL, len, swr: v };
           }
         }
+        // GCARC is named only on GCARC's own design (the owner, 2026-12-02): elsewhere it means nothing to the builder
+        const gcarc = /GCARC/i.test(design.name || "") ? " That's how GCARC's Yagi is matched." : "";
         if (best && best.swr < Math.min(p.swr, run(s0, target).swr) - 0.1) out.push(make("trimpin", `File the driven element, and add a hairpin across the feed`,
-          "No new rods, as GCARC's Yagi is matched: the driven element filed a little short looks partly like a capacitor, and a hairpin across it cancels that and lifts its resistance to 50 ohm. Filing is for keeps; the hairpin can be bent shorter or longer on the VNA.",
+          "No new rods: the driven element filed a little short looks partly like a capacitor, and a hairpin across it cancels that and lifts its resistance to 50 ohm." + gcarc + " Filing is for keeps; the hairpin can be bent shorter or longer on the VNA.",
           { coil: 0, hairpin: pin(best.len) }, [pinAdd(best.len)], best.dL));
       }
       // both, where neither alone gets close: the hairpin for the resistance, the capacitor for what's left
@@ -6642,8 +6735,12 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const KEEL = { in: 22.5, below: 23.65, r: 3, tilt: 45 };   // the owner's v5 clamp (2026-11-11, printed well with no supports): a 90-degree keel under the block, its point this far in from the block's back and below its bottom (mm), rounded (mm); it prints on the keel's back face, tilted this many degrees
   const SOCKET_IN = 0.18;          // mm: the owner's clamp's socket, its inside edges rounded, as the owner rounded its back corners
   const CORNER_R = 20;             // mm: v5's rounds on the block's two front corners
-  const NUTS = { thin: { name: "Thin square nuts, 5.3 x 1.75 mm", flats: 5.3, t: 1.75 }, standard: { name: "Standard square nuts, 5.4 x 2.4 mm", flats: 5.4, t: 2.4 }, hex: { name: "Hex nuts, 5.5 mm across flats", flats: 5.5, t: 2.4 } };
-  const NUT_SLOT = { play: 0.3, in: 10 };   // the tail's nut slots: room round a nut and in its thickness, and how far in from the top, the bottom, and the tail's end
+  // hex first, the default: the builds so far used M3 hex nuts (the owner, 2026-12-02)
+  const NUTS = { hex: { name: "Hex nuts, 5.5 mm across flats", flats: 5.5, t: 2.4 }, standard: { name: "Standard square nuts, 5.4 x 2.4 mm", flats: 5.4, t: 2.4 }, thin: { name: "Thin square nuts, 5.3 x 1.75 mm", flats: 5.3, t: 1.75 } };
+  // the tail's nut slots, mm: room across a nut and in its thickness, the chamfer round each mouth, and how far in from the top, the
+  // bottom and the tail's end. 0.3 each way was tight in ASA (the owner, 2026-12-02): two of the slots' roofs are bridges that sag,
+  // and a slot open to the side gets none of the slicer's hole compensation
+  const NUT_SLOT = { across: 0.4, thick: 0.5, mouth: 0.5, in: 10 };
   const TUNNEL = { d: 3.2, slope: [25, 70], y: [0.4, -3.2], clear: 1.2, past: 2, straight: 3, bend: 10 };   // the coax's tunnel, for RG316: across; how steeply it runs down and back to the bottom face, degrees (the least that misses every rod); across the boom where it enters the window and where it comes out of the bottom face (the screws' side, clear of a gauge's V there); the plastic kept round a rod's hole; how far it's cut on past the bottom face; how far it runs level behind the window's back wall, so the coax comes in square to it; the radius of its bend down from level, mm (about RG316's least)
 
   /* Letters on a 3 x 5 grid, as bars, so each is a groove a nozzle can follow. */
@@ -7269,15 +7366,30 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
 
   /* The tail's lock (the owner's tested tail, 2026-11-10): an M3 hole along its middle from its end through the vertical hole, and
      slots for captive nuts entered from the screws' side, centred on their holes so a long screw passes straight through: two across
-     the vertical hole, 10 mm in from the top and the bottom, and one across the back hole, 10 mm in from the end. */
-  function tailLock(K, T, nut) {
-    const N = NUTS[nut] || NUTS.standard, px = REAR + 7, w = N.flats + NUT_SLOT.play, t = N.t + NUT_SLOT.play, far = w / 2, near = -60;
-    const bot = T.zb(px), top = bot + T.Ht, zc = bot + T.Ht / 2;
+     the vertical hole, 10 mm in from the top and the bottom, and one across the back hole, 10 mm in from the end.
+     Each slot ends square, where a square nut stops on its hole, with a point beyond for a hex nut's corner: a hex nut slides in flats
+     to the walls, so a corner leads, 1/sqrt(3) of its flats from its middle, and a flat end stopped it 0.3 mm short of its screw (the
+     owner, 2026-12-02, with hex nuts in square nuts' slots). Either nut then stops a little past its hole, so the screw draws it back
+     toward the mouth, the way it's free to go. Each mouth is chamfered to start the nut. */
+  function tailLock(K, T, nut, side) {
+    const N = NUTS[nut] || NUTS.hex, S = NUT_SLOT, px = REAR + 7, w = N.flats + S.across, t = N.t + S.thick, near = -60, c = S.mouth;
+    const bot = T.zb(px), top = bot + T.Ht, zc = bot + T.Ht / 2, tip = w / Math.sqrt(3), sh = tip / 2;
+    // a slot along y, its width along one axis (u) and its thickness along the other (v): its box and its hex end, and the mouth's
+    // chamfer, 45 degrees, from c out at the side face to nothing c in
+    const slot = (pt, u0, v0, v1) => {
+      const at = (u, y, v) => pt(u0 + u, y, v), hexEnd = [], mouth = [];
+      [v0, v1].forEach((v) => [[-w / 2, -sh], [0, -tip], [w / 2, -sh], [w / 2, sh], [0, tip], [-w / 2, sh]].forEach(([u, y]) => hexEnd.push(at(u, y, v))));
+      [[-side - 1, c + 1], [-side + c, 0]].forEach(([y, e]) => [[-w / 2 - e, v0 - e], [w / 2 + e, v0 - e], [w / 2 + e, v1 + e], [-w / 2 - e, v1 + e]].forEach(([u, v]) => mouth.push(at(u, y, v))));
+      const box = [];
+      [near, w / 2].forEach((y) => [[-w / 2, v0], [w / 2, v0], [w / 2, v1], [-w / 2, v1]].forEach(([u, v]) => box.push(at(u, y, v))));
+      return [K.hull(box), K.hull(hexEnd), K.hull(mouth)];
+    };
+    const flat = (u, y, v) => [u, y, v], standing = (u, y, v) => [v, y, u];   // lying flat: width along x; standing: width along z
     return [
       K.cylX(REAR - 1, 0, zc, M3_BOOM, px - REAR + 3),
-      K.box(px - w / 2, px + w / 2, near, far, top - NUT_SLOT.in - t, top - NUT_SLOT.in),
-      K.box(px - w / 2, px + w / 2, near, far, bot + NUT_SLOT.in, bot + NUT_SLOT.in + t),
-      K.box(REAR + NUT_SLOT.in, REAR + NUT_SLOT.in + t, near, far, zc - w / 2, zc + w / 2),
+      ...slot(flat, px, top - S.in - t, top - S.in),
+      ...slot(flat, px, bot + S.in, bot + S.in + t),
+      ...slot(standing, zc, REAR + S.in, REAR + S.in + t),
     ];
   }
 
@@ -7318,7 +7430,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     if (sec.i === 0) {
       // pins a mount. In the owner's clamp, the tail's holes and nuts turn and move to meet the clamp's own screws, which a
       // steeper tail tips a little in its socket
-      let lock = [K.cyl(REAR + 7, 0, -zz, M3_BOOM, 2 * zz), ...tailLock(K, T, opts.nut)];
+      let lock = [K.cyl(REAR + 7, 0, -zz, M3_BOOM, 2 * zz), ...tailLock(K, T, opts.nut, y)];
       const f = opts.clamp, px = REAR + 7, zc = T.zb(px) + T.Ht / 2;
       if (f) lock = lock.map((c) => K.at(K.turn(K.at(c, [-px, 0, -zc]), [0, f.turn, 0]), [f.screws[0], 0, f.screws[1]]));
       cuts.push(...lock);
@@ -7874,7 +7986,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const o = Object.assign({ bed: 256, scale: 1, mount: design.mount === "pod" ? "pod" : "mast" }, opts);
       return { o, sleeve: true, rods: [], sizes: { w: BOOM_W, h: TAIL_H }, sections: [], taper: { Ht: TAIL_H, m: 0, zb: () => -TAIL_H / 2 }, warnings: [], boom: 0, bed: YS.bedOf(o.bed), cornerPieces: null, onePiece: 0 };
     }
-    const o = Object.assign({ bed: 256, fit: FIT, scale: 1, allowance: 0, gauge: true, notches: true, label: true, brand: true, lengths: true, customText: "", mount: "mast", screws: false, pilot: SCREW.pilot, nut: "standard" }, opts);
+    const o = Object.assign({ bed: 256, fit: FIT, scale: 1, allowance: 0, gauge: true, notches: true, label: true, brand: true, lengths: true, customText: "", mount: "mast", screws: false, pilot: SCREW.pilot, nut: "hex" }, opts);
     const rods = rodsOf(design, o.fit), sizes = boomSizes(rods), warnings = [];
     sizes.front = design.front != null ? design.front : Math.max(FRONT, design.frontRoom || 0);      // design.front: exactly this far past the last rod (a two-beam hub ending where its stubs meet)
     sizes.capTop = !!design.capTop;      // a two-beam hub's top stops rising at the tail's height (planTaper)      // a two-beam hub ending at its driven element runs on past it, for its taper
@@ -8135,7 +8247,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const pin = design.hairpin && design.hairpin.length > 0 ? design.hairpin : null, cap = design.seriesC > 0 ? design.seriesC : 0;
     const stub = design.seriesStub && design.seriesStub.length > 0 ? design.seriesStub : null, cable = stub ? ((YS.CABLES || {})[stub.cable] || { name: stub.cable }).name : "";
     if (dip) L.push(`${design.name}: printing and building`, "", "NOT YET BUILT: a vertical dipole from this tab hasn't been printed, built or swept. Its arm is the tested boom's tail, coax tunnel and solder window, and the mast clamp is the tested one; the hairpin and capacitor match, the longer window and the arm itself are new.", "");
-    L.push(...(dip ? [] : [`${design.name}: printing and building`, ""]), ...(dip ? [] : ["TESTED: a boom from this tab has been printed in ASA, built into a working antenna and tuned, with its joint, gauge, check notches and screw holes, and the mast clamp, with the boom's tail (its nut slots and coax tunnel). NOT YET PRINTED: the other mounts, and the rod lengths written on the boom's side. Test-fit those before you rely on them.", ""]), "PRINTING", `The boom: 0.2 mm layers, 5 walls, 15% gyroid infill, in plain PETG or ASA, no supports.`, ...(o.mount === "mast" ? ["The mast clamp: ASA, 5 walls, 40-50% gyroid infill, a brim, lying on its keel as the file has it, no supports (below)."] : []), "Not carbon fiber filled filament: its fibers conduct, and around the rods they would detune the antenna and soak up power. Glass fiber filled should be fine for the antenna, but print a new coupon in it, as it shrinks differently.",
+    L.push(...(dip ? [] : [`${design.name}: printing and building`, ""]), ...(dip ? [] : ["TESTED: a boom from this tab has been printed in ASA, built into a working antenna and tuned, with its joint, gauge, check notches and screw holes, and the mast clamp, with the boom's tail (its nut slots and coax tunnel; the nut slots were loosened on 2026-12-02 and not reprinted yet). NOT YET PRINTED: the other mounts, and the rod lengths written on the boom's side. Test-fit those before you rely on them.", ""]), "PRINTING", `The boom: 0.2 mm layers, 5 walls, 15% gyroid infill, in plain PETG or ASA, no supports.`, ...(o.mount === "mast" ? ["The mast clamp: ASA, 5 walls, 40-50% gyroid infill, a brim, lying on its keel as the file has it, no supports (below)."] : []), "Not carbon fiber filled filament: its fibers conduct, and around the rods they would detune the antenna and soak up power. Glass fiber filled should be fine for the antenna, but print a new coupon in it, as it shrinks differently.",
       `X-Y hole compensation ${HOLE_COMP} mm for the boom and coupon: their holes are modelled for it and come out too small without it. A mount's fine with or without it.`,
       o.scale === 1 ? "Set your filament's shrinkage in the slicer, or the lengths will be short. For SUNLU ASA it's estimated at 99.65%, from a printed boom. Other brands differ." : `These are scaled ${(100 * o.scale).toFixed(2)}% across the bed for your printer's shrinkage. Leave the slicer's shrinkage at 100%.`, "");
     parts.forEach((p) => L.push(`${p.file}: ${p.size.map((v) => v.toFixed(1)).join(" x ")} mm. ${p.print}${p.placing ? " " + p.placing : ""}`));
@@ -8182,7 +8294,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     if (clamp) L.push("", "THE MAST CLAMP", clamp.owners
       ? "This is the clamp that was printed and tested, every fillet, with its socket cut to this boom's tail so the boom sits level. Put the boom in with TOP up: upside down it sits a few degrees off level, and its screws may not line up."
       : `This design's boom doesn't take the printed clamp (${design.polarization === "horizontal" ? "its rods are horizontal" : "its boom's tail or width is a different size"}), so this one is made here in the same shape: the same V, strap slots, screws and keel, without the printed one's small edge rounds. It hasn't been printed itself.`);
-    if (o.mount === "mast") L.push(MOUNTS.mast.print, `Before the boom goes in, push the three nuts (${(NUTS[o.nut] || NUTS.standard).name.toLowerCase()}) into the tail's slots from the screws' side, and run a screw through each to line it up. Then slide the tail in, and fit a short screw from the top and one from the bottom into the tail's nuts, or one long one straight through, and the back screw from the pole's seat into the nut in the tail's end. Strap it to the pole with two hose clamps through the curved slots, or through the extra exits into the V for a thin pole.`);
+    if (o.mount === "mast") L.push(MOUNTS.mast.print, `Before the boom goes in, push the three nuts (${(NUTS[o.nut] || NUTS.hex).name.toLowerCase()}) into the tail's slots from the screws' side, and run a screw through each to line it up. Then slide the tail in, and fit a short screw from the top and one from the bottom into the tail's nuts, or one long one straight through, and the back screw from the pole's seat into the nut in the tail's end. Strap it to the pole with two hose clamps through the curved slots, or through the extra exits into the V for a thin pole.`);
     const tun = plan.sizes.tunnel;
     if (driven && tun) L.push("", "THE COAX", `It runs in a tunnel ${tun.low ? `from the solder window's lower wall (there's no room behind the window for one that enters level at its middle), down and back at ${tun.deg} degrees` : `that enters the solder window level through the middle of its back wall, pointing straight at the feed point between the driven element's halves, then bends down and back at ${tun.deg} degrees`} and out through the boom's bottom face ${fmt1(driven.x - tun.x1)} mm behind the driven element${joints && plan.sections.findIndex((s) => driven.x >= s.x0 && driven.x <= s.x1) > 0 ? ", on the piece that holds it" : ""}. Being downhill from the bend, rain can't run up it into the solder, but water in the window's lower half can't drain out through it, so fill the window with silicone or fit its cap. Thread the coax up through it from below before soldering${tun.low ? "" : ": it comes out square to the window's back wall, ready to split to the two halves"}. Take it back under the boom to the mast with a drip loop below the exit. ${TUNNEL.d} mm across: made for RG316 (2.5 mm) or thinner. Seal round the coax at the bottom with neutral cure silicone.`);
     else if (driven && plan.sections[0].x1 >= driven.x) L.push("", "THE COAX", "There's no room for a tunnel down from the window, so it lies in the open groove along the boom's coax side, back to the rear end. Tape it in, and seal where it leaves the window with neutral cure silicone.");
@@ -8233,7 +8345,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return loading;
   }
 
-  Object.assign(YS, { PARTS: { MOUNTS, CAP, CAP_PRINT, windowCap, BRIM, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, LETTERS, JOINT,
+  Object.assign(YS, { PARTS: { MOUNTS, CAP, CAP_PRINT, windowCap, BRIM, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, NUT_SLOT, LETTERS, JOINT,
     // the fork-and-tongue joint's pieces, for another module's booms (src/twobeam-parts.js: a two-beam hub's arms)
     joint: { y: jointY, tongue, tongueOutline, fork, teardrop, hexUp, outerY, prongTipR }, screwHole, SCREW_RELIEF, BRIM }, planParts, buildParts, partsNotes, forkPiece, mastBehind, loadManifold, partPlacing: placing });
   // a vertical dipole's arm: the closest it can stand to a 42 mm mast's middle in the clamp, and the arm for a design
@@ -10969,8 +11081,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
             if (!best || v + 0.005 * -dL < best.swr + 0.005 * -best.dL) best = { dL, len, swr: v };
           }
         }
+        // GCARC is named only on GCARC's own design (the owner, 2026-12-02): elsewhere it means nothing to the builder
+        const gcarc = /GCARC/i.test(design.name || "") ? " That's how GCARC's Yagi is matched." : "";
         if (best && best.swr < Math.min(p.swr, run(s0, target).swr) - 0.1) out.push(make("trimpin", `File the driven element, and add a hairpin across the feed`,
-          "No new rods, as GCARC's Yagi is matched: the driven element filed a little short looks partly like a capacitor, and a hairpin across it cancels that and lifts its resistance to 50 ohm. Filing is for keeps; the hairpin can be bent shorter or longer on the VNA.",
+          "No new rods: the driven element filed a little short looks partly like a capacitor, and a hairpin across it cancels that and lifts its resistance to 50 ohm." + gcarc + " Filing is for keeps; the hairpin can be bent shorter or longer on the VNA.",
           { coil: 0, hairpin: pin(best.len) }, [pinAdd(best.len)], best.dL));
       }
       // both, where neither alone gets close: the hairpin for the resistance, the capacitor for what's left
@@ -12542,7 +12656,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     collinear: ["Sections: a collinear", "One section is the sleeve dipole. With two or three, the rod goes on up in sections joined end to end, and at each joint a short loop of copper wire, folded down beside the rod below, delays the current so each section's runs in step with the one below. They add toward the horizon: a flatter beam that reaches further level, and less goes up and down. Two sections give about 4.7 dBi, three about 5.7, against a dipole's 2.2. The sections are longer than a half wave and the loops shorter than a quarter wave, which the model found best; a quarter-wave loop, the textbook's, turns the section above against the one below. The loops are modelled as real wire, so their nearness to the rod is in, and their wire's thickness and spacing matter nearly as much as their length. It's matched tight at your target and looser across the band: a node stays on one channel. Not built yet: the joints and loops aren't tried."],
     sleeve: ["Where the dipole goes", "On an arm out from the mast, the dipole stands beside it, on the boom's own printed parts, and a metal mast makes its pattern lopsided: the Design tab shows how much. On top of a mast or of the node pod, it's a sleeve dipole: the lower half is a brass tube with the coax up its middle, soldered to the tube's top at the feed, and a printed hub there holds the rod above, the tube and the match. The tube's length is a quarter wave of the line inside it, so it chokes off current that would otherwise run down the outside of the coax and make the coax part of the antenna. Nothing is beside it, so it's round; what's under it, the mast or the pod, isn't in the model. Use a ferrite choke on the coax below as well."],
     round: ["Round it", "How even the dipole is all round it: the gain in its strongest direction over its weakest, with the rod upright. A lone dipole is within a fraction of a dB. A metal mast beside it makes it lopsided, as it reflects; the further away, the less, though it never quite goes."],
-    coil: ["A coil or a hairpin across the feed", "Off unless you tick it: Yagi Studio's own designs set the spacing so the driven element matches on its length alone, and don't need one. A coil or a hairpin soldered from one half of the driven element to the other, beside the coax, is a hairpin (or beta) match. With the driven element cut a little short, the antenna looks partly like a capacitor, and this cancels that and lifts the resistance toward 50 ohm. It lets the rods be spaced for gain and front-to-back and the match be fixed afterwards. GCARC's 915 MHz Yagi uses a coil: one turn of 22 AWG wire, 1/4 in across, about 15 nH. A hairpin is the same thing as a U of wire, its length from the rods to the bend setting it: 22 AWG with its legs 5 mm apart, about 13 mm long, does what GCARC's coil does, and it's easy to bend shorter or longer on the VNA. The Tune tab offers one for an antenna that's already built, where it can save new rods. It's modelled as an ideal coil, or a shorted two-wire line, without its loss, and it doesn't change gain or the pattern. The NEC and YagiCAD files leave it out."],
+    coil: ["A coil or a hairpin across the feed", "Off unless you tick it: Yagi Studio's own designs set the spacing so the driven element matches on its length alone, and don't need one. A coil or a hairpin soldered from one half of the driven element to the other, beside the coax, is a hairpin (or beta) match. With the driven element cut a little short, the antenna looks partly like a capacitor, and this cancels that and lifts the resistance toward 50 ohm. It lets the rods be spaced for gain and front-to-back and the match be fixed afterwards. A coil of one turn of 22 AWG wire, 1/4 in across, is about 15 nH. A hairpin is the same thing as a U of wire, its length from the rods to the bend setting it: 22 AWG with its legs 5 mm apart, about 13 mm long, does what that coil does, and it's easy to bend shorter or longer on the VNA. The Tune tab offers one for an antenna that's already built, where it can save new rods. It's modelled as an ideal coil, or a shorted two-wire line, without its loss, and it doesn't change gain or the pattern. The NEC and YagiCAD files leave it out."],
     metal: ["The rods' metal", "Any of these works. On the 10 dBd DuvYagi at 910 MHz, with every rod the same metal, the model gives 10.16 dBd in copper, 10.15 in aluminium, 10.12 in brass and 9.93 in stainless steel (10.20 if the metal had no loss), so copper, aluminium and brass are alike and stainless costs about 0.2 dB. Aluminium is light, cheap and easy to cut, but solder won't take to it without special flux, so the driven element is often brass, which solders easily. Copper conducts best and solders well, but it's soft and bends easily, and it darkens outdoors, which doesn't matter at these frequencies. Stainless steel is stiff and doesn't corrode, but it conducts poorly and is hard to solder. Stainless here means stainless steel; plain or galvanized steel conducts better, and isn't offered. Ideal is a metal with no loss at all, only for comparing."],
     cap: ["A capacitor in series at the feed", "Off unless you tick it: trimming the driven element does the same job, and a capacitor at 915 MHz is a fiddly part. A small capacitor between the coax's centre wire and its half of the driven element takes reactance off, as if the element were shorter: a driven element that's a little long can be put right without filing. With a coil or hairpin across the feed it makes an L network, which can match a resistance other than 50 ohm. Use a C0G (NP0) chip capacitor, 0603 or 0805, with the shortest leads you can: at these frequencies a lead's few millimetres matter. The Tune tab offers one for an antenna that's already built. It's modelled as an ideal capacitor. The NEC and YagiCAD files leave it out."],
     wire: ["The coax's leads in the gap", "The model treats each half of the driven element as full thickness right up to the gap. Really, the coax's thin centre wire and braid carry the current across those few millimetres, the centre wire to one half and the braid to the other, which adds a little inductance: about 9 ohm at 910 MHz for a 3 mm gap. Nothing connects the two halves; this is only about the thin leads that feed them. Tick it for a split driven element fed directly by coax, and set the size to your coax's centre wire (0.3 mm for RG178). It changes the match, so a real driven element finishes a little shorter than a model without it expects. Gain doesn't change. Keep the leads short: bare wire longer than the gap adds more, especially if it sticks out sideways. It comes from a model of the rod's real shape, not from a measurement."],
@@ -15991,7 +16105,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   }
 
   /* ==================== 3D print: the boom, a mount and a coupon, from the design on screen ==================== */
-  const PRINT = { mount: "mast", nut: "standard", fit: YS.PARTS.FIT, gauge: true, notches: true, label: true, brand: true, lengths: true, pilot: YS.PARTS.SCREW.pilot, useBar: false, result: null, key: "", shown: 0, busy: false, status: "", yaw: -0.7, pitch: 0.6, pod: Object.assign({}, YS.POD.OPTIONS), radome: "none" };
+  const PRINT = { mount: "mast", nut: "hex", fit: YS.PARTS.FIT, gauge: true, notches: true, label: true, brand: true, lengths: true, pilot: YS.PARTS.SCREW.pilot, useBar: false, result: null, key: "", shown: 0, busy: false, status: "", yaw: -0.7, pitch: 0.6, pod: Object.assign({}, YS.POD.OPTIONS), radome: "none" };
 
   /* The printer's size, kept with the guide's settings. One stored number, from before there were three, means that much each way. */
   function bedNow() {
@@ -16039,7 +16153,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
             <p class="note" id="p-tested-sleeve" hidden><span class="exp-badge">Experimental</span> <b>A sleeve dipole: not built yet.</b> Its hub, its cap or the pod's insert for it haven't been printed or built. Its model is checked against a full-surface model of its stepped rod, but the choke is taken as perfect and what's under it isn't in the model. Sweep it before you trust it.</p>
             <p class="note" id="p-tested-colin" hidden><span class="exp-badge">Experimental</span> <b>A collinear: not built yet.</b> Its hub, its joints and its cap or insert haven't been printed or built. Its model, the rods and stubs as one wire, is checked against nec2++ where nec2++ holds, but the choke is taken as perfect and what's under it isn't in the model. Sweep it before you trust it.</p>
             <p class="note" id="p-tested-dipole" hidden><span class="exp-badge">Experimental</span> <b>A dipole's arm: not built yet.</b> Its tail, coax tunnel and solder window are the tested boom's, and the mast clamp is the tested one, and the arm itself has been printed (it printed well), but the dipole on it, with its longer window and the hairpin and capacitor match, hasn't been built or swept. Sweep it before you trust it.</p>
-            <p class="note" id="p-tested"><span class="pill good">Boom printed and tested</span> A boom from this tab has been printed in ASA, built into a working antenna and tuned: the tapered boom, the fork-and-tongue joint, the gauge, the check notches and the screw holes. <span class="pill good">Mast clamp printed and tested</span> So is the boom's tail that goes in it, with its nut slots and coax tunnel. <span class="pill warn">Other mounts not yet</span> The painter pole arm, hand grip and tripod mount haven't been printed, nor have the rod lengths on the boom's side. Test-fit those before you rely on them.</p>
+            <p class="note" id="p-tested"><span class="pill good">Boom printed and tested</span> A boom from this tab has been printed in ASA, built into a working antenna and tuned: the tapered boom, the fork-and-tongue joint, the gauge, the check notches and the screw holes. <span class="pill good">Mast clamp printed and tested</span> So is the boom's tail that goes in it, with its nut slots and coax tunnel (the nut slots were loosened on 2026-12-02 and not reprinted yet). <span class="pill warn">Other mounts not yet</span> The painter pole arm, hand grip and tripod mount haven't been printed, nor have the rod lengths on the boom's side. Test-fit those before you rely on them.</p>
             <p class="note">Makes printable files from the design on the Design tab, here on your device.</p>
             <div>${bedFields("p")}</div>
             <p id="p-pieces" role="status" style="font-weight:600"></p>
@@ -16704,6 +16818,347 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
+ * Yagi Studio app: Quick Build, for people who want an antenna that's known to work rather than a design of their own (the
+ * owner's wish, 2026-11-30: the full studio is too much for them). Pick one of the two DuvYagis that have been printed, built
+ * and swept, then follow numbered steps: get the parts, print, check the print, cut the rods, put it together, mount it, and
+ * an optional tune.
+ *
+ * Nothing here is its own copy: the lengths and spacing come from the presets (src/rf.js), and the files from the 3D print
+ * tab's buildParts (src/parts.js) at the settings the tested builds used, so a change to the boom reaches Quick Build too.
+ * The photos (src/quick/, scrubbed of all metadata) are of a similar build, a 6-element 915 MHz Yagi made for a colleague.
+ * They sit beside the page in the web app and the Android app; the single-file page fetches them from the public site.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS, A = YS.app, S = A.S;
+  const { $, $$, esc } = A;
+
+  /* What isn't in the presets: how often each was built, what it measured, and its pattern. */
+  const BUILDS = {
+    ten: { preset: "duvyagi", name: "10 dBd", long: "DuvYagi 10 dBd", gain: 10, beam: "about 50° wide", built: "Built 3 times",
+      tested: "Built three times. Swept: SWR 1.35 at 910.525 MHz, through 270 mm of RG178.", bed: "256 x 256 mm, the rear piece laid corner to corner" },
+    eight: { preset: "duvyagi8", name: "8 dBd", long: "DuvYagi 8 dBd", gain: 8, beam: "about 60° wide", built: "Built twice",
+      tested: "Built twice. Swept: SWR 1.18 and 1.46 at 910.525 MHz, both used as they were.", bed: "256 x 256 mm, straight" },
+  };
+  const ALLOWANCE = 4;      // mm, added to the driven element in all, as the 3D print tab's gauge and labels have it and every tested build was cut
+  const KERF = 1.5;         // mm lost to each cut, for how many rods the stock takes
+  const BRASS = 304.8;      // mm, a 12 in brass rod
+  const INCH = { 152: 6, 203: 8, 254: 10, 305: 12 };      // stock lengths offered for the aluminum, mm: inches
+  /* The 3D print tab's settings for these files: the owner's 256 mm bed, corner to corner (the 10 dBd's rear piece needs it),
+     hex nuts in the tail, M3 screws holding the rods, and full-size files, since the slicer's shrinkage setting does the scaling. */
+  const OPTS = (d) => ({ bed: { x: 256, y: 256, z: 256, corner: true }, scale: 1, fit: YS.PARTS.FIT, allowance: ALLOWANCE, gauge: true, notches: true,
+    label: true, brand: true, lengths: true, customText: d.boomText || "", mount: "mast", nut: "hex", screws: true, pilot: YS.PARTS.SCREW.pilot,
+    pod: Object.assign({}, YS.POD.OPTIONS), radome: "none" });
+  const SITE = "https://duvdivan.github.io/yagi-studio/";
+
+  const Q = Object.assign({ pick: "eight", stock: 305, done: {} }, A.storage.read().quick || {});
+  const save = () => A.storage.write({ quick: { pick: Q.pick, stock: Q.stock, done: Q.done } });
+  const made = {};          // the print files, made once for each antenna: { result, design } or { busy } or { error }
+
+  /* Each antenna from its preset: the rods by name, the boom as the 3D print tab plans it. */
+  const info = {};
+  function antenna(k) {
+    if (info[k]) return info[k];
+    const b = BUILDS[k], d = YS.PRESETS[b.preset](), els = d.elements.slice().sort((p, q) => p.x - q.x);
+    d.screws = true;
+    let dn = 0;
+    const rods = els.map((e) => ({ name: e.type === "reflector" ? "R" : e.type === "driven" ? "DE" : "D" + (++dn), x: e.x - els[0].x, L: e.L, driven: e.type === "driven" }));
+    const plan = YS.planParts(d, OPTS(d));
+    return (info[k] = Object.assign({ key: k, design: d, rods, gap: d.gap, printLen: Math.round(plan.boom), pieces: plan.sections.length }, b));
+  }
+  const de = (a) => a.rods.find((r) => r.driven);
+  const half = (a) => ((de(a).L + ALLOWANCE - a.gap) / 2).toFixed(1);       // each driven half, as guide.js and the boom's labels give it
+  const alu = (a) => a.rods.filter((r) => !r.driven).map((r) => r.L);
+  /* how many stock rods the aluminum takes: longest first, each sharing a rod with the longest that still fits */
+  function sticks(lens, L) {
+    const left = [...lens].sort((p, q) => q - p);
+    let n = 0;
+    while (left.length) {
+      let room = L - left.shift();
+      n++;
+      for (let i = 0; i < left.length; i++) if (left[i] + KERF <= room) { room -= left[i] + KERF; left.splice(i--, 1); }
+    }
+    return n;
+  }
+
+  /* Photos: their captions double as alt text. In the web and Android apps they sit beside the page; elsewhere they come from
+     the public site, and with no internet the caption stays. */
+  const photoBase = root.ysWeb || root.ysNative ? "quick/" : SITE + "quick/";
+  const shot = (f, cap, wide) => `<figure${wide ? ' class="qb-wide"' : ""}><img src="${photoBase}${f}.jpg" alt="${esc(cap)}" loading="lazy" data-cap><figcaption>${esc(cap)}</figcaption></figure>`;
+  const todo = (what) => `<figure><div class="qb-todo"><span><b>Photo to come</b>${esc(what)}</span></div></figure>`;
+  const shots = (...xs) => `<div class="qb-shots">${xs.join("")}</div>`;
+  const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+
+  /* Each antenna seen from above, to scale, the driven element in the marker's orange. */
+  function drawFig(a, el) {
+    const W = el.clientWidth || 300, H = el.clientHeight || 170, mx = 34, top = 18, bot = 22;
+    const k = (W - 2 * mx) / 400, ky = (H - top - bot) / 170, cy = top + (H - top - bot) / 2, boom = a.rods[a.rods.length - 1].x;
+    const x = (v) => mx + (v + 10) * k;
+    let s = `<rect x="${x(-32)}" y="${cy - 4}" width="${(boom + 42) * k}" height="8" rx="3" class="qb-boom"/>`;
+    a.rods.forEach((r, i) => {
+      const h = r.L * ky / 2;
+      if (r.driven) s += `<line x1="${x(r.x)}" x2="${x(r.x)}" y1="${cy - h}" y2="${cy - 2}" class="qb-de"/><line x1="${x(r.x)}" x2="${x(r.x)}" y1="${cy + 2}" y2="${cy + h}" class="qb-de"/>`;
+      else s += `<line x1="${x(r.x)}" x2="${x(r.x)}" y1="${cy - h}" y2="${cy + h}" class="qb-rod"/>`;
+      if (W > 330 || i % 2 === 0 || i === a.rods.length - 1) s += `<text x="${x(r.x)}" y="${cy - h - 5}" text-anchor="middle">${r.name}</text>`;
+    });
+    s += `<text x="${x(boom) + 10}" y="${cy + 4}">→</text>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${a.long} seen from above, to scale">${s}</svg>`;
+  }
+
+  function template() {
+    return `
+    <div class="qb" id="view-quick">
+      <div class="qb-wrap">
+        <h1>Build a tested antenna</h1>
+        <p class="qb-lede">Two Yagis for MeshCore US (910.525 MHz) that have been printed, built and measured. Pick one, print it, cut the rods to the lengths shown, and it works as it is. Tuning with a NanoVNA at the end is optional.</p>
+        <p class="qb-note qb-narrow">The photos come from a similar build: a 6-element Yagi for 915 MHz, made for a colleague. The steps are the same, but its rods' lengths and spacing differ from these two antennas. Tap a photo to enlarge it.</p>
+        <div class="qb-picks" id="qb-picks"></div>
+        <div class="qb-main">
+          <ol class="qb-steps" id="qb-steps"></ol>
+          <aside class="qb-aside" id="qb-summary"></aside>
+        </div>
+        <p class="qb-foot">The lengths, spacing and files come from the same presets as Open in the full studio: DuvYagi 10 dBd (as built) and DuvYagi 8 dBd. For another frequency, another gain or a design of your own, use the full studio's tabs.</p>
+      </div>
+      <div class="qb-lb" id="qb-lb" hidden role="dialog" aria-modal="true" aria-label="Photo"><figure><img alt=""><figcaption></figcaption></figure></div>
+    </div>`;
+  }
+
+  function renderPicks() {
+    $("#qb-picks").innerHTML = Object.keys(BUILDS).map(antenna).map((a) => `
+      <button class="qb-pick" data-k="${a.key}" aria-pressed="${a.key === Q.pick}">
+        <h2>${a.name} <span class="qb-tag">${a.built}</span></h2>
+        <div class="qb-fig" data-fig="${a.key}"></div>
+        <div class="qb-facts">
+          <div><b>${a.rods.length}</b><span>rods</span></div>
+          <div><b>${a.printLen} mm</b><span>printed boom</span></div>
+          <div><b>${a.pieces}</b><span>${a.pieces > 1 ? "pieces" : "piece"}</span></div>
+          <div><b>${a.beam.replace("about ", "")}</b><span>beam</span></div>
+        </div>
+        <p class="qb-why">${a.tested}</p>
+      </button>`).join("");
+    drawFigs();
+  }
+  const drawFigs = () => $$("#view-quick [data-fig]").forEach((el) => drawFig(antenna(el.dataset.fig), el));
+
+  function steps(a) {
+    const al = alu(a), n = sticks(al, Q.stock), packs = Math.floor(20 / n), h = half(a), halves = Math.floor((BRASS + KERF) / (+h + KERF));
+    const screws = al.length + 2, joint = a.pieces > 1;
+    const cut = a.rods.map((r, i) => r.driven
+      ? `<tr class="qb-de-row"><td>DE, driven</td><td class="qb-n">${h} mm</td><td>each of two halves, brass</td></tr>`
+      : `<tr><td>${r.name}</td><td class="qb-n">${r.L.toFixed(1)} mm</td><td>${i === 0 ? "reflector, the longest" : "director"}, aluminum</td></tr>`).join("");
+    return [
+      { t: "Get the parts", b: `
+        <ul>
+          <li><b>Aluminum rod, 3 mm</b>: ${al.length} pieces. Listings often say "1/8 in (3 mm)": what matters is that it measures 3.00 mm, so check one with calipers. True 1/8 in (3.18 mm) won't fit the holes.
+            <div>Stock length: <span class="qb-seg" id="qb-seg">${Object.keys(INCH).map((s) => `<button data-s="${s}" aria-pressed="${Q.stock === +s}">${INCH[s]} in</button>`).join("")}</span></div>
+            <div class="qb-note">${Q.stock === 152 ? "6 in (152 mm) is too short for the reflector and the longest directors." : `With ${INCH[Q.stock]} in (${Q.stock} mm) rods you need <b>${n}</b>, so a pack of 20 makes ${packs} of these antennas.${Q.stock < 305 ? " At this length each rod takes a piece of its own. On 12 in (305 mm) stock some pieces take two rods, so less goes to waste." : ""}`}</div>
+            <div>What the builds used: ${link("https://www.amazon.com/dp/B0BTYN3XMN", 'Feelers 6061 aluminum round rod, "1/8 in (3 mm)", 20 pcs')}, in 12 in (305 mm) lengths. That length isn't sold there now, only 6 and 8 in, and shorter rods waste more. So look for 12 in stock, from them or another seller.</div></li>
+          <li><b>Brass rod, 1/8 in (3.175 mm), 12 in</b>, for the driven element's two ${h} mm halves. One rod gives ${halves >= 4 ? "four, enough for two antennas" : `${halves}: one antenna's pair and a spare`}. Brass takes solder; aluminum doesn't.
+            <div>What the builds used: ${link("https://www.amazon.com/dp/B0DM6GH4R5", "LRVOJUY solid brass rod, 1/8 x 12 in, 10 pcs")}, which measures a true 1/8 in.</div></li>
+          <li><b>Screws and nuts</b>: ${screws} M3 x 8 screws for the rods, 2 M3 x 16 and 1 M3 x 30 for the mount, 3 M3 hex nuts for the tail (the slots take square ones too)${joint ? ", and 2 M3 x 20 bolts with nuts for the boom's joint" : ""}.
+            <div>Recommended: ${link("https://www.amazon.com/dp/B0FGV5FCBN", "M3 socket head screw assortment, 6 to 30 mm, 1120 pcs")}. It had every screw these builds need.</div></li>
+          <li><b>Coax</b>: RG316 or RG178, with the connector your node takes (SMA or U.FL). About 250 to 300 mm.
+            <div>What the builds used: ${link("https://www.amazon.com/dp/B092Z88R2T", "RG316 jumper, SMA male to SMA male, 50 cm, 3 pcs")}, each cut in half. Each half (250 mm) makes one antenna, with its plug ready for the node.</div></li>
+          <li><b>For the mast</b>: 2 hose clamps, bands up to 15 mm wide. UV-resistant zip ties could work too.</li>
+          <li><b>Neutral-cure silicone</b>, the electronics-safe kind (not the vinegar-smelling kind, which eats brass), to seal the solder window and where the coax leaves the boom.
+            <div>What the builds used: ${link("https://www.amazon.com/dp/B0063U2RT8", "ASI 388 Clear Electronic Grade Silicone, 2.8 oz squeeze tube")}, made to be safe on brass and copper.</div></li>
+          <li><b>Solder</b>, and a little flux if yours has no core.</li>
+          <li><b>CA glue</b> (super glue), if you'd like the rods fixed for good. Optional.</li>
+        </ul>
+        <p><b>Tools:</b> calipers; small flush cutters for the aluminum; heavy wire cutters for the brass; a file; a multimeter that beeps for continuity; a soldering iron and a clip to keep its heat off the plastic; eye protection; fine sandpaper.</p>
+        <div>What the builds used for the aluminum: ${link("https://www.amazon.com/dp/B0FGXNMZNS", "5 in micro flush cutters, 2 pack")}. They won't cut the brass.</div>
+        <p><b>Optional:</b> a NanoVNA, to measure your antenna and fine-tune it. The builds so far worked as cut without it.</p>
+        <div>What the builds used: ${link("https://www.amazon.com/dp/B08XNNVGM5", "AURSINC NanoVNA-H, 9 kHz to 1.5 GHz")}.</div>` },
+      { t: "Print it", b: `
+        <p><b>First, measure your filament's shrinkage.</b> Plastic shrinks as it cools, and that moves every rod's hole. Print the 100 mm test bar flat, in the filament you'll use, with the slicer's shrinkage at 100%. Let it cool fully, then measure its length with calipers. Enter that as the filament's shrinkage in the slicer: a bar that measures 99.65 mm means 99.65%. That's what generic ASA came to on a Bambu X2D. Yours will differ, so measure it.</p>
+        <p>Then print the hole coupon, on the same plate as the boom. Then the boom${joint ? "'s two pieces" : ""}, the solder window's cap, and the mast mount.</p>
+        <ul>
+          <li>ASA is best, as it stands up to sun. PETG works too. Not carbon fiber filament: it conducts and spoils the antenna.</li>
+          <li>Boom and mount: 0.2 mm layers, 5 walls, 40% infill, the Arachne wall generator.</li>
+          <li>Supports: yes for the solder window. It's a little support, and the cap covers the window, so its finish doesn't matter. The slicer may also want supports for the nut slots at the back. They don't need any.</li>
+          <li>Brim: none needed for the boom. The mount may like one, but it isn't required.</li>
+          <li>In the slicer: X-Y hole compensation 0.125 mm.</li>
+        </ul>
+        <p>Needs a bed of ${a.bed}. For a smaller printer, open this antenna in the full studio's 3D print tab, which splits the boom to suit.</p>
+        <div class="qb-files" id="qb-files"></div>` },
+      { t: "Check the print", b: `
+        <p>Try a rod in the coupon's holes: it should slide in snugly without forcing. Then set your calipers in the two notches on the boom's top: they should read 100.00 mm, within 0.15. If not, the shrinkage setting is off: fix it and print again. It doesn't only put the gauge's marks off. It moves the rods' holes too, so the spacing between the rods would be off, and the spacing is part of the design.</p>` },
+      { t: "Cut the rods", b: `
+        <p>Lay each rod in the V on the boom's top, its end against the wall by the 0, and cut at the middle of its mark. The gauge gets you close. For the closest match, cut a little long, then measure each rod with calipers and file it to length: the build in these photos came within 0.1 mm of every length. Each length is also written on the boom's side, beside its hole.</p>
+        <p><b>Aluminum:</b> small flush cutters start the cut exactly where you put them. One face of their jaws cuts flat: turn that face toward the piece you're keeping, so its end comes out flat. Wear eye protection, because the cut-off piece can fly.</p>
+        <p><b>Brass:</b> flush cutters won't cut it. Use heavy wire cutters, then file the ends flat.</p>
+        <div class="qb-scroll"><table class="qb-table"><thead><tr><th>Rod</th><th>Cut to</th><th></th></tr></thead><tbody>${cut}</tbody></table></div>
+        <p class="qb-note">The driven element's halves come to ${(de(a).L + ALLOWANCE).toFixed(1)} mm tip to tip with the 3 mm gap, ${ALLOWANCE} mm more than the model's ${de(a).L.toFixed(1)}, as the boom's gauge and labels have them. Every tested build was cut that way and came out under SWR 1.5 as it was. With a NanoVNA you can trim it (step 7). Without one, leave it.</p>
+        ${shots(
+          todo("A rod in the gauge's V, ready to cut"),
+          shot("rods_cut", "The aluminum rods, cut."),
+          shot("calipers", "Checking a rod with calipers: 134.98 mm, for a 135.0 mm design length."))}` },
+      { t: "Put it together", b: `
+        ${joint ? "<p>Slide the boom's tongue into its fork and bolt it, just snug.</p>" : ""}
+        ${shots(shot("labels", "Each rod's name is printed on the boom's side, beside its hole. Check it before each rod goes in."))}
+        <p class="qb-sub">1. The driven element first</p>
+        <p>Do the two brass halves before any other rod, while the window is easy to reach. Thread the coax up its tunnel from the boom's bottom face, so it comes out in the window. Tin both brass halves and the coax, slide the halves in with a 3 mm gap, and solder with a clip on each rod to keep heat off the plastic.</p>
+        ${shots(
+          shot("coax_strip", "The coax pulled out through the window, its end stripped."),
+          shot("coax_tin", "The braid twisted into one lead and tinned, beside the centre wire."),
+          shot("solder_clip", "Soldering, with a clip on the brass to carry the heat away from the plastic."),
+          shot("joint_done", "Done: the centre wire on one half, the braid on the other, and a gap between them."))}
+        <p>Then check it with a multimeter's continuity (beep) setting. The connector's centre pin to the half with the centre wire should beep. The connector's outer shell to the other half should beep too.</p>
+        <p class="qb-sub">2. Then the other rods</p>
+        <p>Push each aluminum rod through its hole, longest at the back, and turn its screw in loosely. To centre it, measure with calipers from each end of the rod to the screw: the distance is short enough for them. Slide the rod until both sides read the same, then turn the screw in until it presses on the rod. Do the same for the driven element's two screws, keeping its gap in the middle of the window.</p>
+        <p>Once every rod is screwed down, check again that the two brass halves don't connect: the centre pin to the outer shell must not beep. A stray strand of braid, or a half pushed across the gap, would short the feed.</p>
+        <p class="qb-sub">3. Seal it</p>
+        <p>If the cap's corners curled up as it printed, rub them flat on sandpaper laid on a flat surface. Fill the solder window with neutral-cure silicone and press the cap in. Seal round the coax where it comes out of the boom's bottom face too. Give it a day to cure.</p>
+        ${shots(
+          todo("Silicone in the window, before the cap goes on"),
+          shot("cap", "The cap pressed into the window, held by a small clamp while the silicone cures."))}` },
+      { t: "Mount it", b: `
+        <p>Push the nuts into the boom's tail, slide the tail into the mount with TOP up, fit the screws, and strap the mount to the mast with the hose clamps (or UV-resistant zip ties). Rods vertical for MeshCore. Point the front, the shortest rod's end, at where you want to reach. Keep the coax from running back along the boom across the reflector: on one build that raised the SWR from 1.18 to about 1.4 (see step 7).</p>
+        ${shots(
+          shot("tail_nuts", "The three nuts pushed into their slots in the tail."),
+          todo("The tail sliding into the mount"),
+          shot("clamp", "The back of the mount: the two hose clamps go through these slots."))}
+        ${shots(shot("finished", "Finished. This is the similar build, the 6-element 915 MHz Yagi made for a colleague: yours will have its own rod lengths and spacing.", true))}
+        <div class="qb-note qb-warn">On a roof or a mast: look up and stay well clear of power lines, ground the mast and coax as your local rules require, check permits, and don't raise it in wind or storms.</div>` },
+      { t: "Tune it (optional)", b: `
+        <p>Every one swept so far came out with SWR under 1.5 as cut. With a NanoVNA you can check yours: calibrate at the end of your coax over 850 to 970 MHz, the range you'll sweep (the screen then shows C, not C*), sweep, and the Tune tab says which rod to trim, if any. Under 1.5 at 910.525 MHz is good.</p>
+        ${shots(
+          shot("swr_screen", "A sweep of the similar build: SWR 1.42 at its 915 MHz target, fine to use as it is. The little step at 900 MHz is the NanoVNA, not the antenna: the C* at the screen's left edge means its calibration was made over another range. Calibrating over the sweep's range at the end of your coax takes it away."),
+          shot("verdict", "The Tune tab on its best sweep, SWR 1.18: nothing worth trimming, so it says to leave it."))}
+        <div class="qb-note">The Tune tab may also say your driven element "acts" a few millimetres shorter than you entered. It has said so on every build so far, even with the brass cut a hair long. The likely cause is the measurement, not the rods, though that isn't proven yet. Current on the outside of the coax, a hand near the cable, and a calibration made over another range (C* on the screen) all push that figure. Go by the Tune tab's recommendation and your SWR, not that one figure.</div>
+        <p class="qb-sub">Where it is changes what you see</p>
+        <p>Everything near the antenna changes the sweep, not only its rods. Lying flat on a table, the same antenna read SWR 3.36 at 915 MHz, and its lowest point moved down to about 887 MHz. Nothing was wrong with it.</p>
+        ${shots(
+          shot("on_table", "The same antenna lying on a table: a misleading place to sweep."),
+          shot("table_vna", "Its sweep there: SWR 3.36 at 915 MHz, the valley down near 887 MHz."))}
+        <p>The coax counts too. Held up and clear, this one read SWR 1.18 to 1.20 at 915 MHz with the cable pulled a little forward, away from the reflector, as it left the boom. With the cable run back across the reflector, it read about 1.4.</p>
+        ${shots(
+          shot("coax_fwd", "Cable pulled forward, away from the reflector: SWR 1.20 at 915 MHz."),
+          shot("coax_back", "Seconds later, the cable run back across the reflector: SWR 1.41."))}
+        <p>So sweep it held up, rods vertical, at least 1 m from people, walls and furniture, with the coax kept off the rods. If a reading looks wrong, move the antenna or the cable and sweep again before you cut anything.</p>
+        <div class="row qb-btns"><button class="btn primary" data-open="tune">Open ${esc(a.long)} in the Tune tab</button><button class="btn" id="qb-cal">How to calibrate the NanoVNA</button></div>
+        <p class="qb-note">The Tune tab opens this antenna in the full studio, in place of the design you had open there. Undo brings that back.</p>` },
+    ];
+  }
+
+  function render() {
+    const a = antenna(Q.pick), list = steps(a), d = Q.done[Q.pick] || {}, count = list.filter((_, i) => d[i]).length;
+    $("#qb-steps").innerHTML = list.map((s, i) => `
+      <li class="qb-step${d[i] ? " done" : ""}"><div class="qb-num">${i + 1}</div>
+        <h3>${s.t}<label><input type="checkbox" data-i="${i}" ${d[i] ? "checked" : ""}> Done</label></h3>
+        <div class="qb-body">${s.b}</div></li>`).join("");
+    $("#qb-summary").innerHTML = `
+      <h4>${a.long}</h4>
+      <div>${count} of ${list.length} steps done</div>
+      <div class="qb-bar"><i style="width:${100 * count / list.length}%"></i></div>
+      <dl><dt>Gain</dt><dd>${a.name}, about ${Math.pow(10, a.gain / 20).toFixed(1)} x a dipole's range</dd><dt>Beam</dt><dd>${a.beam}</dd><dt>Frequency</dt><dd>910.525 MHz, MeshCore US</dd>
+      <dt>Rods</dt><dd>${a.rods.length}, on a ${a.printLen} mm boom</dd><dt>Prints</dt><dd>${a.pieces} boom ${a.pieces > 1 ? "pieces" : "piece"}, cap, mount, coupon</dd><dt>Measured</dt><dd>${a.tested.split(": ")[1]}</dd></dl>
+      <p class="qb-why">For another frequency, a different gain or your own changes:</p>
+      <div class="row" style="margin-top:6px"><button class="btn" data-open="design">Open it in the full studio</button></div>`;
+    renderFiles();
+  }
+
+  /* Step 2's files: the test bar at once; the rest made on asking, as the 3D print tab makes them, which takes a few seconds. */
+  function renderFiles() {
+    const host = $("#qb-files");
+    if (!host) return;
+    const m = made[Q.pick], R = m && m.result;
+    const rows = [`<tr><td>Test bar, 100 mm<div class="qb-note">Print it first, flat, to measure your filament's shrinkage.</div></td><td><button class="btn small" data-bar>Download</button></td></tr>`]
+      .concat(R ? R.parts.map((p, i) => `<tr><td>${esc(p.name)}<div class="qb-note">${p.size.map((v) => v.toFixed(0)).join(" x ")} mm${p.placing ? ". " + esc(p.placing) : ""}</div></td><td><button class="btn small" data-part="${i}">Download</button></td></tr>`) : []);
+    host.innerHTML = `
+      <table class="qb-table qb-filetable"><tbody>${rows.join("")}</tbody></table>
+      ${R ? `<div class="row qb-btns"><button class="btn primary" id="qb-all">Download everything</button>${A.binaryOK() ? '<button class="btn" id="qb-3mf">One 3MF of the parts</button>' : ""}<button class="btn" id="qb-notes">The build notes</button></div>
+        <p class="qb-note">Print-ready STL files, lying as they print. The build notes give each part's settings and the hardware.</p>`
+        : `<div class="row qb-btns"><button class="btn primary" id="qb-make" ${m && m.busy ? "disabled" : ""}>Make the boom, cap, mount and coupon</button></div>
+        <p class="qb-note">${m && m.busy ? "Making the files…" : m && m.error ? "That didn't work: " + esc(m.error) : "They're made here, on your device, in a few seconds."}</p>`}`;
+    $("[data-bar]", host).onclick = () => A.download("calibration-bar-100mm.stl", YS.meshToStl(YS.buildBar().mesh, "test-bar"), "model/stl");
+    if (!R) { $("#qb-make", host).onclick = () => make(Q.pick); return; }
+    const one = (p) => A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl");
+    const base = m.design.name.replace(/[^\w-]+/g, "_");
+    const notes = () => A.download(`${base}_build_notes.txt`, YS.partsNotes(m.design, R), "text/plain");
+    $$("[data-part]", host).forEach((b) => { b.onclick = () => one(R.parts[+b.dataset.part]); });
+    $("#qb-all", host).onclick = async () => { for (const p of R.parts) await one(p); await notes(); };
+    if ($("#qb-3mf", host)) $("#qb-3mf", host).onclick = async () => A.download(`${base}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
+    $("#qb-notes", host).onclick = notes;
+  }
+
+  async function make(k) {
+    if (made[k] && (made[k].busy || made[k].result)) return;
+    made[k] = { busy: true };
+    if (Q.pick === k) renderFiles();
+    try {
+      const d = antenna(k).design, wasm = await YS.loadManifold();
+      await new Promise((r) => setTimeout(r, 30));        // let "Making the files…" show before the work holds the page
+      made[k] = { result: YS.buildParts(wasm, d, OPTS(d)), design: d };
+    } catch (e) {
+      made[k] = { error: (e && e.message) || String(e) };
+    }
+    if (Q.pick === k && S.view === "quick") renderFiles();
+  }
+
+  /** Opens the antenna in the full studio, on a tab, in place of the design open there (Undo brings that back). */
+  function openInStudio(view) {
+    const a = antenna(Q.pick);
+    if (S.design.name !== a.design.name) {
+      A.loadDesign(YS.PRESETS[a.preset](), true);
+      A.toast(`Opened ${a.design.name}. Undo brings back the design you had open.`);
+    }
+    A.go(view);
+  }
+
+  function bind(host) {
+    const lb = $("#qb-lb", host);
+    host.addEventListener("click", (e) => {
+      if (!lb.hidden) { lb.hidden = true; return; }
+      const img = e.target.closest(".qb-shots img");
+      if (img) { const big = $("img", lb); big.src = img.src; big.alt = img.alt; $("figcaption", lb).textContent = img.alt; lb.hidden = false; return; }
+      const p = e.target.closest(".qb-pick");
+      if (p) { Q.pick = p.dataset.k; save(); renderPicks(); render(); return; }
+      const s = e.target.closest("#qb-seg button");
+      if (s) { Q.stock = +s.dataset.s; save(); render(); return; }
+      const o = e.target.closest("[data-open]");
+      if (o) { openInStudio(o.dataset.open); return; }
+      if (e.target.closest("#qb-cal") && A.calibrationGuide) A.calibrationGuide();
+    });
+    host.addEventListener("change", (e) => {
+      if (!e.target.matches("input[data-i]")) return;
+      (Q.done[Q.pick] = Q.done[Q.pick] || {})[e.target.dataset.i] = e.target.checked;
+      save();
+      render();
+    });
+    // a photo that can't load (the single-file page with no internet) leaves its caption, without a broken picture
+    host.addEventListener("error", (e) => { if (e.target.matches && e.target.matches("img[data-cap]")) e.target.classList.add("qb-missing"); }, true);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !lb.hidden) lb.hidden = true; });
+    if (root.ResizeObserver) new ResizeObserver(() => { if (S.view === "quick") drawFigs(); }).observe($("#qb-picks", host));
+  }
+
+  A.views.quick = {
+    mount(host) { host.innerHTML = template(); bind(host); },
+    show() { renderPicks(); render(); },
+    refreshDesign() {},
+    refreshResults() {},
+    retheme() {},
+  };
+
+  /**
+   * The first visit's welcome (the owner's choice, 2026-11-30): the full studio opens first, and this offers Quick Build.
+   * onStudio runs if they choose the studio, which then asks what the antenna is for.
+   */
+  A.quickWelcome = (onStudio) => {
+    A.modal(`<h2>Welcome to Yagi Studio</h2>
+      <p>It designs Yagi antennas for 3D-printed booms: for any frequency, from the rods you have, and to the gain you want. If you'd rather just build one that's known to work, start with Quick Build.</p>
+      <div class="kind-pick">
+        <button class="btn kind-card qb-rec" id="w-quick"><b>Quick Build</b><span>Two tested antennas for MeshCore US. Print, cut, assemble: step by step.</span></button>
+        <button class="btn kind-card" id="w-studio"><b>The full studio</b><span>Design your own, simulate it, print it, and tune it with a NanoVNA.</span></button>
+      </div>
+      <p class="note" style="margin-top:10px">Quick Build is always the first tab, and the studio's tabs are beside it.</p>`, (b, close) => {
+      $("#w-quick", b).onclick = () => { close(); A.go("quick"); };
+      $("#w-studio", b).onclick = () => { close(); if (onStudio) onStudio(); };
+    });
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
  * Yagi Studio app, part 5: the toolbar, routing between the views, opening and saving designs, and
  * starting up.
  */
@@ -16712,11 +17167,12 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const YS = root.YS, A = YS.app, S = A.S;
   const { $, $$, esc } = A;
 
-  const TABS = [["design", "Design"], ["check", "Build check"], ["cut", "Cut list"], ["print", "3D print"], ["tune", "Tune my antenna"]];
+  // Quick Build (src/app-quick.js) first, so it's one tap from anywhere in the studio (the owner, 2026-12-03)
+  const TABS = [["quick", "Quick Build"], ["design", "Design"], ["check", "Build check"], ["cut", "Cut list"], ["print", "3D print"], ["tune", "Tune my antenna"]];
   const mounted = {};
 
   function renderTop() {
-    $("#tabs").innerHTML = TABS.map(([k, v]) => `<button role="tab" data-v="${k}" aria-selected="${S.view === k}">${v}</button>`).join("");
+    $("#tabs").innerHTML = TABS.map(([k, v]) => `<button role="tab" data-v="${k}" aria-selected="${S.view === k}"${k === "quick" ? ' class="tab-quick"' : ""}>${v}</button>`).join("");
     $$("#tabs button").forEach((b) => { b.onclick = () => A.go(b.dataset.v); });
   }
 
@@ -16724,6 +17180,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   A.go = (view) => {
     if (!TABS.some((t) => t[0] === view)) view = "design";       // Optimize is part of Design now, so an old #optimize link lands there
     S.view = view;
+    $("#app").dataset.view = view;      // Quick Build hides the open design's name and tools, which aren't about it
     // a two-beam Yagi (src/app-twobeam.js) has a screen of its own on each tab, in a host beside the tab's own
     const tb = A.kind() === "twobeam" && A.tbViews && A.tbViews[view];
     TABS.forEach(([k]) => {
@@ -17063,10 +17520,11 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     A.requestSolve("full");
     A.updateUndo();
     detectServer();
-    // ask once what the antenna is for; the Frequency card can change it later
+    // a first visit: the welcome offers Quick Build or the full studio (the owner, 2026-11-30), and the studio asks once what
+    // the antenna is for; the Frequency card can change it later
     if (!store.radioAsked) {
       A.storage.write({ radioAsked: true });
-      A.radio.open();
+      A.quickWelcome(() => A.radio.open());
     }
   }
 

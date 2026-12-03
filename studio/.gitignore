@@ -13,6 +13,7 @@ android/app/src/main/assets/index.html
 android/app/src/main/assets/LICENSE.txt
 android/app/src/main/assets/manifold-LICENSE.txt
 android/app/src/main/assets/occ/
+android/app/src/main/assets/quick/
 
 # built from android; hand it out rather than keeping it in git
 dist/YagiStudio.apk

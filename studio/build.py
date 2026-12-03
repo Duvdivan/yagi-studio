@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "src"
 PAGE_SCRIPTS = ["solver.js", "crooked.js", "rf.js", "dipole.js", "radio.js", "guide.js", "pole-socket.js", "mast-clamp.js", "parts.js", "pod-bee.js", "pod.js", "sleeve-parts.js", "twobeam.js", "twobeam-parts.js", "step.js", "tasks.js", "charts.js", "view3d.js", "layout2d.js", "engine.js",
-                "app-core.js", "app-radio.js", "app-design.js", "app-tune.js", "app-tools.js", "app-twobeam.js", "app-main.js"]
+                "app-core.js", "app-radio.js", "app-design.js", "app-tune.js", "app-tools.js", "app-twobeam.js", "app-quick.js", "app-main.js"]
 WORKER_SCRIPTS = ["solver.js", "crooked.js", "rf.js", "dipole.js", "tasks.js", "worker.js"]
 FONTS = ('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
          '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600'
@@ -115,6 +115,9 @@ def android():
             "OpenCascade's source: https://github.com/Open-Cascade-SAS/OCCT",
             "Yagi Studio loads it only to make STEP files; you may replace these two files with a compatible build of your own.", ""]),
             encoding="utf-8")
+    # Quick Build's photos (src/quick/), beside the page, as in the web app
+    shutil.rmtree(out / "quick", ignore_errors=True)
+    shutil.copytree(SRC / "quick", out / "quick")
     full = document(page("Yagi Studio", f"<style>\n{faces}</style>", read("android-shim.js") + "\n"))
     (out / "index.html").write_text(full, encoding="utf-8")
     print(f"android/app/src/main/assets/index.html  {len(full) / 1024:.0f} KB")
@@ -139,6 +142,8 @@ def web():
         icon[f.stem] = "icons/" + name
     shutil.copy(HERE / "LICENSE", out / "LICENSE")
     shutil.copy(SRC / "site-README.md", out / "README.md")
+    # Quick Build's photos, beside the page (the single-file page fetches them from the site), kept for offline use like the rest
+    shutil.copytree(SRC / "quick", out / "quick")
     # iOS's default status bar style keeps the page below the bar, so the top needs no inset
     head = ('<link rel="manifest" href="manifest.webmanifest">\n'
             '<meta name="theme-color" content="#16324F">\n'

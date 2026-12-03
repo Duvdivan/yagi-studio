@@ -22,7 +22,7 @@ function unzip(bin) {
   const b = await chromium.launch({ channel: "chrome", headless: true });
   const ctx = await b.newContext({ acceptDownloads: true, viewport: { width: 1400, height: 1000 } }), p = await ctx.newPage();
   const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#radio-later").catch(() => {});
+  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length);
   await p.evaluate(() => YS.app.go("print")); await p.waitForTimeout(600);
   await p.selectOption("#p-mount", "grip"); await p.waitForTimeout(200);

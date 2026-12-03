@@ -98,7 +98,10 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
   /* ---- it runs, on its own ---- */
   ok("the page is served from inside the APK", (await p.ev("location.href")).startsWith("https://appassets.androidplatform.net/assets/"));
   ok("the WebView's version", true, /Chrome\/[\d.]+/.exec(await p.ev("navigator.userAgent"))[0]);
-  ok("first run asks what it's for", await p.ev(`!!document.querySelector(".modal-back") && document.body.textContent.includes("What's this antenna for?")`));
+  ok("first run offers Quick Build or the full studio", await p.ev(`!!document.querySelector("#w-quick") && !!document.querySelector("#w-studio")`));
+  await p.ev(`document.querySelector("#w-studio").click()`);
+  await sleep(300);
+  ok("then the studio asks what it's for", await p.ev(`!!document.querySelector(".modal-back") && document.body.textContent.includes("What's this antenna for?")`));
   shot("1-first-run");
   await p.ev(`document.querySelector('[data-use="meshcore"]').click()`);
   await sleep(300);

@@ -90,8 +90,12 @@
   const KEEL = { in: 22.5, below: 23.65, r: 3, tilt: 45 };   // the owner's v5 clamp (2026-11-11, printed well with no supports): a 90-degree keel under the block, its point this far in from the block's back and below its bottom (mm), rounded (mm); it prints on the keel's back face, tilted this many degrees
   const SOCKET_IN = 0.18;          // mm: the owner's clamp's socket, its inside edges rounded, as the owner rounded its back corners
   const CORNER_R = 20;             // mm: v5's rounds on the block's two front corners
-  const NUTS = { thin: { name: "Thin square nuts, 5.3 x 1.75 mm", flats: 5.3, t: 1.75 }, standard: { name: "Standard square nuts, 5.4 x 2.4 mm", flats: 5.4, t: 2.4 }, hex: { name: "Hex nuts, 5.5 mm across flats", flats: 5.5, t: 2.4 } };
-  const NUT_SLOT = { play: 0.3, in: 10 };   // the tail's nut slots: room round a nut and in its thickness, and how far in from the top, the bottom, and the tail's end
+  // hex first, the default: the builds so far used M3 hex nuts (the owner, 2026-12-02)
+  const NUTS = { hex: { name: "Hex nuts, 5.5 mm across flats", flats: 5.5, t: 2.4 }, standard: { name: "Standard square nuts, 5.4 x 2.4 mm", flats: 5.4, t: 2.4 }, thin: { name: "Thin square nuts, 5.3 x 1.75 mm", flats: 5.3, t: 1.75 } };
+  // the tail's nut slots, mm: room across a nut and in its thickness, the chamfer round each mouth, and how far in from the top, the
+  // bottom and the tail's end. 0.3 each way was tight in ASA (the owner, 2026-12-02): two of the slots' roofs are bridges that sag,
+  // and a slot open to the side gets none of the slicer's hole compensation
+  const NUT_SLOT = { across: 0.4, thick: 0.5, mouth: 0.5, in: 10 };
   const TUNNEL = { d: 3.2, slope: [25, 70], y: [0.4, -3.2], clear: 1.2, past: 2, straight: 3, bend: 10 };   // the coax's tunnel, for RG316: across; how steeply it runs down and back to the bottom face, degrees (the least that misses every rod); across the boom where it enters the window and where it comes out of the bottom face (the screws' side, clear of a gauge's V there); the plastic kept round a rod's hole; how far it's cut on past the bottom face; how far it runs level behind the window's back wall, so the coax comes in square to it; the radius of its bend down from level, mm (about RG316's least)
 
   /* Letters on a 3 x 5 grid, as bars, so each is a groove a nozzle can follow. */
@@ -717,15 +721,30 @@
 
   /* The tail's lock (the owner's tested tail, 2026-11-10): an M3 hole along its middle from its end through the vertical hole, and
      slots for captive nuts entered from the screws' side, centred on their holes so a long screw passes straight through: two across
-     the vertical hole, 10 mm in from the top and the bottom, and one across the back hole, 10 mm in from the end. */
-  function tailLock(K, T, nut) {
-    const N = NUTS[nut] || NUTS.standard, px = REAR + 7, w = N.flats + NUT_SLOT.play, t = N.t + NUT_SLOT.play, far = w / 2, near = -60;
-    const bot = T.zb(px), top = bot + T.Ht, zc = bot + T.Ht / 2;
+     the vertical hole, 10 mm in from the top and the bottom, and one across the back hole, 10 mm in from the end.
+     Each slot ends square, where a square nut stops on its hole, with a point beyond for a hex nut's corner: a hex nut slides in flats
+     to the walls, so a corner leads, 1/sqrt(3) of its flats from its middle, and a flat end stopped it 0.3 mm short of its screw (the
+     owner, 2026-12-02, with hex nuts in square nuts' slots). Either nut then stops a little past its hole, so the screw draws it back
+     toward the mouth, the way it's free to go. Each mouth is chamfered to start the nut. */
+  function tailLock(K, T, nut, side) {
+    const N = NUTS[nut] || NUTS.hex, S = NUT_SLOT, px = REAR + 7, w = N.flats + S.across, t = N.t + S.thick, near = -60, c = S.mouth;
+    const bot = T.zb(px), top = bot + T.Ht, zc = bot + T.Ht / 2, tip = w / Math.sqrt(3), sh = tip / 2;
+    // a slot along y, its width along one axis (u) and its thickness along the other (v): its box and its hex end, and the mouth's
+    // chamfer, 45 degrees, from c out at the side face to nothing c in
+    const slot = (pt, u0, v0, v1) => {
+      const at = (u, y, v) => pt(u0 + u, y, v), hexEnd = [], mouth = [];
+      [v0, v1].forEach((v) => [[-w / 2, -sh], [0, -tip], [w / 2, -sh], [w / 2, sh], [0, tip], [-w / 2, sh]].forEach(([u, y]) => hexEnd.push(at(u, y, v))));
+      [[-side - 1, c + 1], [-side + c, 0]].forEach(([y, e]) => [[-w / 2 - e, v0 - e], [w / 2 + e, v0 - e], [w / 2 + e, v1 + e], [-w / 2 - e, v1 + e]].forEach(([u, v]) => mouth.push(at(u, y, v))));
+      const box = [];
+      [near, w / 2].forEach((y) => [[-w / 2, v0], [w / 2, v0], [w / 2, v1], [-w / 2, v1]].forEach(([u, v]) => box.push(at(u, y, v))));
+      return [K.hull(box), K.hull(hexEnd), K.hull(mouth)];
+    };
+    const flat = (u, y, v) => [u, y, v], standing = (u, y, v) => [v, y, u];   // lying flat: width along x; standing: width along z
     return [
       K.cylX(REAR - 1, 0, zc, M3_BOOM, px - REAR + 3),
-      K.box(px - w / 2, px + w / 2, near, far, top - NUT_SLOT.in - t, top - NUT_SLOT.in),
-      K.box(px - w / 2, px + w / 2, near, far, bot + NUT_SLOT.in, bot + NUT_SLOT.in + t),
-      K.box(REAR + NUT_SLOT.in, REAR + NUT_SLOT.in + t, near, far, zc - w / 2, zc + w / 2),
+      ...slot(flat, px, top - S.in - t, top - S.in),
+      ...slot(flat, px, bot + S.in, bot + S.in + t),
+      ...slot(standing, zc, REAR + S.in, REAR + S.in + t),
     ];
   }
 
@@ -766,7 +785,7 @@
     if (sec.i === 0) {
       // pins a mount. In the owner's clamp, the tail's holes and nuts turn and move to meet the clamp's own screws, which a
       // steeper tail tips a little in its socket
-      let lock = [K.cyl(REAR + 7, 0, -zz, M3_BOOM, 2 * zz), ...tailLock(K, T, opts.nut)];
+      let lock = [K.cyl(REAR + 7, 0, -zz, M3_BOOM, 2 * zz), ...tailLock(K, T, opts.nut, y)];
       const f = opts.clamp, px = REAR + 7, zc = T.zb(px) + T.Ht / 2;
       if (f) lock = lock.map((c) => K.at(K.turn(K.at(c, [-px, 0, -zc]), [0, f.turn, 0]), [f.screws[0], 0, f.screws[1]]));
       cuts.push(...lock);
@@ -1322,7 +1341,7 @@
       const o = Object.assign({ bed: 256, scale: 1, mount: design.mount === "pod" ? "pod" : "mast" }, opts);
       return { o, sleeve: true, rods: [], sizes: { w: BOOM_W, h: TAIL_H }, sections: [], taper: { Ht: TAIL_H, m: 0, zb: () => -TAIL_H / 2 }, warnings: [], boom: 0, bed: YS.bedOf(o.bed), cornerPieces: null, onePiece: 0 };
     }
-    const o = Object.assign({ bed: 256, fit: FIT, scale: 1, allowance: 0, gauge: true, notches: true, label: true, brand: true, lengths: true, customText: "", mount: "mast", screws: false, pilot: SCREW.pilot, nut: "standard" }, opts);
+    const o = Object.assign({ bed: 256, fit: FIT, scale: 1, allowance: 0, gauge: true, notches: true, label: true, brand: true, lengths: true, customText: "", mount: "mast", screws: false, pilot: SCREW.pilot, nut: "hex" }, opts);
     const rods = rodsOf(design, o.fit), sizes = boomSizes(rods), warnings = [];
     sizes.front = design.front != null ? design.front : Math.max(FRONT, design.frontRoom || 0);      // design.front: exactly this far past the last rod (a two-beam hub ending where its stubs meet)
     sizes.capTop = !!design.capTop;      // a two-beam hub's top stops rising at the tail's height (planTaper)      // a two-beam hub ending at its driven element runs on past it, for its taper
@@ -1583,7 +1602,7 @@
     const pin = design.hairpin && design.hairpin.length > 0 ? design.hairpin : null, cap = design.seriesC > 0 ? design.seriesC : 0;
     const stub = design.seriesStub && design.seriesStub.length > 0 ? design.seriesStub : null, cable = stub ? ((YS.CABLES || {})[stub.cable] || { name: stub.cable }).name : "";
     if (dip) L.push(`${design.name}: printing and building`, "", "NOT YET BUILT: a vertical dipole from this tab hasn't been printed, built or swept. Its arm is the tested boom's tail, coax tunnel and solder window, and the mast clamp is the tested one; the hairpin and capacitor match, the longer window and the arm itself are new.", "");
-    L.push(...(dip ? [] : [`${design.name}: printing and building`, ""]), ...(dip ? [] : ["TESTED: a boom from this tab has been printed in ASA, built into a working antenna and tuned, with its joint, gauge, check notches and screw holes, and the mast clamp, with the boom's tail (its nut slots and coax tunnel). NOT YET PRINTED: the other mounts, and the rod lengths written on the boom's side. Test-fit those before you rely on them.", ""]), "PRINTING", `The boom: 0.2 mm layers, 5 walls, 15% gyroid infill, in plain PETG or ASA, no supports.`, ...(o.mount === "mast" ? ["The mast clamp: ASA, 5 walls, 40-50% gyroid infill, a brim, lying on its keel as the file has it, no supports (below)."] : []), "Not carbon fiber filled filament: its fibers conduct, and around the rods they would detune the antenna and soak up power. Glass fiber filled should be fine for the antenna, but print a new coupon in it, as it shrinks differently.",
+    L.push(...(dip ? [] : [`${design.name}: printing and building`, ""]), ...(dip ? [] : ["TESTED: a boom from this tab has been printed in ASA, built into a working antenna and tuned, with its joint, gauge, check notches and screw holes, and the mast clamp, with the boom's tail (its nut slots and coax tunnel; the nut slots were loosened on 2026-12-02 and not reprinted yet). NOT YET PRINTED: the other mounts, and the rod lengths written on the boom's side. Test-fit those before you rely on them.", ""]), "PRINTING", `The boom: 0.2 mm layers, 5 walls, 15% gyroid infill, in plain PETG or ASA, no supports.`, ...(o.mount === "mast" ? ["The mast clamp: ASA, 5 walls, 40-50% gyroid infill, a brim, lying on its keel as the file has it, no supports (below)."] : []), "Not carbon fiber filled filament: its fibers conduct, and around the rods they would detune the antenna and soak up power. Glass fiber filled should be fine for the antenna, but print a new coupon in it, as it shrinks differently.",
       `X-Y hole compensation ${HOLE_COMP} mm for the boom and coupon: their holes are modelled for it and come out too small without it. A mount's fine with or without it.`,
       o.scale === 1 ? "Set your filament's shrinkage in the slicer, or the lengths will be short. For SUNLU ASA it's estimated at 99.65%, from a printed boom. Other brands differ." : `These are scaled ${(100 * o.scale).toFixed(2)}% across the bed for your printer's shrinkage. Leave the slicer's shrinkage at 100%.`, "");
     parts.forEach((p) => L.push(`${p.file}: ${p.size.map((v) => v.toFixed(1)).join(" x ")} mm. ${p.print}${p.placing ? " " + p.placing : ""}`));
@@ -1630,7 +1649,7 @@
     if (clamp) L.push("", "THE MAST CLAMP", clamp.owners
       ? "This is the clamp that was printed and tested, every fillet, with its socket cut to this boom's tail so the boom sits level. Put the boom in with TOP up: upside down it sits a few degrees off level, and its screws may not line up."
       : `This design's boom doesn't take the printed clamp (${design.polarization === "horizontal" ? "its rods are horizontal" : "its boom's tail or width is a different size"}), so this one is made here in the same shape: the same V, strap slots, screws and keel, without the printed one's small edge rounds. It hasn't been printed itself.`);
-    if (o.mount === "mast") L.push(MOUNTS.mast.print, `Before the boom goes in, push the three nuts (${(NUTS[o.nut] || NUTS.standard).name.toLowerCase()}) into the tail's slots from the screws' side, and run a screw through each to line it up. Then slide the tail in, and fit a short screw from the top and one from the bottom into the tail's nuts, or one long one straight through, and the back screw from the pole's seat into the nut in the tail's end. Strap it to the pole with two hose clamps through the curved slots, or through the extra exits into the V for a thin pole.`);
+    if (o.mount === "mast") L.push(MOUNTS.mast.print, `Before the boom goes in, push the three nuts (${(NUTS[o.nut] || NUTS.hex).name.toLowerCase()}) into the tail's slots from the screws' side, and run a screw through each to line it up. Then slide the tail in, and fit a short screw from the top and one from the bottom into the tail's nuts, or one long one straight through, and the back screw from the pole's seat into the nut in the tail's end. Strap it to the pole with two hose clamps through the curved slots, or through the extra exits into the V for a thin pole.`);
     const tun = plan.sizes.tunnel;
     if (driven && tun) L.push("", "THE COAX", `It runs in a tunnel ${tun.low ? `from the solder window's lower wall (there's no room behind the window for one that enters level at its middle), down and back at ${tun.deg} degrees` : `that enters the solder window level through the middle of its back wall, pointing straight at the feed point between the driven element's halves, then bends down and back at ${tun.deg} degrees`} and out through the boom's bottom face ${fmt1(driven.x - tun.x1)} mm behind the driven element${joints && plan.sections.findIndex((s) => driven.x >= s.x0 && driven.x <= s.x1) > 0 ? ", on the piece that holds it" : ""}. Being downhill from the bend, rain can't run up it into the solder, but water in the window's lower half can't drain out through it, so fill the window with silicone or fit its cap. Thread the coax up through it from below before soldering${tun.low ? "" : ": it comes out square to the window's back wall, ready to split to the two halves"}. Take it back under the boom to the mast with a drip loop below the exit. ${TUNNEL.d} mm across: made for RG316 (2.5 mm) or thinner. Seal round the coax at the bottom with neutral cure silicone.`);
     else if (driven && plan.sections[0].x1 >= driven.x) L.push("", "THE COAX", "There's no room for a tunnel down from the window, so it lies in the open groove along the boom's coax side, back to the rear end. Tape it in, and seal where it leaves the window with neutral cure silicone.");
@@ -1681,7 +1700,7 @@
     return loading;
   }
 
-  Object.assign(YS, { PARTS: { MOUNTS, CAP, CAP_PRINT, windowCap, BRIM, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, LETTERS, JOINT,
+  Object.assign(YS, { PARTS: { MOUNTS, CAP, CAP_PRINT, windowCap, BRIM, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, NUT_SLOT, LETTERS, JOINT,
     // the fork-and-tongue joint's pieces, for another module's booms (src/twobeam-parts.js: a two-beam hub's arms)
     joint: { y: jointY, tongue, tongueOutline, fork, teardrop, hexUp, outerY, prongTipR }, screwHole, SCREW_RELIEF, BRIM }, planParts, buildParts, partsNotes, forkPiece, mastBehind, loadManifold, partPlacing: placing });
   // a vertical dipole's arm: the closest it can stand to a 42 mm mast's middle in the clamp, and the arm for a design

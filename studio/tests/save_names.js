@@ -16,7 +16,7 @@ let bad = 0; const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass 
   const b = which === "webkit" ? await webkit.launch() : await chromium.launch({ channel: "chrome", headless: true });
   const ctx = await b.newContext(Object.assign({ acceptDownloads: true }, which === "webkit" ? devices["iPhone 13"] : devices["Pixel 7"])), p = await ctx.newPage();
   const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#radio-later").catch(() => {});
+  await p.goto("file:///" + path.join(__dirname, "..", "dist", "yagi-studio.html").split(path.sep).join("/")); await p.waitForTimeout(1500); await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length);
   const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 && [...document.querySelectorAll(".modal *")].every((e) => e.getBoundingClientRect().right <= document.querySelector(".modal").getBoundingClientRect().right + 1.5));
 

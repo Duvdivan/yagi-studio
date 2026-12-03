@@ -4,6 +4,8 @@ A Yagi antenna simulator and tuning assistant that runs entirely on your device.
 
 It has presets for MeshCore and Meshtastic networks, and works at any frequency you type in.
 
+**Quick Build**, the first tab, is for building an antenna that's known to work rather than designing one: two Yagis for MeshCore US that have been printed, built and swept, with every step from the parts to an optional tune, and the files to print.
+
 **Open it: <https://duvdivan.github.io/yagi-studio/>**
 
 ## Install it

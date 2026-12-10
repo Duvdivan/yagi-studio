@@ -110,6 +110,8 @@
    *     az     which way the tip goes: 0 forward, away from the reflector; 180 toward the reflector; 90 to +y
    *     from   where along the half it starts, mm from the centre (default: where it leaves the boom)
    *     curve  an even curve from there, reaching deg at the tip, instead of a sharp bend
+   *     radius a bend round a circle of this radius (mm, to the rod's centreline) from there, then straight: a real
+   *            rod can't take a sharp corner, and a Moxon's (src/moxon.js) corners are about twice the rod's width
    */
   function aimAt(c, u, ends) {
     let ax = c.leanX || 0, ay = c.leanY || 0;
@@ -117,7 +119,7 @@
     if (half) {
       const from = half.from === undefined ? BOOM_FACE : half.from, past = Math.abs(u) - from;
       if (past > 0) {
-        const deg = half.curve ? half.deg * past / ((u >= 0 ? ends[1] : -ends[0]) - from) : half.deg;
+        const deg = half.radius ? Math.min(half.deg, past / half.radius / RAD) : half.curve ? half.deg * past / ((u >= 0 ? ends[1] : -ends[0]) - from) : half.deg;
         ax += side * deg * Math.cos(half.az * RAD);
         ay += side * deg * Math.sin(half.az * RAD);
       }
@@ -138,25 +140,44 @@
 
   /** One rod's mesh in space. */
   function buildRod(w, c) {
-    const M = 2 * w.m, s = new Float64Array(M + 1), h = w.h;
+    let M = 2 * w.m, s = new Float64Array(M + 1);
+    const h = w.h;
     for (let j = 0; j <= w.m; j++) { s[w.m + j] = w.z[j]; s[w.m - j] = -w.z[j]; }
     if (c.top) for (let i = 0; i <= M; i++) s[i] *= s[i] > 0 ? (h + c.top) / h : (h - c.top) / h;
     const ends = [s[0], s[M]];
     // put a node on each sharp bend, so that no panel cuts the corner
     for (const [half, dir] of [[c.upper, 1], [c.lower, -1]]) {
-      if (!half || half.curve) continue;
+      if (!half || half.curve || half.radius) continue;
       const from = half.from === undefined ? BOOM_FACE : half.from;
       let best = 1, far = Infinity;
       for (let j = 1; j < w.m; j++) { const e = Math.abs(Math.abs(s[w.m + dir * j]) - from); if (e < far) { far = e; best = j; } }
       s[w.m + dir * best] = dir * from;
     }
+    // panels no longer than a sixth of a round bend's arc over it and a radius each side, so that the chords follow it
+    let mid = w.m;
+    if ((c.upper && c.upper.radius) || (c.lower && c.lower.radius)) {
+      const out = [];
+      for (let i = 0; i < M; i++) {
+        out.push(s[i]);
+        const half = 0.5 * (s[i] + s[i + 1]) >= 0 ? c.upper : c.lower;
+        if (!half || !half.radius) continue;
+        const from = half.from === undefined ? BOOM_FACE : half.from, arc = half.radius * half.deg * RAD;
+        const lo = Math.abs(s[i]) < Math.abs(s[i + 1]) ? Math.abs(s[i]) : Math.abs(s[i + 1]), hi = Math.max(Math.abs(s[i]), Math.abs(s[i + 1]));
+        if (hi < from - half.radius || lo > from + arc + half.radius) continue;
+        const n = Math.ceil((s[i + 1] - s[i]) / (arc / 6));
+        for (let q = 1; q < n; q++) out.push(s[i] + (s[i + 1] - s[i]) * q / n);
+      }
+      out.push(s[M]);
+      mid = out.findIndex((v) => Math.abs(v) < 1e-9);
+      s = Float64Array.from(out); M = out.length - 1;
+    }
     // follow the curve out from the centre
     const p = new Float64Array(3 * (M + 1));
     const set = (i, q) => { p[3 * i] = w.x + q[0]; p[3 * i + 1] = w.y + q[1]; p[3 * i + 2] = (c.shift || 0) + q[2]; };
-    set(w.m, [0, 0, 0]);
+    set(mid, [0, 0, 0]);
     for (const dir of [1, -1]) {
       const q = [0, 0, 0];
-      for (let j = 1; j <= w.m; j++) { walk(c, s[w.m + dir * (j - 1)], s[w.m + dir * j], ends, q); set(w.m + dir * j, q); }
+      for (let j = mid + dir; j >= 0 && j <= M; j += dir) { walk(c, s[j - dir], s[j], ends, q); set(j, q); }
     }
     const d = new Float64Array(M), tan = new Float64Array(3 * M);
     for (let j = 0; j < M; j++) {
@@ -178,7 +199,7 @@
     // dipole's tube, whose top face is at the gap's lower edge
     const ap = new Float64Array(M), step = c.stepAt === undefined ? 0 : c.stepAt;
     for (let j = 0; j < M; j++) ap[j] = c.lowerA && 0.5 * (s[j] + s[j + 1]) < step ? c.lowerA : w.a;
-    return { a: w.a, ap, sigma: w.sigma, M, s, p, d, tan, pts, off: 0, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
+    return { a: w.a, ap, sigma: w.sigma, M, mid, s, p, d, tan, pts, off: 0, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
   }
 
   /** Panel edges along a straight piece, fine at both its ends, as solver.js grades toward a tip. */

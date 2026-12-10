@@ -317,9 +317,14 @@
      each kind's screens show only what's about it (the owner's wish, 2026-11-17): a Yagi never sees a mast offset or a
      stub, a dipole never sees directors, boom lengths or F/B. New design is where the paths part. */
   A.KINDS = { yagi: { name: "Yagi", what: "a beam, aimed one way" }, dipole: { name: "Vertical dipole", what: "all round", experimental: true } };      // experimental: not built yet
-  A.kind = () => (YS.twobeam && YS.twobeam.isTwoBeam(S.design) ? "twobeam" : YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi");     // twobeam: src/app-twobeam.js adds it to KINDS
-  /** The open tab's view: a two-beam Yagi has its own screens on each tab (src/app-twobeam.js). */
-  A.activeView = () => (A.kind() === "twobeam" && A.tbViews && A.tbViews[S.view]) || A.views[S.view];
+  A.kind = () => (YS.twobeam && YS.twobeam.isTwoBeam(S.design) ? "twobeam" : YS.moxon && YS.moxon.isMoxon(S.design) ? "moxon" : YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi");     // twobeam, moxon: src/app-twobeam.js and src/app-moxon.js add them to KINDS
+  /* Kinds with screens of their own on each tab, and the prefix of their hosts' ids: a two-beam Yagi (src/app-twobeam.js),
+     a Moxon (src/app-moxon.js). Each module puts its screens in A.kindViews[kind]. */
+  A.kindViews = {};
+  A.KIND_HOST = { twobeam: "tb", moxon: "mx" };
+  /** The open tab's view: the kind's own screen if it has one, or the tab's. */
+  A.ownView = (view) => { const v = A.kindViews[A.kind()]; return (v && v[view]) || null; };
+  A.activeView = () => A.ownView(S.view) || A.views[S.view];
   A.applyKind = () => {
     const k = A.kind(), app = $("#app"), badge = $("#kind-badge");
     const was = app && app.dataset.kind;
@@ -327,8 +332,8 @@
     if (badge) { badge.textContent = A.KINDS[k].name; badge.title = `This design is a ${A.KINDS[k].name.toLowerCase()}: ${A.KINDS[k].what}. New design starts another kind.`; }
     const exp = $("#exp-badge");
     if (exp) exp.hidden = !A.KINDS[k].experimental;      // on every tab while an untested kind is open
-    // a two-beam Yagi has screens of its own, so when the kind changes to or from it the open tab swaps its screen
-    if (A.ready && was && was !== k && (was === "twobeam" || k === "twobeam")) A.go(S.view);
+    // a kind with screens of its own (a two-beam Yagi, a Moxon): when the kind changes to or from it the open tab swaps its screen
+    if (A.ready && was && was !== k && (A.kindViews[was] || A.kindViews[k])) A.go(S.view);
   };
 
   /** Something in the design changed. full: redraw the forms as well. */

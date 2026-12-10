@@ -21,8 +21,9 @@
     if (!TABS.some((t) => t[0] === view)) view = "design";       // Optimize is part of Design now, so an old #optimize link lands there
     S.view = view;
     $("#app").dataset.view = view;      // Quick Build hides the open design's name and tools, which aren't about it
-    // a two-beam Yagi (src/app-twobeam.js) has a screen of its own on each tab, in a host beside the tab's own
-    const tb = A.kind() === "twobeam" && A.tbViews && A.tbViews[view];
+    // a two-beam Yagi (src/app-twobeam.js) and a Moxon (src/app-moxon.js) have a screen of their own on each tab, in a host
+    // beside the tab's own (host-tb-*, host-mx-*)
+    const tb = A.ownView(view), pre = A.KIND_HOST[A.kind()];
     TABS.forEach(([k]) => {
       const host = $("#host-" + k);
       host.hidden = k !== view || !!tb;
@@ -30,10 +31,13 @@
         A.views[k].mount(host);
         mounted[k] = true;
       }
-      let th = $("#host-tb-" + k);
-      if (!th && tb && k === view) { th = document.createElement("div"); th.id = "host-tb-" + k; host.after(th); }
-      if (th) th.hidden = !(tb && k === view);
-      if (tb && k === view && !mounted["tb-" + k]) { A.tbViews[k].mount(th); mounted["tb-" + k] = true; }
+      for (const p of Object.values(A.KIND_HOST)) {
+        let th = $(`#host-${p}-${k}`);
+        const mine = !!tb && p === pre && k === view;
+        if (!th && mine) { th = document.createElement("div"); th.id = `host-${p}-${k}`; host.after(th); }
+        if (th) th.hidden = !mine;
+        if (mine && !mounted[`${p}-${k}`]) { tb.mount(th); mounted[`${p}-${k}`] = true; }
+      }
     });
     renderTop();
     A.storage.write({ view });
@@ -213,15 +217,17 @@
         <div class="kind-pick">
           <button class="btn kind-card" id="k-dipole" disabled><b>A vertical dipole</b><span>All round, about 2 dBi, nothing to aim. For a node that talks to neighbours on every side. On an arm from the mast, or on top as a sleeve dipole or a collinear.</span></button>
           <button class="btn kind-card" id="k-twobeam" disabled><b>A two-beam Yagi</b><span>Two beams from one node, 180 to 75 degrees apart, about 7 to 8 dBd each, to link two places. One hub, two arms, on the DuvYagi's mast clamp.</span></button>
+          <button class="btn kind-card" id="k-moxon" disabled><b>A Moxon</b><span>A small beam of two bent rods, about 6 dBi, with a deep null behind and a feed close to 50 ohm. 120 mm tall and 45 mm deep: of 1/8 in brass rod on a short boom, or of copper wire in a printed frame.</span></button>
         </div>
       </div>
       <div class="row" style="margin-top:8px"><button class="btn" id="k-no">Cancel</button></div>`, (b, close) => {
       $("#k-no", b).onclick = close;
-      $("#k-ok", b).onchange = (e) => { $("#k-dipole", b).disabled = !e.target.checked; $("#k-twobeam", b).disabled = !e.target.checked; };
+      $("#k-ok", b).onchange = (e) => { ["#k-dipole", "#k-twobeam", "#k-moxon"].forEach((q) => { $(q, b).disabled = !e.target.checked; }); };
       // then which network, so the new design starts on its frequency (the owner, 2026-11-27)
       $("#k-yagi", b).onclick = () => { close(); A.radio.choose(newYagiDialog); };
       $("#k-dipole", b).onclick = () => { close(); A.radio.choose(newDipole); };
       $("#k-twobeam", b).onclick = () => { close(); A.radio.choose(A.newTwoBeam); };      // src/app-twobeam.js
+      $("#k-moxon", b).onclick = () => { close(); A.radio.choose(A.newMoxon); };      // src/app-moxon.js
     });
   }
 

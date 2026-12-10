@@ -1,0 +1,176 @@
+/*
+ * The Moxon rectangle (src/moxon.js), an experimental kind: its solver and its presets.
+ *
+ *     node tests/moxon.js
+ *
+ * 1. The general solver (src/crooked.js) against nec2++ on thin wire (0.3 mm, where nec2++ is right), on Moxons from Cebik's
+ *    regression: sharp corners, and round ones of 3, 6 and 10 mm (the solver's bend radius, nec2++'s arc a polyline of 12
+ *    pieces a corner). The feed's impedance, the gain forward and F/B, at three frequencies.
+ * 2. Every preset, made into a design as the app makes it, gives what src/moxon.js says it gives (at "fine").
+ * 3. The design as the solver sees it: each rod's length along its curve, the tips' gap and the tails come out as the sizes say.
+ * 4. The printed parts (src/moxon-parts.js), each form: they build as solids and fit the owner's 256 mm bed; the wire's groove
+ *    is open all along the wire's path and closed beside it, its mouth narrower than the wire; the jig's wall, posts and rails
+ *    touch the rod as it lies and bends without cutting into it; the gauge is the gap thick; a clip seats a tip in each jaw.
+ */
+const fs = require("fs"), os = require("os"), path = require("path"), cp = require("child_process");
+for (const f of ["solver", "crooked", "rf", "dipole", "guide", "pole-socket", "mast-clamp", "pod-bee", "pod", "parts", "moxon", "moxon-parts"]) require(path.join(__dirname, "..", "src", f + ".js"));
+const YS = globalThis.YS, MX = YS.moxon;
+const NEC_EXE = process.env.NEC2PP || path.join(os.homedir(), "Tools", "yagicad_dl", "yc633", "nec2++.exe");
+let bad = 0;
+const truth = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "FAIL"}  ${n}${d !== undefined ? ": " + d : ""}`); };
+const swrOf = (z) => { const g = Math.hypot(z[0] - 50, z[1]) / Math.hypot(z[0] + 50, z[1]); return (1 + g) / (1 - g); };
+
+/** One element's centreline in the xz plane as a polyline: up from the middle, round the corner, along the tail. */
+function corner(x0, dir, A, T, r, n) {
+  const a = A / 2, half = (s) => {
+    const P = [[x0, 0], [x0, s * (a - r)]];
+    if (r > 0) for (let i = 1; i <= n; i++) { const t = i / n * Math.PI / 2; P.push([x0 + dir * r * (1 - Math.cos(t)), s * (a - r + r * Math.sin(t))]); }
+    P.push([x0 + dir * T, s * a]);
+    return P;
+  };
+  return [half(1), half(-1)];
+}
+
+/** nec2++ on a Moxon of sizes m (mm), wire d, corner radius r: the reflector at -H, the driven element at +H, fed in its middle. */
+function nec(m, d, r, freqs, seg) {
+  const H = (m.B + m.C + m.D) / 2, L = ["CM moxon", "CE"];
+  let tag = 0, feed = null;
+  [[-H, 1, m.D], [H, -1, m.B]].forEach(([x0, dir, T], ei) => {
+    const [up, dn] = corner(x0, dir, m.A, T, r, 12);
+    const add = (p, q, fed) => {
+      let n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / seg));
+      if (fed) n |= 1;
+      tag++;
+      L.push(`GW ${tag} ${n} ${(p[0] / 1e3).toFixed(7)} 0 ${(p[1] / 1e3).toFixed(7)} ${(q[0] / 1e3).toFixed(7)} 0 ${(q[1] / 1e3).toFixed(7)} ${(d / 2000).toFixed(6)}`);
+      if (fed) feed = [tag, (n >> 1) + 1];
+    };
+    add(dn[1], up[1], ei === 1);
+    for (const h of [up, dn]) for (let i = 1; i < h.length - 1; i++) if (Math.hypot(h[i + 1][0] - h[i][0], h[i + 1][1] - h[i][1]) > 1e-6) add(h[i], h[i + 1], false);
+  });
+  L.push("GE 0", "LD 5 0 0 0 5.8e7", `FR 0 ${freqs.length} 0 0 ${freqs[0]} ${freqs.length > 1 ? freqs[1] - freqs[0] : 0}`, `EX 0 ${feed[0]} ${feed[1]} 0 1 0`, "RP 0 1 2 1000 90 0 0 180", "EN");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mx-")), a = path.join(dir, "i.nec"), b = path.join(dir, "o.txt");
+  fs.writeFileSync(a, L.join("\n") + "\n");
+  cp.execFileSync(NEC_EXE, ["-i" + a, "-o" + b]);
+  const t = fs.readFileSync(b, "utf8"), out = [];
+  let from = 0;
+  for (const f of freqs) {
+    const i = t.indexOf("ANTENNA INPUT PARAMETERS", from), q = t.slice(t.indexOf("(WATTS)", i)).split("\n")[1].trim().split(/\s+/);
+    const j = t.indexOf("RADIATION PATTERNS", i), rows = t.slice(j).split("\n").slice(0, 12).map((l) => l.trim().split(/\s+/)).filter((r) => r.length > 5 && isFinite(+r[0]) && isFinite(+r[4]));
+    from = j + 10;
+    out.push({ f, z: [+q[6], +q[7]], g: +rows[0][4], fb: +rows[0][4] - +rows[1][4] });
+  }
+  return out;
+}
+
+/** The same Moxon for the solver: two bent rods, as src/moxon.js makes them, with no feed gap (nec2++'s source is one segment). */
+function solverDesign(m, d, r) {
+  const H = (m.B + m.C + m.D) / 2, cut = 2 * (2 - Math.PI / 2) * r;
+  const bend = (az) => (r > 0 ? { deg: 90, az, from: m.A / 2 - r, radius: r } : { deg: 90, az, from: m.A / 2 });
+  return { f0: 910.525, feed: 1, gap: 0, z0: 50, material: "copper", endCap: 0, boomFace: 0, elements: [
+    { x: -H, L: m.A + 2 * m.D - cut, d, crook: { upper: bend(0), lower: bend(0) } },
+    { x: H, L: m.A + 2 * m.B - cut, d, crook: { upper: bend(180), lower: bend(180) } }] };
+}
+
+console.log("1. The solver against nec2++ on thin wire (0.3 mm), sharp and round corners");
+if (!fs.existsSync(NEC_EXE)) console.log("skip  nec2++ not found at " + NEC_EXE);
+else {
+  // Cebik's regression for 0.3 mm at 910.525 MHz; the frequencies evenly spaced, as nec2++'s FR card steps them
+  const m = { A: 118.87, B: 16.58, C: 4.68, D: 22.63 }, F = [900.525, 910.525, 920.525];
+  for (const r of [0, 3, 6, 10]) {
+    const n = nec(m, 0.3, r, F, 0.75), s = YS.sweep(solverDesign(m, 0.3, r), F, { quality: "normal", level: 1 });
+    F.forEach((f, i) => {
+      const a = s[i], b = n[i], tol = Math.max(1.5, 0.03 * Math.hypot(b.z[0], b.z[1]));
+      truth(`corner ${r ? r + " mm round" : "sharp"}, ${f} MHz: R, X, gain and F/B as nec2++'s`,
+        Math.abs(a.z[0] - b.z[0]) < tol && Math.abs(a.z[1] - b.z[1]) < tol && Math.abs(a.gainDbi - b.g) < 0.08 && Math.abs(a.fb - b.fb) < Math.max(1.5, 0.08 * b.fb),
+        `solver ${a.z[0].toFixed(1)}${a.z[1] < 0 ? "" : "+"}${a.z[1].toFixed(1)}j ${a.gainDbi.toFixed(2)} dBi F/B ${a.fb.toFixed(1)}, nec2++ ${b.z[0].toFixed(1)}${b.z[1] < 0 ? "" : "+"}${b.z[1].toFixed(1)}j ${b.g.toFixed(2)} dBi F/B ${b.fb.toFixed(1)}`);
+    });
+  }
+}
+
+console.log("2. Each preset gives what src/moxon.js says, on a 42 mm mast and with none");
+const F0 = MX.F_REF, band = [F0 * 0.992, F0 * 1.008];
+for (const form of Object.keys(MX.FORMS)) {
+  const p = MX.PRESETS[form];
+  for (const [md, want] of [[42, p], [0, p.noMast]]) {
+    const d = YS.makeDesign(MX.make({ form, mastD: md })), fsw = [band[0], (band[0] + F0) / 2, F0, (band[1] + F0) / 2, band[1]];
+    const rows = YS.sweep(YS.toSolver(d), fsw, { quality: "fine", level: 1 }), at = rows[2], w = Math.max(...rows.map((r) => swrOf(r.z)));
+    truth(`${form}, ${md ? md + " mm mast" : "no mast"}: gain, F/B and SWR over the band`,
+      Math.abs(at.gainDbi - want.gain) < 0.03 && Math.abs(Math.min(at.fb, 25) - Math.min(want.fb, 25)) < 0.6 && w <= want.swrBand + 0.02,
+      `${at.gainDbi.toFixed(2)} dBi (says ${want.gain}), F/B ${at.fb.toFixed(1)} (says ${want.fb}), worst SWR ${w.toFixed(2)} (says ${want.swrBand})`);
+  }
+}
+
+console.log("3. The rods as the solver sees them");
+for (const form of Object.keys(MX.FORMS)) {
+  const d = YS.makeDesign(MX.make({ form })), s = YS.toSolver(d), sys = YS.crooked.prepare(s, { quality: "normal" }), m = d.moxon;
+  const tipOf = (rod) => [rod.p[0], rod.p[2], rod.p[3 * rod.M], rod.p[3 * rod.M + 2]];      // x, z of both ends
+  const [rf, dr] = sys.rods, a = tipOf(rf), b = tipOf(dr);
+  // the solver models a flat end as a little longer than the bare tube (solver.js, checked by tests/validate.js on straight
+  // rods), so its tips stand ext further out than the rod's: the gap it solves is C less both
+  const ext = (r, L) => (r.s[r.M] - r.s[0] - L) / 2, e2 = ext(rf, d.elements[0].L) + ext(dr, d.elements[1].L);
+  truth(`${form}: the tips are C apart, less the flat ends' allowance (${e2.toFixed(2)} mm)`, Math.abs(Math.abs(b[2] - a[2]) + e2 - m.C) < 0.1 && Math.abs(Math.abs(b[0] - a[0]) + e2 - m.C) < 0.1,
+    `${Math.abs(b[2] - a[2]).toFixed(2)} and ${Math.abs(b[0] - a[0]).toFixed(2)} mm, C ${m.C}`);
+  const top = (rod) => { let z = -Infinity; for (let i = 0; i <= rod.M; i++) z = Math.max(z, rod.p[3 * i + 2]); return z; };
+  truth(`${form}: the width corner to corner is A`, Math.abs(2 * top(rf) - m.A) < 0.2 && Math.abs(2 * top(dr) - m.A) < 0.2, `${(2 * top(rf)).toFixed(2)} and ${(2 * top(dr)).toFixed(2)} mm, A ${m.A}`);
+  const along = (rod) => rod.d.reduce((x, y) => x + y, 0);
+  truth(`${form}: each rod follows its curve (chords within 0.1 mm of its length), cut length plus the ends' allowance`,
+    Math.abs(along(rf) - (rf.s[rf.M] - rf.s[0])) < 0.1 && Math.abs(along(dr) - (dr.s[dr.M] - dr.s[0])) < 0.1 && ext(rf, d.elements[0].L) > 0 && ext(rf, d.elements[0].L) < 0.25 * d.elements[0].d,
+    `${along(rf).toFixed(2)} along the chords, cut ${d.elements[0].L} mm, ${ext(rf, d.elements[0].L).toFixed(2)} mm more at each end`);
+}
+(async () => {
+  console.log("4. The printed parts");
+  const Module = (await import("file:///" + path.join(__dirname, "..", "src", "vendor", "manifold.js").split(path.sep).join("/"))).default, wasm = await Module();
+  if (wasm.setup) wasm.setup();
+  const { Manifold } = wasm;
+  const solidOf = (p) => {
+    const seen = new Map(), verts = [], tris = [];
+    for (const t of p.mesh.t) for (const c of t) { const key = c.join(","); if (!seen.has(key)) { seen.set(key, seen.size); verts.push(...c); } tris.push(seen.get(key)); }
+    return new Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(verts), triVerts: new Uint32Array(tris) }));
+  };
+  /** Whether a little cube (side q mm) centred at p touches the solid. */
+  const hits = (S, p, q = 0.3) => { const c = Manifold.cube([q, q, q], true).translate(p), v = S.intersect(c).volume(); c.delete(); return v > 1e-6; };
+  const BED = { x: 256, y: 256, z: 256 };
+  for (const form of Object.keys(MX.FORMS)) {
+    const d = YS.makeDesign(MX.make({ form })), m = d.moxon, R = YS.MOXON_PARTS.build(wasm, d, { mount: "mast", bed: BED, clip: true }), P = YS.MOXON_PARTS.build(wasm, d, { mount: "mast", bed: BED, clip: true, inPlace: true });
+    truth(`${form}: every part is one solid and fits the bed`, R.parts.every((p) => p.volume > 0 && p.place && p.place.fits), R.parts.map((p) => `${p.name} ${p.size.map((v) => v.toFixed(0)).join("x")}`).join("; "));
+    const els = d.elements.slice().sort((a, b) => a.x - b.x), rod = els[0].d;
+    if (form === "wire") {
+      const S = solidOf(P.parts.find((p) => p.id === "boom")), x0 = els[0].x, zt = 19.15;
+      let open = 0, shut = 0, mouth = 0, n = 0;
+      for (const e of els) {
+        const at = MX.pointAt(d, e);
+        for (let s = -e.L / 2; s <= e.L / 2; s += 3) {
+          const p = at(s);
+          if (Math.abs(p.z) < zt + 2) continue;
+          n++;
+          const nx = p.tz, nz = -p.tx;      // square to the wire, in the plate's plane
+          if (!hits(S, [p.x - x0, 0, p.z], 0.25)) open++;                                                          // the wire's room is empty
+          if (hits(S, [p.x - x0 + nx * (rod / 2 + 1.2), 0, p.z + nz * (rod / 2 + 1.2)], 0.25) && hits(S, [p.x - x0 - nx * (rod / 2 + 1.2), 0, p.z - nz * (rod / 2 + 1.2)], 0.25)) shut++;   // walls each side
+          if (hits(S, [p.x - x0 + nx * (rod / 2 - 0.02), rod / 2 + 0.2, p.z + nz * (rod / 2 - 0.02)], 0.03)) mouth++;   // the mouth's lip over the wire's edge
+        }
+      }
+      truth("wire: the groove is open all along the wire's path", open === n, `${open} of ${n} points`);
+      truth("wire: and walled each side", shut === n, `${shut} of ${n}`);
+      truth("wire: its mouth is narrower than the wire, so it snaps in", mouth === n, `${mouth} of ${n}`);
+      S.delete();
+    } else {
+      // the jig, in its own frame: the rod's centreline at v = 0 along the wall, round each post, along each rail
+      const J = solidOf(P.parts.find((p) => p.id === "bending_jig")), Pz = YS.MOXON_PARTS.JIG.plate + rod / 2, a = m.A / 2, r = m.r;
+      const path = [];
+      for (let u = -(a - r); u <= a - r; u += 2) path.push([u, 0, [0, -1]]);
+      for (const sg of [-1, 1]) for (let i = 0; i <= 12; i++) { const t = i / 12 * Math.PI / 2; path.push([sg * (a - r + r * Math.sin(t)), r - r * Math.cos(t), [sg * Math.sin(t), -Math.cos(t)]]); }
+      for (const sg of [-1, 1]) for (let v = r + 1; v <= m.B; v += 2) path.push([sg * a, v, [sg, 0]]);
+      const clear = path.filter(([u, v]) => !hits(J, [u, v, Pz], 0.3) && !hits(J, [u, v, Pz + rod / 2 - 0.3], 0.3)).length;
+      truth("rod: the bent rod lies in the jig without cutting into it", clear === path.length, `${clear} of ${path.length} points clear`);
+      const touch = (u, v, du, dv) => hits(J, [u + du * (rod / 2 + 0.5), v + dv * (rod / 2 + 0.5), Pz], 0.3);
+      truth("rod: it rests on the wall, both posts and both rails", touch(0, 0, 0, -1) && touch(-(a - r), 0, 0, 1) && touch(a - r, 0, 0, 1) && touch(-a, m.B, -1, 0) && touch(a, m.B, 1, 0) && !touch(0, 0, 0, 1));
+      const G = R.parts.find((p) => p.id === "gap_gauge");
+      truth("rod: the gauge is the gap thick", Math.abs(G.size[2] - m.C) < 0.01, `${G.size[2].toFixed(2)} mm, C ${m.C}`);
+      const K = solidOf(P.parts.find((p) => p.id === "tip_clip"));
+      truth("rod: each clip jaw has room for a tip, the gap between them empty", !hits(K, [-(m.C / 2 + 3), 0, 0], 0.5) && !hits(K, [m.C / 2 + 3, 0, 0], 0.5) && hits(K, [-(m.C / 2 + 3), 0, rod / 2 + 0.9], 0.3) && !hits(K, [0, 0, 0], 0.5));
+      J.delete(); K.delete();
+    }
+  }
+  console.log(bad ? `\n${bad} FAILED` : "\nall passed");
+  process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

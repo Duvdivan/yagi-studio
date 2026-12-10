@@ -141,7 +141,9 @@
       const el = tb ? YS.twobeam.order(design) : design.elements.slice().sort((a, b) => a.x - b.x);
       const xs = el.map((e) => e.x), ys = el.map((e) => e.y || 0);
       const x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
-      const maxL = Math.max.apply(null, el.map((e) => e.L));
+      // a Moxon's rods (src/moxon.js) are bent into C shapes, so each is drawn along its curve, and it's no taller than its width
+      const mx3 = design.kind === "moxon" && YS.moxon;
+      const maxL = mx3 ? design.moxon.A : Math.max.apply(null, el.map((e) => e.L));
       const span = Math.max(x1 - x0, Math.max.apply(null, ys) - Math.min.apply(null, ys), maxL, 1);
       const scale = 1 / span;
       const cx = tb ? 0 : (x0 + x1) / 2;
@@ -161,7 +163,9 @@
         if (cur) {
           for (let i = cur.z.length - 1; i > 0; i--) { zs.push(-cur.z[i]); mags.push(cur.mag[i]); }
           for (let i = 0; i < cur.z.length; i++) { zs.push(cur.z[i]); mags.push(cur.mag[i]); }
-        } else { zs.push(-hs, hs); mags.push(0.3, 0.3); }
+        } else if (mx3) { for (let i = 0; i <= 120; i++) { zs.push(-hs + 2 * hs * i / 120); mags.push(0.3); } }
+        else { zs.push(-hs, hs); mags.push(0.3, 0.3); }
+        const along = mx3 ? YS.moxon.pointAt(design, e) : null;
         for (let i = 0; i + 1 < zs.length; i++) {
           const c0 = lo.map((v, k) => v + (hi[k] - v) * mags[i]), c1 = lo.map((v, k) => v + (hi[k] - v) * mags[i + 1]);
           for (let s = 0; s < sides; s++) {
@@ -172,6 +176,14 @@
             const q = (a, z) => T(e.x + (z > 0 ? b.topF || 0 : b.botF || 0) * past(z) + r * Math.cos(a), z + (b.shift || 0), (e.y || 0) + (z > 0 ? b.topS || 0 : b.botS || 0) * past(z) + r * Math.sin(a));
             const n = (a) => [Math.cos(a), 0, Math.sin(a)];
             const tri = [[a0, zs[i], c0], [a1, zs[i], c0], [a1, zs[i + 1], c1], [a0, zs[i], c0], [a1, zs[i + 1], c1], [a0, zs[i + 1], c1]];
+            if (along) {
+              // round the curve: one side across it (y), the other in its plane, square to its way
+              for (const [a, z, col] of tri) {
+                const p = along(z), nx = p.tz, nz = -p.tx, c = Math.cos(a), sn = Math.sin(a);
+                rodVerts.push(...T(p.x + r * c * nx, p.z + r * c * nz, (e.y || 0) + r * sn), c * nx, c * nz, sn, ...col);
+              }
+              continue;
+            }
             for (const [a, z, col] of tri) rodVerts.push(...q(a, z), ...n(a), ...col);
           }
         }

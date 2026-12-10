@@ -1492,6 +1492,8 @@
         const id = sections.length === 1 ? "boom" : sec.i === 0 ? "boom_rear" : sec.i === sections.length - 1 ? "boom_front" : `boom_${sec.i + 1}`;
         // a tapered piece is turned to lie on its bottom face, which slopes by the taper's angle
         const T = plan.taper, lean = sec.i === 0 && T.m > 0;
+        // o.boomTurn, o.boomPrint: another module's way of laying it on the bed (src/moxon-parts.js: a frame fused to it, on its side)
+        if (o.boomTurn) { add(id, o.boomName || nameIt, solid, o.boomTurn, o.boomPrint); return; }
         add(id, nameIt, solid, lean ? [0, T.ang, 0] : null, lean
           ? `As the file has it, lying on one of its sloped faces, so its rods' holes stand ${T.ang.toFixed(1)} degrees off vertical${sec.next ? ", and the joint's faces standing" : ""}. A brim helps.`
           : "As the file has it, lying flat with its side up, and the joint's faces standing. A brim helps.");

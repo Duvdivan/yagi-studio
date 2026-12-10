@@ -138,6 +138,9 @@ node tests/tune_match.js     # the Tune tab offers a hairpin to a GCARC built wi
 node tests/crooked.js        # what the gap and crooked rods do to the DuvYagi (a few minutes)
 node tests/twobeam.js        # the two-beam Yagi: the solver against nec2++ with rods off one line, its presets, its parts' fit
 node tests/twobeam_tab.js chrome   # the two-beam Yagi through the tabs (needs playwright-core)
+node tests/moxon.js          # the Moxon: the solver against nec2++ with round corners, its presets, its parts' fit
+node tests/moxon_tab.js chrome     # the Moxon through the tabs
+node tests/moxon_presets.js [rod|wire]   # tune a Moxon preset again and write its figures into src/moxon.js
 MAST=42 node tests/twobeam_tune.js preset 90 bis+yel out.json   # tune a two-beam preset again; tests/twobeam_presets.js writes the figures
 node tests/web_app.js chrome # the installable web app; the file says how to serve it, and webkit is the other choice
 node tests/quick_tab.js      # Quick Build in the web app (served as for web_app.js): the welcome, both antennas, photos, files, phone size
@@ -156,6 +159,10 @@ python serve.py              # optional: adds a "Check with nec2++" button at ht
   driven element, tuned with the mast in the model; its hub is a `parts.js` boom along the line between the arms, so every mount
   fits it, with stubs ending in the fork-and-tongue joint's tongue added through `buildParts`'s `alter` and `extra` hooks. Its rods aren't on one line, so it has
   screens of its own on each tab (`A.tbViews`); Build check and Tune don't handle it yet.
+- `moxon.js`, `moxon-parts.js`, `app-moxon.js`: the Moxon rectangle (experimental): two rods bent into C shapes with round
+  corners (`crooked.js`'s bend `radius`), tuned for the worst of four masts; its boom is a two-rod `parts.js` boom, level as a
+  dipole's arm, with a bending jig, a gap gauge and optional tip clips for 1/8 in rod, or a grooved plate fused to it for wire
+  (`buildParts`'s `alter`, `extra` and `boomTurn`). Its screens come through `A.kindViews`, as the two-beam's do.
 - `charts.js`, `view3d.js`, `layout2d.js`: drawing, with no libraries.
 - `app-*.js`, `body.html`, `style.css`: the interface.
 - `android-shim.js`: what a WebView lacks, in the Android app's page only. `../android/` is the app around it.

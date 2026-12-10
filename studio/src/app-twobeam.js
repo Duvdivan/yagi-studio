@@ -159,7 +159,7 @@
 
   function refreshAll() { if (!inited) return; syncControls(); drawPlan(); drawRods(); drawKpis(); drawPattern(); drawSweep(); }
 
-  A.tbViews = {};
+  A.tbViews = A.kindViews.twobeam = {};
   A.tbViews.design = {
     mount(host) {
       host.innerHTML = designHtml();

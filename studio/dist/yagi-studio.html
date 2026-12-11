@@ -1483,20 +1483,61 @@ input::placeholder { color: var(--muted); opacity: .75; }
   /**
    * A folded dipole as one closed loop of rod: up from the feed at the middle of one leg, across the top,
    * down the other leg, across the bottom and back to the feed. The legs are fold.gap apart, along x (the boom)
-   * or y (across it), and the current has no ends: its tents run right round the loop. The corners are sharp.
-   * e.L is the length of the legs, centre to centre of the links.
+   * or y (across it), and the current has no ends: its tents run right round the loop. The corners are sharp, or round
+   * (fold.radius, mm on the wire's centreline: a quarter circle, as a wire bent round a former).
+   * e.L is the length of the legs, centre to centre of the links. The legs are centred on the boom unless fold.at gives the
+   * fed leg's place across it (along y only, as a loop Yagi's loop stands out to one side with its fed leg in the boom), and
+   * a negative gap puts the other leg on the -y side.
+   * Or fold.path gives the loop's corners in space, mm, in order, the first where it's fed (a biquad's diamond, fed at its
+   * inner corner); the loop closes back to it, and every corner but that one is rounded by fold.radius. fold.runA, mm, is
+   * the radius of the straight pieces each side of the feed: a biquad's two diamonds share one feed stub, modelled as two
+   * stubs side by side, touching, each of radius a / sqrt 2, which together act as the one stub of radius a.
    */
   function buildFolded(e, fold, lam, q) {
     const a = e.d / 2, h = e.L / 2, dx = fold.along === "x" ? fold.gap : 0, dy = fold.along === "x" ? 0 : fold.gap;
-    const x0 = e.x - dx / 2, y0 = -dy / 2;
-    const corners = [[x0, y0, 0], [x0, y0, h], [x0 + dx, y0 + dy, h], [x0 + dx, y0 + dy, -h], [x0, y0, -h], [x0, y0, 0]];
-    const pts = [corners[0]], s = [0];
-    for (let c = 0; c + 1 < corners.length; c++) {
-      const A = corners[c], B = corners[c + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), run = gradedPiece(len, a, lam, q);
-      for (let i = 1; i < run.length; i++) {
-        const u = run[i] / len;
+    const x0 = e.x - dx / 2, y0 = fold.along !== "x" && fold.at !== undefined ? fold.at : -dy / 2;
+    const corners = fold.path ? fold.path.concat([fold.path[0]]) : [[x0, y0, 0], [x0, y0, h], [x0 + dx, y0 + dy, h], [x0 + dx, y0 + dy, -h], [x0, y0, -h], [x0, y0, 0]];
+    const shortest = Math.min(...corners.slice(1).map((C, i) => Math.hypot(C[0] - corners[i][0], C[1] - corners[i][1], C[2] - corners[i][2])));
+    const r = fold.path ? Math.min(fold.radius || 0, 0.49 * shortest) : Math.min(fold.radius || 0, 0.49 * Math.abs(fold.gap), 0.49 * h);
+    // the path: a straight run, then (with a radius) a quarter arc round the corner, and on
+    const pieces = [];
+    const sub = (A, B) => [A[0] - B[0], A[1] - B[1], A[2] - B[2]], unit = (v) => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
+    let from = corners[0];
+    for (let c = 1; c + 1 < corners.length; c++) {
+      const C = corners[c], uin = unit(sub(C, corners[c - 1])), uout = unit(sub(corners[c + 1], C));
+      if (r > 0) {
+        const t1 = [C[0] - uin[0] * r, C[1] - uin[1] * r, C[2] - uin[2] * r], t2 = [C[0] + uout[0] * r, C[1] + uout[1] * r, C[2] + uout[2] * r];
+        pieces.push({ A: from, B: t1 });
+        pieces.push({ arc: true, A: t1, B: t2, centre: [t1[0] + uout[0] * r, t1[1] + uout[1] * r, t1[2] + uout[2] * r], uin, uout });
+        from = t2;
+      } else { pieces.push({ A: from, B: C }); from = C; }
+    }
+    pieces.push({ A: from, B: corners[corners.length - 1] });
+    const pts = [corners[0]], s = [0], run = [];      // run: whether each panel is on a feed piece (the first or the last)
+    for (const [ip, pc] of pieces.entries()) {
+      const onRun = ip === 0 || ip === pieces.length - 1;
+      const A = pc.A, B = pc.B;
+      if (pc.arc) {
+        // panels no longer than a sixth of the arc, so that the chords follow it (as buildRod's bends)
+        const arc = r * Math.PI / 2, n = Math.max(6, Math.ceil(arc / (lam / 20 / q)));
+        for (let i = 1; i <= n; i++) {
+          const t = i / n * Math.PI / 2, cs = Math.cos(t), sn = Math.sin(t);
+          // from the centre: -uout * r at the start, turning toward +uin * r at the end
+          pts.push([0, 1, 2].map((k) => pc.centre[k] - pc.uout[k] * r * cs + pc.uin[k] * r * sn));
+          const P = pts[pts.length - 1], Q = pts[pts.length - 2];
+          s.push(s[s.length - 1] + Math.hypot(P[0] - Q[0], P[1] - Q[1], P[2] - Q[2]));
+          run.push(false);
+        }
+        continue;
+      }
+      const len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+      if (len < 1e-9) continue;
+      const edges = gradedPiece(len, onRun && fold.runA ? Math.min(a, fold.runA) : a, lam, q);
+      for (let i = 1; i < edges.length; i++) {
+        const u = edges[i] / len;
         pts.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u]);
-        s.push(s[s.length - 1] + run[i] - run[i - 1]);
+        s.push(s[s.length - 1] + edges[i] - edges[i - 1]);
+        run.push(onRun);
       }
     }
     const M = pts.length - 1, p = new Float64Array(3 * (M + 1)), d = new Float64Array(M), tan = new Float64Array(3 * M);
@@ -1517,7 +1558,8 @@ input::placeholder { color: var(--muted); opacity: .75; }
       return out;
     });
     const material = YS.MATERIALS[e.material] || YS.MATERIALS.aluminium;
-    return { a, sigma: e.sigma !== undefined ? e.sigma : material.sigma, M, s: Float64Array.from(s), p, d, tan, pts: rules, off: 0, closed: true, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
+    const ap = fold.runA ? Float64Array.from(run, (on) => (on ? fold.runA : a)) : undefined;
+    return { a, ap, sigma: e.sigma !== undefined ? e.sigma : material.sigma, M, s: Float64Array.from(s), p, d, tan, pts: rules, off: 0, closed: true, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
   }
 
   /**
@@ -1662,7 +1704,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
     const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
     let N = 0;
     for (const r of rods) { r.off = N; N += r.closed ? r.M : r.M - 1; }
-    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
+    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
 
@@ -1831,9 +1873,18 @@ input::placeholder { color: var(--muted); opacity: .75; }
   }
 
   /** 1 V across the gap, spread evenly over it, as in solver.js. */
+  /**
+   * The feed's voltage, 1 V, spread over the panels across the gap. design.feeds may name several closed loops fed alike
+   * (a biquad's two diamonds, mirror images of each other, which in the build share one gap): each gets 1 V across its own
+   * gap, so the admittance summed below is their currents together, as one shared feed's would be.
+   */
   function excite(sys, k) {
-    const r = sys.rods[sys.feed], g = sys.gap, v = sys.v;
-    v.fill(0);
+    sys.v.fill(0);
+    for (const i of sys.feeds) exciteRod(sys, sys.rods[i], k);
+  }
+
+  function exciteRod(sys, r, k) {
+    const g = sys.gap, v = sys.v;
     if (r.closed) {
       // the feed is the loop's first node: its field spreads over the panels each side
       if (!(g > 0)) { v[r.off] = 1; return; }
@@ -2137,12 +2188,19 @@ input::placeholder { color: var(--muted); opacity: .75; }
     return Object.keys(c).length ? c : undefined;
   }
 
+
+  /* Each kind after the Moxon registers its model here: { toSolver(design, offsets), shape(design) } (src/corner.js and those
+     after it). shape gives the 3D view the kind's wires as paths (view3d.js drawShape). */
+  YS.kindModels = YS.kindModels || {};
+  YS.kindShape = (design) => (design && YS.kindModels[design.kind] && YS.kindModels[design.kind].shape ? YS.kindModels[design.kind].shape(design) : null);
+
   /** The design as the solver sees it, with the rods sorted along the boom. */
   function toSolver(design, offsets) {
     // a two-beam Yagi's rods aren't on one line, so it keeps each rod's y (src/twobeam.js)
     if (design.kind === "twobeam" && YS.twobeam) return YS.twobeam.toSolver(design, offsets);
     // a Moxon's two rods are bent into C shapes, their tips facing across a gap (src/moxon.js)
     if (design.kind === "moxon" && YS.moxon) return YS.moxon.toSolver(design, offsets);
+    if (YS.kindModels[design.kind]) return YS.kindModels[design.kind].toSolver(design, offsets);     // the kinds after the Moxon register here
     const list = design.elements.slice().sort((a, b) => a.x - b.x);
     const feed = list.findIndex((e) => e.type === "driven");
     const off = offsets || design.asBuilt || null;
@@ -4607,20 +4665,61 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   /**
    * A folded dipole as one closed loop of rod: up from the feed at the middle of one leg, across the top,
    * down the other leg, across the bottom and back to the feed. The legs are fold.gap apart, along x (the boom)
-   * or y (across it), and the current has no ends: its tents run right round the loop. The corners are sharp.
-   * e.L is the length of the legs, centre to centre of the links.
+   * or y (across it), and the current has no ends: its tents run right round the loop. The corners are sharp, or round
+   * (fold.radius, mm on the wire's centreline: a quarter circle, as a wire bent round a former).
+   * e.L is the length of the legs, centre to centre of the links. The legs are centred on the boom unless fold.at gives the
+   * fed leg's place across it (along y only, as a loop Yagi's loop stands out to one side with its fed leg in the boom), and
+   * a negative gap puts the other leg on the -y side.
+   * Or fold.path gives the loop's corners in space, mm, in order, the first where it's fed (a biquad's diamond, fed at its
+   * inner corner); the loop closes back to it, and every corner but that one is rounded by fold.radius. fold.runA, mm, is
+   * the radius of the straight pieces each side of the feed: a biquad's two diamonds share one feed stub, modelled as two
+   * stubs side by side, touching, each of radius a / sqrt 2, which together act as the one stub of radius a.
    */
   function buildFolded(e, fold, lam, q) {
     const a = e.d / 2, h = e.L / 2, dx = fold.along === "x" ? fold.gap : 0, dy = fold.along === "x" ? 0 : fold.gap;
-    const x0 = e.x - dx / 2, y0 = -dy / 2;
-    const corners = [[x0, y0, 0], [x0, y0, h], [x0 + dx, y0 + dy, h], [x0 + dx, y0 + dy, -h], [x0, y0, -h], [x0, y0, 0]];
-    const pts = [corners[0]], s = [0];
-    for (let c = 0; c + 1 < corners.length; c++) {
-      const A = corners[c], B = corners[c + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), run = gradedPiece(len, a, lam, q);
-      for (let i = 1; i < run.length; i++) {
-        const u = run[i] / len;
+    const x0 = e.x - dx / 2, y0 = fold.along !== "x" && fold.at !== undefined ? fold.at : -dy / 2;
+    const corners = fold.path ? fold.path.concat([fold.path[0]]) : [[x0, y0, 0], [x0, y0, h], [x0 + dx, y0 + dy, h], [x0 + dx, y0 + dy, -h], [x0, y0, -h], [x0, y0, 0]];
+    const shortest = Math.min(...corners.slice(1).map((C, i) => Math.hypot(C[0] - corners[i][0], C[1] - corners[i][1], C[2] - corners[i][2])));
+    const r = fold.path ? Math.min(fold.radius || 0, 0.49 * shortest) : Math.min(fold.radius || 0, 0.49 * Math.abs(fold.gap), 0.49 * h);
+    // the path: a straight run, then (with a radius) a quarter arc round the corner, and on
+    const pieces = [];
+    const sub = (A, B) => [A[0] - B[0], A[1] - B[1], A[2] - B[2]], unit = (v) => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
+    let from = corners[0];
+    for (let c = 1; c + 1 < corners.length; c++) {
+      const C = corners[c], uin = unit(sub(C, corners[c - 1])), uout = unit(sub(corners[c + 1], C));
+      if (r > 0) {
+        const t1 = [C[0] - uin[0] * r, C[1] - uin[1] * r, C[2] - uin[2] * r], t2 = [C[0] + uout[0] * r, C[1] + uout[1] * r, C[2] + uout[2] * r];
+        pieces.push({ A: from, B: t1 });
+        pieces.push({ arc: true, A: t1, B: t2, centre: [t1[0] + uout[0] * r, t1[1] + uout[1] * r, t1[2] + uout[2] * r], uin, uout });
+        from = t2;
+      } else { pieces.push({ A: from, B: C }); from = C; }
+    }
+    pieces.push({ A: from, B: corners[corners.length - 1] });
+    const pts = [corners[0]], s = [0], run = [];      // run: whether each panel is on a feed piece (the first or the last)
+    for (const [ip, pc] of pieces.entries()) {
+      const onRun = ip === 0 || ip === pieces.length - 1;
+      const A = pc.A, B = pc.B;
+      if (pc.arc) {
+        // panels no longer than a sixth of the arc, so that the chords follow it (as buildRod's bends)
+        const arc = r * Math.PI / 2, n = Math.max(6, Math.ceil(arc / (lam / 20 / q)));
+        for (let i = 1; i <= n; i++) {
+          const t = i / n * Math.PI / 2, cs = Math.cos(t), sn = Math.sin(t);
+          // from the centre: -uout * r at the start, turning toward +uin * r at the end
+          pts.push([0, 1, 2].map((k) => pc.centre[k] - pc.uout[k] * r * cs + pc.uin[k] * r * sn));
+          const P = pts[pts.length - 1], Q = pts[pts.length - 2];
+          s.push(s[s.length - 1] + Math.hypot(P[0] - Q[0], P[1] - Q[1], P[2] - Q[2]));
+          run.push(false);
+        }
+        continue;
+      }
+      const len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+      if (len < 1e-9) continue;
+      const edges = gradedPiece(len, onRun && fold.runA ? Math.min(a, fold.runA) : a, lam, q);
+      for (let i = 1; i < edges.length; i++) {
+        const u = edges[i] / len;
         pts.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u]);
-        s.push(s[s.length - 1] + run[i] - run[i - 1]);
+        s.push(s[s.length - 1] + edges[i] - edges[i - 1]);
+        run.push(onRun);
       }
     }
     const M = pts.length - 1, p = new Float64Array(3 * (M + 1)), d = new Float64Array(M), tan = new Float64Array(3 * M);
@@ -4641,7 +4740,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       return out;
     });
     const material = YS.MATERIALS[e.material] || YS.MATERIALS.aluminium;
-    return { a, sigma: e.sigma !== undefined ? e.sigma : material.sigma, M, s: Float64Array.from(s), p, d, tan, pts: rules, off: 0, closed: true, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
+    const ap = fold.runA ? Float64Array.from(run, (on) => (on ? fold.runA : a)) : undefined;
+    return { a, ap, sigma: e.sigma !== undefined ? e.sigma : material.sigma, M, s: Float64Array.from(s), p, d, tan, pts: rules, off: 0, closed: true, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
   }
 
   /**
@@ -4786,7 +4886,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
     let N = 0;
     for (const r of rods) { r.off = N; N += r.closed ? r.M : r.M - 1; }
-    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
+    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
 
@@ -4955,9 +5055,18 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   }
 
   /** 1 V across the gap, spread evenly over it, as in solver.js. */
+  /**
+   * The feed's voltage, 1 V, spread over the panels across the gap. design.feeds may name several closed loops fed alike
+   * (a biquad's two diamonds, mirror images of each other, which in the build share one gap): each gets 1 V across its own
+   * gap, so the admittance summed below is their currents together, as one shared feed's would be.
+   */
   function excite(sys, k) {
-    const r = sys.rods[sys.feed], g = sys.gap, v = sys.v;
-    v.fill(0);
+    sys.v.fill(0);
+    for (const i of sys.feeds) exciteRod(sys, sys.rods[i], k);
+  }
+
+  function exciteRod(sys, r, k) {
+    const g = sys.gap, v = sys.v;
     if (r.closed) {
       // the feed is the loop's first node: its field spreads over the panels each side
       if (!(g > 0)) { v[r.off] = 1; return; }
@@ -5261,12 +5370,19 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return Object.keys(c).length ? c : undefined;
   }
 
+
+  /* Each kind after the Moxon registers its model here: { toSolver(design, offsets), shape(design) } (src/corner.js and those
+     after it). shape gives the 3D view the kind's wires as paths (view3d.js drawShape). */
+  YS.kindModels = YS.kindModels || {};
+  YS.kindShape = (design) => (design && YS.kindModels[design.kind] && YS.kindModels[design.kind].shape ? YS.kindModels[design.kind].shape(design) : null);
+
   /** The design as the solver sees it, with the rods sorted along the boom. */
   function toSolver(design, offsets) {
     // a two-beam Yagi's rods aren't on one line, so it keeps each rod's y (src/twobeam.js)
     if (design.kind === "twobeam" && YS.twobeam) return YS.twobeam.toSolver(design, offsets);
     // a Moxon's two rods are bent into C shapes, their tips facing across a gap (src/moxon.js)
     if (design.kind === "moxon" && YS.moxon) return YS.moxon.toSolver(design, offsets);
+    if (YS.kindModels[design.kind]) return YS.kindModels[design.kind].toSolver(design, offsets);     // the kinds after the Moxon register here
     const list = design.elements.slice().sort((a, b) => a.x - b.x);
     const feed = list.findIndex((e) => e.type === "driven");
     const off = offsets || design.asBuilt || null;
@@ -10146,7 +10262,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     wire: { name: "Copper wire in a frame", d: 1.38, material: "copper", what: "Solid copper from 1.5 mm2 (about 15 AWG) house cable, stripped, pressed into a printed frame's groove. Light and cheap; the frame's plastic lowers its frequency a little, which the model leaves out." },
   };
   /* The tuned sizes, mm, on the centrelines, and what they give (written by tests/moxon_presets.js). */
-  const PRESETS = /*PRESETS*/{"rod":{"A":120.83,"B":12.86,"C":8.76,"D":20.58,"r":5,"gain":6.42,"fb":20.9,"swrBand":1.33,"swr15":[895,927],"noMast":{"gain":6.19,"fb":25,"swrBand":1.34},"worstGain":6.19,"worstSwr":1.4},"wire":{"A":118.79,"B":15.28,"C":7.16,"D":21.81,"r":2,"gain":6.42,"fb":21.1,"swrBand":1.29,"swr15":[895,927],"noMast":{"gain":6.16,"fb":25,"swrBand":1.3},"worstGain":6.16,"worstSwr":1.39}}/*END*/;
+  const PRESETS = /*PRESETS*/{"rod":{"A":119.01,"B":13.38,"C":8.64,"D":21.14,"r":5,"gain":6.5,"fb":22,"swrBand":1.27,"swr15":[895,927],"noMast":{"gain":6.21,"fb":22.6,"swrBand":1.27},"worstGain":6.21,"worstSwr":1.38},"wire":{"A":118.75,"B":15.3,"C":7.52,"D":21.8,"r":2,"gain":6.45,"fb":21.6,"swrBand":1.27,"swr15":[896,927],"noMast":{"gain":6.2,"fb":22.9,"swrBand":1.27},"worstGain":6.2,"worstSwr":1.39}}/*END*/;
 
   const isMoxon = (d) => !!d && d.kind === "moxon";
 
@@ -10415,6 +10531,899 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   }
 
   YS.MOXON_PARTS = { boomDesign, build, notes, jig, gauge, clip, PLATE, JIG };
+})(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * Yagi Studio: the corner reflector (experimental: designed on the computer, not built or swept). The owner's ask, 2026-12-10.
+ *
+ * A half-wave dipole in front of two flat reflectors that meet at a 90 degree corner, the dipole on the corner's centre line
+ * S from its vertex. Each reflector is a row of upright rods, close enough together (25 mm, under a tenth of a wavelength) to
+ * act as a sheet for a vertical wave, so it needs no sheet metal: 1/8 in brass rods in printed rails. The corner's two
+ * images of the dipole add in front of it, giving about 9 to 10 dBi with a very deep null behind, and the feed stays near
+ * 50 ohm over a wide band, so it needs no match and forgives build errors better than a Yagi (J. D. Kraus, "The corner-
+ * reflector antenna", Proc. IRE 28, 1940; and Kraus, "Antennas", ch. 12).
+ *
+ * Two sizes (the owner's choice, 2026-12-10: both): one wavelength sides (330 mm, rods 300 mm tall, about 10 dBi) and 0.7
+ * wavelength sides (230 mm, rods 250 mm, about 9 dBi). The rods' spacing and height and the sides' length are set; the
+ * dipole's length and its distance from the vertex were tuned in Yagi Studio's general solver (crooked.js: rods off the
+ * boom's line) for the worst of four masts behind the vertex where the mount holds them (none, 25.4, 42, 48.3 mm steel),
+ * as the Moxon was. The corner shields the mast, so it hardly matters to this one. tests/corner.js checks the solver against
+ * nec2++ on thin wire and the presets' figures; tests/corner_presets.js tunes them.
+ *
+ * Frame: the dipole stands at the tip of a plain arm, the vertical dipole's (parts.js: the tested tail, coax tunnel and solder
+ * window), which runs back through the vertex to the mount; a printed post stands up and down from the arm at the vertex, and
+ * the rails that hold each reflector's rods plug into its ends (corner-parts.js). Millimetres; forward +x, up +z; the vertex
+ * at the origin.
+ *
+ * At another frequency the sizes are scaled by 910.525 / f0, the rods kept, which is close, not tuned.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const F_REF = 910.525;                     // MHz the presets were tuned at
+  const MAST = { top: 100, length: 1900 };   // mm: the mast's top above the arm, its length (as the Moxon's)
+  const ROD = { d: 3.175, material: "brass" };   // the reflector's rods: 1/8 in brass
+  const VERTEX_IN = 16;                      // mm the vertex stands ahead of the arm's start, the mount's socket's mouth behind it (corner-parts.js)
+  const SIZES = {
+    big: { name: "One wavelength sides", side: 330, rodLen: 300, sp: 25, angle: 90, what: "330 mm sides, its rods 300 mm tall: about 470 mm across the front when open." },
+    small: { name: "0.7 wavelength sides", side: 230, rodLen: 250, sp: 25, angle: 90, what: "230 mm sides, its rods 250 mm tall: about 330 mm across the front, about a dB less gain." },
+  };
+  /* The dipole's length Ld and distance S from the vertex, mm, its rod's size dd, and what they give (written by tests/corner_presets.js). */
+  const PRESETS = /*PRESETS*/{"big":{"Ld":138.1,"S":103.65,"dd":3.175,"gain":10.25,"fb":40.1,"swrBand":1.14,"swr15":[895,927],"noMast":{"gain":10.24,"fb":38.3,"swrBand":1.14},"worstGain":10.24,"worstSwr":1.22},"small":{"Ld":137.56,"S":106.05,"dd":3.175,"gain":9.19,"fb":40.9,"swrBand":1.14,"swr15":[895,927],"noMast":{"gain":9.17,"fb":36.5,"swrBand":1.14},"worstGain":9.17,"worstSwr":1.23}}/*END*/;
+
+  const isCorner = (d) => !!d && d.kind === "corner";
+
+  /** The reflector's rods, mm: their places (x, y) along each side from the vertex, one rod every sp, none at the vertex itself. */
+  function rodsOf(c) {
+    const h = c.angle / 2 * Math.PI / 180, out = [];
+    for (const s of [-1, 1]) for (let i = 1; i * c.sp <= c.side + 1e-6; i++) out.push({ x: i * c.sp * Math.cos(h), y: s * i * c.sp * Math.sin(h), side: s, i });
+    return out;
+  }
+
+  /** The dipole as the design's one element: driven, upright, S ahead of the vertex. */
+  function elementsOf(c) {
+    const r1 = (v) => Math.round(v * 10) / 10;
+    return [{ role: "driven", type: "driven", name: "Dipole", x: r1(c.S), y: 0, L: r1(c.Ld), d: c.dd, material: "brass" }];
+  }
+
+  /** A corner reflector at the network's frequency, from its size's preset. */
+  function make(o) {
+    const size = SIZES[o.size] ? o.size : "big", z = SIZES[size], p = PRESETS[size];
+    if (!p) throw new Error(`No tuned corner reflector for ${size}.`);
+    const f0 = o.f0 || F_REF, k = F_REF / f0;
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const c = { size, side: r2(z.side * k), rodLen: r2(z.rodLen * k), sp: r2(z.sp * k), angle: z.angle, S: r2(p.S * k), Ld: r2(p.Ld * k), dd: p.dd, scaledFrom: k === 1 ? null : F_REF };
+    const d = {
+      kind: "corner", name: o.name || `Corner reflector, ${z.name.toLowerCase()}, ${Math.round(f0)} MHz`, f0,
+      band: o.band || [Math.round(f0 * 0.992 * 1000) / 1000, Math.round(f0 * 1.008 * 1000) / 1000],
+      radio: o.radio, gap: 3, z0: 50, material: "brass", polarization: "vertical", endCap: true, hairpin: null,
+      mast: { on: o.mastD !== 0, d: o.mastD || 42, behind: 0, length: MAST.length },
+      corner: c, elements: elementsOf(c),
+    };
+    d.mast.behind = mastAt(d);
+    return d;
+  }
+
+  /** How far behind the vertex the mast's middle is: where the mount's clamp holds the arm's tail. */
+  function mastAt(design) {
+    const off = YS.mastBehind ? YS.mastBehind(design.mast.d) : 65.9 + (design.mast.d - 25.4) * 0.5;
+    return Math.round((off + VERTEX_IN) * 10) / 10;
+  }
+
+  /** The design as the solver sees it: the dipole, fed in its middle, and every reflector rod, all upright, and the mast. */
+  function toSolver(design) {
+    const c = design.corner, e = design.elements[0];
+    const up = { shift: 0 };      // a rod off the boom's line needs the general solver (solver.js isCrooked)
+    const elements = [{ x: e.x, y: 0, L: e.L, d: e.d, material: e.material || "brass", crook: up }]
+      .concat(rodsOf(c).map((r) => ({ x: r.x, y: r.y, L: c.rodLen, d: ROD.d, material: ROD.material, crook: up })));
+    const s = { f0: design.f0, feed: 0, gap: design.gap, z0: design.z0, material: design.material, elements,
+      feedWire: 0, coil: 0, hairpin: null, seriesC: 0, seriesStub: null, boomFace: 0 };
+    if (design.mast && design.mast.on && design.mast.d > 0) {
+      const len = design.mast.length || MAST.length;
+      s.extra = [{ x: -design.mast.behind, y: 0, L: len, d: design.mast.d, material: "steel", crook: { shift: MAST.top - len / 2 } }];
+    }
+    return s;
+  }
+
+  /** For the 3D view: the dipole, the rods, the arm and the post as bars, and the mast. */
+  function shape(design) {
+    const c = design.corner, e = design.elements[0], h = c.rodLen / 2, g = design.gap / 2;
+    const wires = [{ pts: [[e.x, 0, g], [e.x, 0, e.L / 2]], d: e.d, driven: true }, { pts: [[e.x, 0, -e.L / 2], [e.x, 0, -g]], d: e.d, driven: true }]
+      .concat(rodsOf(c).map((r) => ({ pts: [[r.x, r.y, -h], [r.x, r.y, h]], d: ROD.d })));
+    const ends = rodsOf(c).filter((r) => r.i * c.sp + c.sp > c.side + 1e-6);
+    const bars = [[[-VERTEX_IN - 30, 0, 0], [e.x, 0, 0]], [[0, 0, -h], [0, 0, h]]];
+    for (const r of ends) for (const z of [-h, h]) bars.push([[0, 0, z], [r.x, r.y, z]]);
+    return { wires, bars, mast: design.mast && design.mast.on ? { x: -design.mast.behind, y: 0, d: design.mast.d, length: design.mast.length || MAST.length } : null, centre: [c.side * Math.cos(c.angle / 2 * Math.PI / 180) / 2, 0] };
+  }
+
+  /** The cut list's rows: the dipole's two halves and the reflector's rods. */
+  function cutRows(design) {
+    const c = design.corner, e = design.elements[0], n = rodsOf(c).length;
+    return [
+      { role: "driven", name: "Dipole", count: 2, L: (e.L - design.gap) / 2, d: e.d, material: e.material, note: `two halves, ${design.gap} mm apart: ${e.L} mm tip to tip` },
+      { role: "reflector", name: "Reflector rods", count: n, L: c.rodLen, d: ROD.d, material: ROD.material, note: `${n / 2} on each side, every ${c.sp} mm from the vertex` },
+    ];
+  }
+
+  YS.corner = { F_REF, SIZES, PRESETS, ROD, VERTEX_IN, MAST, isCorner, rodsOf, elementsOf, make, mastAt, toSolver, shape, cutRows };
+  YS.kindModels = YS.kindModels || {};
+  YS.kindModels.corner = { toSolver, shape };
+})(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * Yagi Studio: the corner reflector's printed parts (src/corner.js). EXPERIMENTAL: none printed yet.
+ *
+ * The dipole stands at the tip of the vertical dipole's arm (parts.js: the tested tail, coax tunnel and solder window), which
+ * runs back through the corner's vertex to the mount, so every Yagi Studio mount fits. At the vertex a post stands up from the
+ * arm and another hangs below it, each a saddle over the arm, the two bolted together through it; at each post's far end a
+ * block takes the rails' ends at +-45 degrees. Each rail is a straight bar with a hole for every reflector rod; the rods go
+ * through the top and bottom rails. All four rails are alike, and so are the two posts.
+ *
+ * Print orientation: the arm as every boom (rods' holes upright); each post standing on its block, the saddle up; each rail
+ * flat, its holes upright, so they come out round. Millimetres, in the arm's frame: x along it from where a reflector would be,
+ * the vertex at VERTEX_IN, up +z.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const RAIL = { w: 10, h: 10, inner: 6, past: 8, top: 2 };   // mm: a rail's width and height, where it starts from the vertex, how far it runs past the last rod, and how far the rods stand past its outer face
+  const POST = { w: 20, wall: 3, play: 0.2, bolts: [8, -8], bolt: 3.4 };   // the post: its square (20 mm: wind on the big reflectors, 37 N at 45 m/s, bends it across its layers at about 1.8 MPa), the saddle's walls, room round the arm, its two bolts' x from the vertex, their hole
+  const SOCKET = { play: 0.2, depth: 16, wall: 3, screw: 3.4, pilot: 2.6, screwAt: 6 };   // a rail's socket in the block: room round the rail, how deep, the walls, an M3 screw down through it into the rail (pilot), that far into the socket
+  const LAP = { past: 6 };         // mm a split rail's lap runs past each of its two rods' holes
+  const FIT = 0.15;                // rod holes over the rod, mm, before the print tab's own fit
+
+  /** The arm as a vertical dipole's: its one rod the dipole, its tail where a Yagi's would be, the vertex VERTEX_IN along it. */
+  function armDesign(design) {
+    const C = YS.corner, c = design.corner, e = design.elements[0], md = design.mast.on ? design.mast.d : 42;
+    const arm = C.VERTEX_IN + c.S;
+    const d = YS.makeDesign({ name: design.name, f0: design.f0, band: design.band, gap: design.gap, polarization: "vertical", hairpin: null, screws: design.screws,
+      elements: [{ type: "driven", x: arm, L: e.L, d: e.d, material: e.material }], mast: { on: true, d: md, behind: (YS.mastBehind ? YS.mastBehind(md) : 74.5) + arm, length: design.mast.length } });
+    d.kind = "dipole";
+    d.boomText = "";
+    return d;
+  }
+
+  /**
+   * The reflector's layout for the post and rails: the angle between its two sides, each side's length, the rods' pitch, height
+   * and places along a side from the vertex, and whether a screw pins each rail in its socket. The corner reflector's, or
+   * another's (src/biquad-parts.js: a flat reflector, its rods half a pitch off the middle, the first through the post's block,
+   * pinning the rail itself).
+   */
+  function layoutOf(design) {
+    const c = design.corner, n = Math.floor(c.side / c.sp + 1e-6);
+    return { angle: c.angle, side: c.side, sp: c.sp, rodLen: c.rodLen, rodsAt: Array.from({ length: n }, (_, i) => (i + 1) * c.sp), screw: true };
+  }
+
+  /** Where the rails' outer faces and centres are, z, and the post's reach. */
+  function levels(design, plan, lay) {
+    const c = lay || layoutOf(design), zr = c.rodLen / 2 - RAIL.top - RAIL.h / 2, arm = plan.sizes.h / 2;
+    return { zr, arm, railTop: zr + RAIL.h / 2 };
+  }
+
+  /** The arm with two bolt holes across it at the vertex, for the posts' saddles. */
+  function alterArm(K, design, solid, plan) {
+    const vx = YS.corner.VERTEX_IN, L = levels(design, plan), cuts = [];
+    for (const bx of POST.bolts) cuts.push(K.cylY(vx + bx, -20, L.arm / 2 - 1, POST.bolt, 40), K.cylY(vx + bx, -20, -(L.arm / 2 - 1), POST.bolt, 40));
+    return K.cut(solid, cuts);
+  }
+
+  /**
+   * One post, the upper (the lower is the same, turned over): the saddle over the arm's top half, the column up to the rails,
+   * and the block with a socket for each rail at +-45 degrees about the vertex. Made upright in the arm's frame.
+   */
+  function post(K, design, plan, layout) {
+    const c = layout || layoutOf(design), vx = YS.corner.VERTEX_IN, L = levels(design, plan, c), half = plan.sizes.w / 2 + POST.play, W = POST.wall;
+    const h = c.angle / 2 * Math.PI / 180, sw = RAIL.w + 2 * SOCKET.play, sh = RAIL.h + 2 * SOCKET.play, bw = sw + 2 * SOCKET.wall, bh = sh + 2 * SOCKET.wall;
+    const x0 = vx + Math.min(...POST.bolts) - 7, x1 = vx + Math.max(...POST.bolts) + 7;
+    const parts = [];
+    // the saddle: over the arm from its top down to its middle, open below
+    parts.push(K.box(x0, x1, -half - W, half + W, 0.2, L.arm + W));
+    // the column, up to the block
+    parts.push(K.box(vx - POST.w / 2, vx + POST.w / 2, -POST.w / 2, POST.w / 2, L.arm + W - 0.01, L.zr));
+    // the block: a bar along each rail's line, from behind the vertex to the socket's mouth
+    const along = (t0, t1, s, w, z0, z1) => K.bar(vx + t0 * Math.cos(h), s * t0 * Math.sin(h), vx + t1 * Math.cos(h), s * t1 * Math.sin(h), z0, z1, w);
+    for (const s of [-1, 1]) parts.push(along(-POST.w / 2, RAIL.inner + SOCKET.depth - bw / 2, s, bw, L.zr - bh / 2, L.zr + bh / 2));
+    let body = K.fuse(parts);
+    const cuts = [K.box(x0 - 1, x1 + 1, -half, half, -1, L.arm + 0.01)];      // the arm's room in the saddle
+    // the coax, along the arm's face where its tunnel comes out (parts.js TUNNEL), under the lower post's roof: on both sides, as
+    // the lower post is the upper one turned over about the arm's line, which mirrors it
+    for (const sy of [-1, 1]) cuts.push(K.box(x0 - 1, x1 + 1, sy > 0 ? 1.0 : -5.4, sy > 0 ? 5.4 : -1.0, L.arm - 0.01, L.arm + 2.6));
+    for (const bx of POST.bolts) cuts.push(K.cylY(vx + bx, -half - W - 1, L.arm / 2 - 1, POST.bolt, 2 * (half + W) + 2));
+    for (const s of [-1, 1]) {
+      // the socket: from the rail's inner end out through the block's end, the rail's size and a little room
+      cuts.push(along(RAIL.inner, RAIL.inner + SOCKET.depth + 10, s, sw, L.zr - sh / 2, L.zr + sh / 2));
+      // an M3 screw down through the block's top into the rail, or the rods' holes through the block where they pass it
+      const t = RAIL.inner + SOCKET.screwAt;
+      if (c.screw) cuts.push(K.cyl(vx + t * Math.cos(h), s * t * Math.sin(h), L.zr, SOCKET.screw, bh));
+      // (and down past the saddle, whose walls they pass close beside on a flat reflector)
+      for (const r of c.rodsAt) if (r < RAIL.inner + SOCKET.depth + bw / 2) cuts.push(K.cyl(vx + r * Math.cos(h), s * r * Math.sin(h), -1, YS.corner.ROD.d + FIT + 0.1, L.zr + bh));
+    }
+    return K.cut(body, cuts);
+  }
+
+  /**
+   * A rail: a straight bar along x from the vertex's side, a hole for each rod, a pilot for the block's screw. Flat on the bed.
+   * part: "whole", or "inner" and "outer" for a rail too long for the bed: two pieces lapped over two rods' holes, half its
+   * height each, so the two rods through the lap pin them together. The outer piece is made upside down, its lap on the bed.
+   */
+  function rail(K, design, fit, part, layout) {
+    const c = layout || layoutOf(design), at = c.rodsAt, n = at.length, x0 = RAIL.inner, x1 = at[n - 1] + RAIL.past, H = RAIL.h, W = RAIL.w / 2;
+    const k = Math.ceil(n / 2), la = at[k - 1] - LAP.past, lb = at[k] + LAP.past;
+    let body;
+    if (part === "inner") body = K.fuse([K.box(x0, la, -W, W, 0, H), K.box(la - 0.01, lb, -W, W, 0, H / 2)]);
+    else if (part === "outer") body = K.fuse([K.box(la, lb + 0.01, -W, W, H / 2, H), K.box(lb, x1, -W, W, 0, H)]);
+    else body = K.box(x0, x1, -W, W, 0, H);
+    const cuts = [];
+    for (const r of at) cuts.push(K.cyl(r, 0, -1, YS.corner.ROD.d + FIT + (fit || 0), H + 2));
+    if (c.screw) cuts.push(K.cyl(RAIL.inner + SOCKET.screwAt, 0, -1, SOCKET.pilot, H + 2));
+    const s = K.cut(body, cuts);
+    return part === "outer" ? K.at(K.turn(s, [180, 0, 0]), [0, 0, H]) : s;
+  }
+  /** Whether a whole rail fits this bed, laid any way, with room for a brim. */
+  function railFits(design, bed, layout) {
+    const c = layout || layoutOf(design), L = c.rodsAt[c.rodsAt.length - 1] + RAIL.past - RAIL.inner;
+    const p = YS.placeOn(bed, L + 16, RAIL.w + 16, RAIL.h);
+    return p.fits;
+  }
+
+  /** The parts. opts: the 3D print tab's options. */
+  function build(wasm, design, opts) {
+    const arm = armDesign(design), o0 = opts || {};
+    const o = Object.assign({}, o0, { gauge: false, notches: false, customText: "", windowCap: true, label: false, lengths: false });
+    let planned = null;
+    o.alter = (K, solid, sec, plan) => { planned = plan; return sec.i === 0 ? alterArm(K, design, solid, plan) : solid; };
+    o.boomName = "Arm";
+    o.extra = (K, add) => {
+      const plan = planned;
+      add("post", "Post (print two)", post(K, design, plan), [180, 0, 0], "Standing on its block, the saddle up, as the file has it. The sockets' roofs bridge 10 mm. Print two: one goes over the arm, the other under it, turned over, and two M3 x 50 bolts go through both saddles and the arm.");
+      if (railFits(design, plan.bed)) add("rail", "Rail (print four)", rail(K, design, o0.fit, "whole"), null, "Flat on the bed, as the file has it, so the rods' holes come out round. Print four: a top and a bottom one for each side, all alike.");
+      else {
+        add("rail_inner", "Rail, inner piece (print four)", rail(K, design, o0.fit, "inner"), null, "Flat on the bed, as the file has it, its lap on the bed. A whole rail is too long for your bed, so each is two pieces, lapped over two rods' holes: the rods through the lap pin them. Print four.");
+        add("rail_outer", "Rail, outer piece (print four)", rail(K, design, o0.fit, "outer"), null, "Flat on the bed, as the file has it, its lap on the bed (it's upside down; the lap goes on top of the inner piece's). Print four.");
+      }
+    };
+    const R = YS.buildParts(wasm, arm, o);
+    R.parts.forEach((p) => { if (/^Boom$|boom/.test(p.id) || p.name === "Boom") { p.name = "Arm"; p.id = "arm"; p.file = p.file.replace(/_boom\.(stl|step)$/, "_arm.$1"); } });
+    R.warnings = (R.plan.warnings || []).filter((w) => !/Yagi Studio's name|up arrow|gauge|notches|thick, so the boom grows/.test(w));
+    if (design.elements[0].d > 3.3) R.warnings.push(`The dipole is ${design.elements[0].d} mm tube, so the arm grows round it, to ${R.plan.sizes.w} x ${R.plan.sizes.h} mm.`);
+    return R;
+  }
+
+  /** Notes to keep with the files. */
+  function notes(design, R) {
+    const c = design.corner, e = design.elements[0], rows = YS.corner.cutRows(design), L = [];
+    L.push(`${design.name}: a corner reflector. EXPERIMENTAL: NOT YET PRINTED, BUILT OR SWEPT.`, "");
+    L.push(`Sides ${c.side} mm at ${c.angle} degrees, rods ${c.rodLen} mm every ${c.sp} mm; the dipole ${e.L} mm tip to tip, ${c.S} mm ahead of the vertex.`, "");
+    L.push("Parts:");
+    R.parts.forEach((p) => L.push(`- ${p.name}: ${p.size ? p.size.map((v) => v.toFixed(0)).join(" x ") + " mm. " : ""}${p.print}`));
+    L.push("", "Cut:");
+    rows.forEach((r) => L.push(`- ${r.name}: ${r.count} x ${r.L.toFixed(1)} mm of ${r.d} mm ${r.material} (${r.note}).`));
+    L.push("", "Assembly:",
+      "1. If the rails are in two pieces: lay each outer piece's lap on its inner piece's, the holes in line. Push a rod through each hole of a top rail and a bottom rail, the rails' inner ends (the screw's pilot) all at the same end; the rods stand 2 mm past each rail's outer face. A drop of CA at each hole holds them square.",
+      "2. Put one post over the arm at the vertex (the two bolt holes across it, behind the dipole's arm), the other under it, and bolt them together through the arm with two M3 x 50 bolts and nuts.",
+      "3. Slide each reflector's rails into the posts' sockets, top and bottom, and screw an M3 x 12 down through each block into the rail.",
+      "4. The dipole: its halves through the arm's window and holes, the coax soldered across the gap (centre to one half, braid to the other), with a ferrite choke on the coax where it leaves the arm. Seal the window with its cap on neutral cure silicone after sweeping.",
+      "", "Then: mount the arm's tail as any Yagi Studio boom's, sweep at the connector, and trim the dipole's tips (0.5 mm a time) if the valley is low.");
+    return L.join("\n");
+  }
+
+  YS.CORNER_PARTS = { armDesign, build, notes, post, rail, railFits, layoutOf, levels, alterArm, RAIL, POST, SOCKET, LAP, FIT };
+})(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * Yagi Studio: the loop Yagi (experimental: designed on the computer, not built or swept). The owner's ask, 2026-12-10.
+ *
+ * A Yagi whose elements are square loops of wire about a wavelength round instead of half-wave rods: a reflector loop, the
+ * fed loop, and directors, each a little smaller than the one before (as a quad beam's; W. Orr and S. Cowan, "All About Cubical
+ * Quad Antennas"). A loop has two upright sides in step, so it gains about a dB over a rod, and a loop Yagi gains about as
+ * much as a rod Yagi on a boom about a quarter shorter; its feed is near 50 ohm with no match. Fed in the middle of an upright
+ * side, it's vertically polarized, as the nodes are.
+ *
+ * The owner's choices (2026-12-10): any count from 2 to 8 loops, 4 by default, of 2 mm (12 AWG) copper wire; held side on, each
+ * loop's near upright side through the boom where a Yagi's rod would be (parts.js: the tested boom, its holes, screws, solder
+ * window, coax tunnel and tail, so every mount fits), the loop standing out to the screws' side (-y), away from the coax's
+ * groove (+y). The fed loop's ends meet in the solder window, as a Yagi's driven element's halves do; every other loop's two ends
+ * meet in the middle of its far side, joined in a short brass sleeve. Each loop is bent round a printed former, its corners round:
+ * the radius changes the tuning a lot (4 mm against 8 moves the feed's reactance about 25 ohm), so the model has it.
+ *
+ * Each count's sizes (the loops' sides and spacings) were tuned in Yagi Studio's general solver (crooked.js: buildFolded's
+ * loops, checked against nec2++ by tests/loopyagi.js) for the worst of four masts behind the reflector where the mount holds
+ * them (none, 25.4, 42, 48.3 mm steel), as the Moxon and the corner reflector were, on a boom of a set length for each count;
+ * tests/loopyagi_presets.js tunes them.
+ *
+ * A loop's side L is centre to centre of the wire, along the upright side through the boom (its "rod"); all loops are square.
+ * At another frequency the sizes are scaled by 910.525 / f0, the wire kept, which is close, not tuned. Millimetres; forward +x
+ * along the boom from the reflector, up +z.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const F_REF = 910.525;                       // MHz the presets were tuned at
+  const WIRE = { d: 2.05, material: "copper", name: "2 mm (12 AWG) copper wire" };   // the loops' wire
+  const RADIUS = 4;                            // mm: each corner's radius on the wire's centreline (the former's corner 3 mm, plus half the wire)
+  const SIDE = -1;                             // the loops stand out to -y, the screws' side
+  const COUNTS = [2, 3, 4, 5, 6, 7, 8];        // the counts offered (the owner's choice)
+  const BOOM = { 2: 50, 3: 120, 4: 200, 5: 290, 6: 379, 7: 470, 8: 560 };   // mm from the reflector to the last loop, for each count: about 90 mm a director, as the 4- and 6-loop studies found good
+  const JOIN = { sleeve: 12 };                 // mm: the brass sleeve joining a loop's ends at the middle of its far side
+  const MAST = { top: 100, length: 1900 };     // mm: the mast's top above the boom, its length (as the Moxon's)
+  /* Each count's loops' sides (reflector, fed loop, directors) and spacings, mm, and what they give (written by tests/loopyagi_presets.js). */
+  const PRESETS = /*PRESETS*/{"2":{"sides":[91.58,83.41],"sp":[34.46],"gain":7.95,"fb":22.1,"swrBand":1.53,"swr15":[903,915],"noMast":{"gain":7.64,"fb":15.9,"swrBand":1.56},"worstGain":7.64,"worstSwr":1.79},"3":{"sides":[92.01,87.09,79.79],"sp":[57.98,62.02],"gain":9.44,"fb":31.3,"swrBand":1.3,"swr15":[898.6407999999999,923],"noMast":{"gain":9.28,"fb":28.1,"swrBand":1.29},"worstGain":9.28,"worstSwr":1.48},"4":{"sides":[93,85.85,85.32,82.42],"sp":[57.83,80.44,61.73],"gain":10.86,"fb":23.1,"swrBand":1.35,"swr15":[895,923],"noMast":{"gain":10.79,"fb":22.6,"swrBand":1.32},"worstGain":10.79,"worstSwr":1.43},"5":{"sides":[91.92,86.25,84.16,85.62,82.49],"sp":[50.4,80.55,88.43,70.62],"gain":12.07,"fb":24.6,"swrBand":1.12,"swr15":[897,923],"noMast":{"gain":11.94,"fb":26.2,"swrBand":1.13},"worstGain":11.94,"worstSwr":1.39},"6":{"sides":[91.85,86.61,84.64,84.12,85.31,80.88],"sp":[52.07,74.01,86.02,91.85,75.06],"gain":12.62,"fb":31.6,"swrBand":1.37,"swr15":[897,927],"noMast":{"gain":12.52,"fb":28.3,"swrBand":1.4},"worstGain":12.52,"worstSwr":1.41},"7":{"sides":[92.23,86.12,84.32,83.99,82.32,83.04,80.19],"sp":[51.09,78.04,88.12,87.48,93.68,71.58],"gain":13.25,"fb":24.8,"swrBand":1.2,"swr15":[897,923],"noMast":{"gain":13.12,"fb":26.8,"swrBand":1.19},"worstGain":13.12,"worstSwr":1.4},"8":{"sides":[91.8,86.65,84.59,84.04,82.73,81.04,83.11,80.71],"sp":[53.96,74.57,82.42,96.57,89.47,90.98,72.02],"gain":13.76,"fb":29.1,"swrBand":1.36,"swr15":[897,925],"noMast":{"gain":13.67,"fb":33.7,"swrBand":1.39},"worstGain":13.67,"worstSwr":1.39}}/*END*/;
+
+  const isLoop = (d) => !!d && d.kind === "loopyagi";
+  const names = (n) => Array.from({ length: n }, (_, i) => (i === 0 ? "R" : i === 1 ? "DE" : "D" + (i - 1)));
+
+  /** A loop's wire length to cut, mm, on its centreline: four sides with round corners; the fed loop less its gap. */
+  function wireLength(L, r, gap) {
+    return 4 * L - 8 * r + 2 * Math.PI * r - (gap || 0);
+  }
+
+  /** A loop Yagi of n loops at the network's frequency, from its count's preset. */
+  function make(o) {
+    const n = COUNTS.includes(+o.n) ? +o.n : 4, p = PRESETS[n];
+    if (!p) throw new Error(`No tuned loop Yagi of ${n} loops.`);
+    const f0 = o.f0 || F_REF, k = F_REF / f0, r1 = (v) => Math.round(v * 10) / 10, nm = names(n);
+    let x = 0;
+    const elements = p.sides.map((L, i) => {
+      if (i > 0) x += p.sp[i - 1] * k;
+      return { role: i === 0 ? "reflector" : i === 1 ? "driven" : "director", type: i === 0 ? "reflector" : i === 1 ? "driven" : "director", name: nm[i], x: r1(x), L: r1(L * k), d: WIRE.d, material: WIRE.material };
+    });
+    const d = {
+      kind: "loopyagi", name: o.name || `Loop Yagi, ${n} loops, ${Math.round(f0)} MHz`, f0,
+      band: o.band || [Math.round(f0 * 0.992 * 1000) / 1000, Math.round(f0 * 1.008 * 1000) / 1000],
+      radio: o.radio, gap: 3, z0: 50, material: WIRE.material, polarization: "vertical", endCap: true, hairpin: null,
+      mast: { on: o.mastD !== 0, d: o.mastD || 42, behind: 0, length: MAST.length },
+      loop: { n, radius: r1(RADIUS * Math.min(1, k)), side: SIDE, scaledFrom: k === 1 ? null : F_REF }, elements,
+    };
+    d.mast.behind = mastAt(d);
+    return d;
+  }
+
+  /** How far behind the reflector the mast's middle is: where the mount's clamp holds the boom's tail, as a Yagi's. */
+  function mastAt(design) {
+    return Math.round((YS.mastBehind ? YS.mastBehind(design.mast.d) : 65.9 + (design.mast.d - 25.4) * 0.5) * 10) / 10;
+  }
+
+  /** The design as the solver sees it: each loop closed, its near side on the boom's line, the fed loop fed there; the mast. */
+  function toSolver(design) {
+    const lp = design.loop, side = lp.side || SIDE;
+    const elements = design.elements.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material || WIRE.material, fold: { along: "y", gap: side * e.L, at: 0, radius: lp.radius } }));
+    const s = { f0: design.f0, feed: design.elements.findIndex((e) => e.type === "driven"), gap: design.gap, z0: design.z0, material: design.material, elements,
+      feedWire: 0, coil: 0, hairpin: null, seriesC: 0, seriesStub: null, boomFace: 0 };
+    if (design.mast && design.mast.on && design.mast.d > 0) {
+      const len = design.mast.length || MAST.length;
+      s.extra = [{ x: -design.mast.behind, y: 0, L: len, d: design.mast.d, material: "steel", crook: { shift: MAST.top - len / 2 } }];
+    }
+    return s;
+  }
+
+  /** A loop's centreline as points (fed side's middle first, round corners as short chords), for the 3D view and the parts. */
+  function loopPath(e, r, side, steps) {
+    const h = e.L / 2, w = side * e.L, x = e.x, n = steps || 6, out = [];
+    const C = [[0, h], [w, h], [w, -h], [0, -h]], all = [[0, 0], ...C, [0, 0]];
+    out.push([x, 0, 0]);
+    for (let c = 1; c <= 4; c++) {
+      const P = all[c], a = all[c - 1], b = all[c + 1], len = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1]);
+      const ui = [(P[0] - a[0]) / len(P, a), (P[1] - a[1]) / len(P, a)], uo = [(b[0] - P[0]) / len(b, P), (b[1] - P[1]) / len(b, P)];
+      if (!(r > 0)) { out.push([x, P[0], P[1]]); continue; }
+      const t1 = [P[0] - ui[0] * r, P[1] - ui[1] * r], cen = [t1[0] + uo[0] * r, t1[1] + uo[1] * r];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n * Math.PI / 2;
+        out.push([x, cen[0] - uo[0] * r * Math.cos(t) + ui[0] * r * Math.sin(t), cen[1] - uo[1] * r * Math.cos(t) + ui[1] * r * Math.sin(t)]);
+      }
+    }
+    out.push([x, 0, 0]);
+    return out;
+  }
+
+  /** For the 3D view: each loop as wire (the fed one split at its gap), the boom as a bar, and the mast. */
+  function shape(design) {
+    const lp = design.loop, side = lp.side || SIDE, g = design.gap / 2, wires = [];
+    for (const e of design.elements) {
+      const pts = loopPath(e, lp.radius, side);
+      if (e.type === "driven") { pts[0] = [e.x, 0, g]; pts[pts.length - 1] = [e.x, 0, -g]; }
+      wires.push({ pts, d: e.d, driven: e.type === "driven" });
+    }
+    const last = design.elements[design.elements.length - 1];
+    return { wires, bars: [[[-40, 0, 0], [last.x + 10, 0, 0]]], mast: design.mast && design.mast.on ? { x: -design.mast.behind, y: 0, d: design.mast.d, length: design.mast.length || MAST.length } : null,
+      centre: [last.x / 2, side * design.elements[0].L / 2] };
+  }
+
+  /** The cut list's rows: each loop's wire, longest first. */
+  function cutRows(design) {
+    const r = design.loop.radius;
+    return design.elements.map((e) => ({ role: e.role, name: e.name, count: 1, L: Math.round(wireLength(e.L, r, e.type === "driven" ? design.gap : 0) * 10) / 10, side: e.L, d: e.d, material: e.material,
+      note: e.type === "driven" ? `${e.L} mm square, its ends ${design.gap} mm apart in the boom's solder window` : `${e.L} mm square, its ends butted in a ${JOIN.sleeve} mm brass sleeve at the middle of its far side` }));
+  }
+
+  YS.loopyagi = { F_REF, WIRE, RADIUS, SIDE, COUNTS, BOOM, JOIN, MAST, PRESETS, isLoop, names, wireLength, make, mastAt, toSolver, loopPath, shape, cutRows };
+  YS.kindModels = YS.kindModels || {};
+  YS.kindModels.loopyagi = { toSolver, shape };
+})(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * Yagi Studio: the loop Yagi's printed parts (src/loopyagi.js). EXPERIMENTAL: designed on the computer, not printed.
+ *
+ * The boom is a Yagi Studio boom made by parts.js, a rod's hole for each loop's near upright side (2 mm copper), with its M3
+ * screws, the fed loop's solder window, the coax's tunnel and the tail every mount fits. The loops stand out to the screws'
+ * side, away from the coax's groove.
+ *
+ * A closed loop can't be pushed through a hole once it's bent, so (designed 2026-12-10):
+ *   - each parasitic loop (reflector, directors) is one wire, pushed straight through its hole and centred, then bent in place
+ *     round its former; its two ends meet in the middle of the far side, away from the plastic, butted in a short brass
+ *     sleeve and soldered;
+ *   - the fed loop is two halves, each pushed into the solder window from above or below as a Yagi's driven element's are, and
+ *     joined in the middle of the far side the same way.
+ * A former is a ring the loop's inside size, its corners the model's radius, with a channel round its edge between two lips
+ * that holds the wire's centreline where the model has it; a notch in its near edge fits round the boom and the screws' heads,
+ * so it can be held against the boom while the wire is bent round it. Then it's turned in the loop's plane and slid out
+ * sideways. It's braced corner to corner, as the bending pulls its corners inward.
+ *
+ * Frame: the boom's, as parts.js builds it. A former's own frame: flat on the bed, u across the loop (the near side at
+ * u = -L/2), v along the near side, z up.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const FORMER = { lip: 1.6, flange: 1.2, play: 0.3, ring: 10, brace: 8, text: 0.9, deep: 0.6 };   // mm: how far each lip stands past the channel's floor, its thickness, the channel's width over the wire, the ring's width, the braces' width, letters 5x that tall, engraved that deep
+  const NOTCH = { past: 4, over: 1.5 };   // mm: the notch's depth past the boom's half width (for the screws' heads), and its height past the boom's faces
+  const HALF_W = 8;                       // mm: half the boom's width (parts.js BOOM_W 16)
+
+  /** The boom as parts.js wants it: a Yagi along x, a rod for each loop's near side, the mast where the design has it. */
+  function boomDesign(design) {
+    const els = design.elements.slice().sort((a, b) => a.x - b.x);
+    const d = YS.makeDesign({ name: design.name, f0: design.f0, band: design.band, gap: design.gap, polarization: "vertical", hairpin: null, screws: design.screws,
+      elements: els.map((e) => ({ type: e.type, x: e.x, L: e.L, d: e.d, material: e.material })), mast: Object.assign({}, design.mast, { on: true }) });
+    d.boomText = "";
+    return d;
+  }
+
+  /** A rounded rectangle from z0 to z1, centred at (cu, cv). */
+  function rounded(K, cu, cv, w, h, r, z0, z1) {
+    if (!(r > 0.01)) return K.box(cu - w / 2, cu + w / 2, cv - h / 2, cv + h / 2, z0, z1);
+    const parts = [K.box(cu - w / 2 + r, cu + w / 2 - r, cv - h / 2, cv + h / 2, z0, z1), K.box(cu - w / 2, cu + w / 2, cv - h / 2 + r, cv + h / 2 - r, z0, z1)];
+    for (const su of [-1, 1]) for (const sv of [-1, 1]) parts.push(K.cyl(cu + su * (w / 2 - r), cv + sv * (h / 2 - r), z0, 2 * r, z1 - z0));
+    return K.fuse(parts);
+  }
+
+  /** The sizes of one loop's former: the channel's floor (the wire's inside), its corners, the layers' heights. */
+  function formerSizes(design, e) {
+    const d = e.d, r = design.loop.radius, F = FORMER;
+    const core = e.L - d, rc = Math.max(r - d / 2, 0.5), ch = d + F.play;
+    return { core, rc, ch, outer: core + 2 * F.lip, ro: rc + F.lip, z1: F.flange, z2: F.flange + ch, z3: 2 * F.flange + ch };
+  }
+
+  /** One loop's former: lips and channel round a ring, braced corner to corner, notched at the near edge round the boom. */
+  function former(K, design, e, boomHalf, tag) {
+    const F = FORMER, s = formerSizes(design, e), hole = s.core - 2 * F.ring;
+    const ring = (w, r, z0, z1) => K.cut(rounded(K, 0, 0, w, w, r, z0, z1), [rounded(K, 0, 0, hole, hole, 2, z0 - 1, z1 + 1)]);
+    const q = hole / 2;                   // the braces run from corner to corner of the ring's inside: their ends' width stays inside the ring, clear of the channel
+    let solid = K.fuse([ring(s.outer, s.ro, 0, s.z1), ring(s.core, s.rc, s.z1 - 0.01, s.z2 + 0.01), ring(s.outer, s.ro, s.z2, s.z3),
+      K.bar(-q, -q, q, q, 0, s.z3, F.brace), K.bar(-q, q, q, -q, 0, s.z3, F.brace)]);
+    // the notch round the boom: the near side of the wire is at u = -L/2 + 0 (centreline), the boom's middle
+    const u0 = -e.L / 2, cuts = [K.box(u0 - s.ch - 5, u0 + HALF_W + NOTCH.past, -(boomHalf + NOTCH.over), boomHalf + NOTCH.over, -1, s.z3 + 1)];
+    // where the ends meet: a tick across the far edge's lips, top and bottom
+    for (const z of [[s.z3 - F.deep, s.z3 + 1], [-1, F.deep]]) cuts.push(K.box(s.core / 2 - 1, s.outer / 2 + 1, -0.4, 0.4, z[0], z[1]));
+    // its name and side, along the top edge's ring
+    const label = `${tag} ${(+e.L).toFixed(1)}`, k = F.text, pitch = 5 * k * 0.72;
+    cuts.push(...K.word(label, -label.length * pitch / 2, s.core / 2 - F.ring / 2 - 2.5 * k, k, s.z3 - F.deep, s.z3 + 1, 0.6, pitch));
+    solid = K.cut(solid, cuts);
+    return solid;
+  }
+
+  /** The boom's half height at x, from the plan: its top face, or the tail's where it reaches. */
+  function boomHalfAt(plan, x) {
+    const T = plan.taper;
+    return Math.max(T.hz(x), T.zt ? T.zt(x) : 0);
+  }
+
+  /** The parts. opts: the 3D print tab's options. */
+  function build(wasm, design, opts) {
+    const boom = boomDesign(design), o0 = opts || {};
+    const o = Object.assign({}, o0, { gauge: false, notches: false, lengths: false });
+    const els = design.elements.slice().sort((a, b) => a.x - b.x);
+    o.extra = (K, add, plan) => {
+      const tags = YS.loopyagi.names(els.length);
+      els.forEach((e, i) => {
+        const half = boomHalfAt(plan, plan.rods[i].x), s = formerSizes(design, e);
+        add(`former_${tags[i].toLowerCase()}`, `Former ${tags[i]} (${(+e.L).toFixed(1)} mm loop)`, former(K, design, e, half, tags[i]), null,
+          `As the file has it, flat on the bed. The top lip overhangs the channel ${FORMER.lip} mm, which prints without supports. The channel's floor is ${s.core.toFixed(1)} mm across: check it with calipers.`);
+      });
+    };
+    const R = YS.buildParts(wasm, boom, o);
+    R.warnings = (R.plan.warnings || []).filter((w) => !/gauge|notches|rod lengths/.test(w));
+    R.warnings.push("The brass sleeves at the far sides and the boom's plastic round each near side aren't in the model; they lower the frequency a little. Sweep it and trim if the valley is low (see the notes).");
+    return R;
+  }
+
+  /** Notes to keep with the files. */
+  function notes(design, R) {
+    const LY = YS.loopyagi, lp = design.loop, L = [], rows = LY.cutRows(design);
+    L.push(`${design.name}: a loop Yagi. EXPERIMENTAL: NOT YET PRINTED, BUILT OR SWEPT.`, "");
+    L.push(`Square loops of ${LY.WIRE.name}, sides on the wire's centreline, corners bent round ${lp.radius} mm on the centreline.`, "");
+    L.push("Parts:");
+    R.parts.forEach((p) => L.push(`- ${p.name}: ${p.size ? p.size.map((v) => v.toFixed(0)).join(" x ") + " mm. " : ""}${p.print}`));
+    L.push("", "Cut (straighten the wire first, by pulling it or rolling it under a board):");
+    rows.forEach((r) => L.push(r.role === "driven" ? `- ${r.name}: 2 x ${(r.L / 2).toFixed(1)} mm, the two halves of the ${r.side} mm fed loop.` : `- ${r.name}: 1 x ${r.L.toFixed(1)} mm, the ${r.side} mm loop.`));
+    L.push(`- Brass tube 1/8 in (3.2 mm) across, about 2.5 mm inside: ${rows.length} pieces of ${LY.JOIN.sleeve} mm, one for each loop's far side.`);
+    L.push("", "Assembly:");
+    L.push(
+      "1. The fed loop first, as a Yagi's driven element: bend each half round the upper or lower half of its former, its outer end at the tick on the far edge. Push one half's inner end down into the boom's solder window from the top, the other up from below, so the ends are 3 mm apart in the window.",
+      "2. Solder the coax across the gap (centre conductor to one half, braid to the other) with the shortest leads you can, a ferrite choke on the coax below the boom. Slide a sleeve over one half's far end, butt the other into it, and solder it. Seal the window with its cap on neutral cure silicone after sweeping.",
+      "3. Each other loop: push its wire through its hole until the two ends stand out equally above and below the boom. Hold its former against the boom, the notch round it, on the screws' side, the channel against the wire. Bend the wire round the top corner, along the top, round the far corner and down to the tick; the same below. The ends meet at the tick: trim them to butt, slide a sleeve over the joint and solder it.",
+      "4. Turn each former in the loop's plane and slide it out sideways. Square up each loop by eye and tighten its screw.");
+    L.push("", "Then: mount the tail as any Yagi Studio boom's and sweep at the connector. The fed loop's size sets where the valley falls: if it's well off, measure each loop's sides on the wire's centreline and put them in the Design tab's sizes to see which is off. A loop bent a little small or large is easier to rebend on its former than to cut again.");
+    return L.join("\n");
+  }
+
+  YS.LOOP_PARTS = { boomDesign, build, notes, former, formerSizes, boomHalfAt, FORMER, NOTCH };
+})(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * Yagi Studio: the biquad (experimental: designed on the computer, not built or swept). The owner's ask, 2026-12-10.
+ *
+ * Two square loops of 2 mm (12 AWG) copper wire, each about a quarter wavelength a side, stood on a corner side by side and fed
+ * together where they meet, in front of a flat reflector. Side by side, the diamonds' slanting sides' horizontal currents cancel
+ * and their upright ones add, so the wave is vertical, as a MeshCore node's. About 8.9 to 10.5 dBi with the feed near 50 ohm and
+ * no match. The reflector is a row of upright 1/8 in brass rods 25 mm apart in printed rails, as the corner reflector's, at half
+ * a pitch from the middle (12.5, 37.5 mm and on) so the post on the arm stands between the middle two; with a rod in the middle
+ * missing, F/B fell 3.6 dB.
+ *
+ * The owner's choices (2026-12-10): held on the vertical dipole's arm (parts.js: the tested tail, coax tunnel and solder window),
+ * through a post at the reflector's middle with plug-in rails, as the corner reflector, and a printed spreader on the arm holding
+ * the diamonds' far tips; both reflector sizes; two ways into the solder window:
+ *   flat:    each diamond is one wire whose two ends come into the window level, 6 mm apart, through holes across the arm's
+ *            front, which turns flat there (the tail stays upright, so every mount fits). About 21 mm of each end is a two-wire
+ *            line that hardly radiates, so the diamonds stay whole and a little further apart: the most gain and the widest match.
+ *   upright: the arm stays as a dipole's, and the ends come down through its top and bottom holes, like a dipole's halves, so
+ *            the diamonds start above and below the arm, stretched 42 mm at the middle: about 0.8 dB less gain and 3 to 6 dB less F/B.
+ *
+ * The solver (crooked.js): each diamond is a closed loop (fold.path) fed where it meets the other. The two share one feed in the
+ * build, which the solver can't join, so each has its own gap at 1 V (design.feeds), the two mirror images carrying what the
+ * shared feed would; their shared upright feed piece is two wires side by side, touching, each of radius a / sqrt 2, which
+ * together act as the one wire (fold.runA). Checked against nec2++ with the real junction by tests/biquad.js.
+ *
+ * Millimetres; forward +x, up +z; the reflector's plane at x = 0, the post REFL_IN along the arm from its start.
+ * At another frequency the sizes are scaled by 910.525 / f0, the rods kept, which is close, not tuned.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const F_REF = 910.525;                       // MHz the presets were tuned at
+  const WIRE = { d: 2.05, material: "copper", name: "2 mm (12 AWG) copper wire" };   // the diamonds' wire
+  const ROD = { d: 3.175, material: "brass" };   // the reflector's rods: 1/8 in brass
+  const RADIUS = 4;                            // mm: each bend's radius on the wire's centreline (round a 3 mm former corner)
+  const REFL_IN = 16;                          // mm the reflector's plane stands ahead of the arm's start (the corner reflector's VERTEX_IN)
+  const MAST = { top: 100, length: 1900 };     // mm: the mast's top above the arm, its length (as the Moxon's)
+  const FEEDS = {
+    flat: { name: "Flat into the arm", t: 3, u: 21, what: "Each diamond's ends go level into the arm's flat front, 6 mm apart. The most gain." },
+    upright: { name: "Down through the arm", t: 21, u: 0, what: "The ends come down through the arm's top and bottom holes, as a dipole's; the diamonds start above and below it." },
+  };   // t: the ends' height above and below the middle, mm; u: how far out level from the middle before the diamonds start
+  const SIZES = {
+    big: { name: "Big reflector", W: 330, H: 330, sp: 25, what: "330 x 330 mm of rods: about 10.5 dBi with the flat feed." },
+    small: { name: "Small reflector", W: 250, H: 230, sp: 25, what: "250 x 230 mm of rods: about 0.8 dB less, smaller and lighter." },
+  };
+  /* Each size and feed's diamond side and distance S from the reflector, mm, and what they give (written by tests/biquad_presets.js). */
+  const PRESETS = /*PRESETS*/{"big-flat":{"side":79.2,"S":46.2,"gain":10.54,"fb":27.3,"swrBand":1.12,"swr15":[895,927],"noMast":{"gain":10.56,"fb":26.9,"swrBand":1.12},"worstGain":10.54,"worstSwr":1.19},"big-upright":{"side":55.8,"S":28.2,"gain":9.64,"fb":20.9,"swrBand":1.29,"swr15":[895,925],"noMast":{"gain":9.66,"fb":18.4,"swrBand":1.28},"worstGain":9.63,"worstSwr":1.42},"small-flat":{"side":78.9,"S":45.4,"gain":9.65,"fb":23.9,"swrBand":1.11,"swr15":[895,927],"noMast":{"gain":9.68,"fb":27.2,"swrBand":1.11},"worstGain":9.64,"worstSwr":1.18},"small-upright":{"side":56,"S":26.2,"gain":8.91,"fb":22.4,"swrBand":1.23,"swr15":[897,925],"noMast":{"gain":8.91,"fb":23.7,"swrBand":1.24},"worstGain":8.9,"worstSwr":1.39}}/*END*/;
+
+  const isBiquad = (d) => !!d && d.kind === "biquad";
+
+  /** The reflector's rods' places across, mm: a pitch apart, half a pitch off the middle, as far as half the width. */
+  function rodsOf(b) {
+    const out = [];
+    for (let i = 1; (i - 0.5) * b.sp <= b.W / 2 + 1e-6; i++) out.push(-(i - 0.5) * b.sp, (i - 0.5) * b.sp);
+    return out.sort((p, q) => p - q);
+  }
+
+  /**
+   * One diamond's corners, its feed end first (y = sg * off: 0 for the drawing, a little to one side for the solver), going up:
+   * the upper end, out level u, up the slanting side, down to the far tip, its upright far side, back in and down to the lower end.
+   */
+  function diamond(b, sg, off) {
+    const h = b.side * Math.SQRT1_2, t = b.t, u = b.u, x = b.S, P = [[x, sg * off, t]];
+    if (u > 0) P.push([x, sg * u, t]);
+    P.push([x, sg * (u + h), t + h], [x, sg * (u + 2 * h), t], [x, sg * (u + 2 * h), -t], [x, sg * (u + h), -t - h]);
+    if (u > 0) P.push([x, sg * u, -t]);
+    P.push([x, sg * off, -t]);
+    return P;
+  }
+
+  /** A biquad at the network's frequency, from its size and feed's preset. */
+  function make(o) {
+    const size = SIZES[o.size] ? o.size : "big", feed = FEEDS[o.feed] ? o.feed : "flat", z = SIZES[size], fd = FEEDS[feed], p = PRESETS[size + "-" + feed];
+    if (!p) throw new Error(`No tuned biquad for ${size}, ${feed}.`);
+    const f0 = o.f0 || F_REF, k = F_REF / f0, r2 = (v) => Math.round(v * 100) / 100, r1 = (v) => Math.round(v * 10) / 10;
+    const b = { size, feed, side: r1(p.side * k), S: r1(p.S * k), t: fd.t, u: fd.u, W: r2(z.W * k), H: r2(z.H * k), sp: z.sp, radius: RADIUS, scaledFrom: k === 1 ? null : F_REF };
+    const d = {
+      kind: "biquad", name: o.name || `Biquad, ${z.name.toLowerCase()}, ${Math.round(f0)} MHz`, f0,
+      band: o.band || [Math.round(f0 * 0.992 * 1000) / 1000, Math.round(f0 * 1.008 * 1000) / 1000],
+      radio: o.radio, gap: 3, z0: 50, material: WIRE.material, polarization: "vertical", endCap: true, hairpin: null,
+      mast: { on: o.mastD !== 0, d: o.mastD || 42, behind: 0, length: MAST.length },
+      biquad: b,
+      elements: [{ role: "driven", type: "driven", name: "Biquad", x: b.S, y: 0, L: b.side, d: WIRE.d, material: WIRE.material }],
+    };
+    d.mast.behind = mastAt(d);
+    return d;
+  }
+
+  /** How far behind the reflector the mast's middle is: where the mount's clamp holds the arm's tail. */
+  function mastAt(design) {
+    const off = YS.mastBehind ? YS.mastBehind(design.mast.d) : 65.9 + (design.mast.d - 25.4) * 0.5;
+    return Math.round((off + REFL_IN) * 10) / 10;
+  }
+
+  /** The design as the solver sees it: the two diamonds, each fed alike, every reflector rod, and the mast. */
+  function toSolver(design) {
+    const b = design.biquad, e = design.elements[0], a2 = e.d / 2 / Math.SQRT2;
+    const loop = (sg) => ({ x: b.S, L: b.side, d: e.d, material: e.material || WIRE.material, fold: { path: [[b.S, sg * a2, 0]].concat(diamond(b, sg, a2)), radius: b.radius, runA: a2 } });
+    const up = { shift: 0 };      // a rod off the boom's line needs the general solver
+    const elements = [loop(1), loop(-1)].concat(rodsOf(b).map((y) => ({ x: 0, y, L: b.H, d: ROD.d, material: ROD.material, crook: up })));
+    const s = { f0: design.f0, feed: 0, feeds: [0, 1], gap: design.gap, z0: design.z0, material: design.material, elements,
+      feedWire: 0, coil: 0, hairpin: null, seriesC: 0, seriesStub: null, boomFace: 0 };
+    if (design.mast && design.mast.on && design.mast.d > 0) {
+      const len = design.mast.length || MAST.length;
+      s.extra = [{ x: -design.mast.behind, y: 0, L: len, d: design.mast.d, material: "steel", crook: { shift: MAST.top - len / 2 } }];
+    }
+    return s;
+  }
+
+  /** A polyline's length with each bend rounded to radius r (corners where it turns), mm. */
+  function bentLength(P, r) {
+    let L = 0;
+    for (let i = 1; i < P.length; i++) L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]);
+    for (let i = 1; i + 1 < P.length; i++) {
+      const a = P[i - 1], c = P[i], n = P[i + 1], u = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], v = [n[0] - c[0], n[1] - c[1], n[2] - c[2]];
+      const cos = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / Math.hypot(...u) / Math.hypot(...v), th = Math.acos(Math.max(-1, Math.min(1, cos)));
+      if (th > 1e-6) L -= 2 * r * Math.tan(th / 2) - r * th;
+    }
+    return L;
+  }
+
+  /** A polyline with each bend rounded to radius r as a true arc of n chords: the wire's centreline as bent, for the parts and tests. */
+  function bentPath(P, r, n) {
+    const out = [P[0]], m = n || 8;
+    for (let i = 1; i + 1 < P.length; i++) {
+      const A = P[i - 1], C = P[i], N = P[i + 1], sub = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]], unit = (v) => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
+      const ui = unit(sub(C, A)), uo = unit(sub(N, C)), cos = ui[0] * uo[0] + ui[1] * uo[1] + ui[2] * uo[2], th = Math.acos(Math.max(-1, Math.min(1, cos)));
+      if (th < 1e-6 || !(r > 0)) { out.push(C); continue; }
+      const tl = r * Math.tan(th / 2), t1 = C.map((c, k) => c - ui[k] * tl);
+      // the arc's centre: from t1, toward the inside of the bend
+      const nrm = unit(sub(uo, ui)), toC = unit(nrm.map((v, k) => v - (nrm[0] * ui[0] + nrm[1] * ui[1] + nrm[2] * ui[2]) * ui[k])), cen = t1.map((c, k) => c + toC[k] * r);
+      for (let j = 0; j <= m; j++) { const a = th * j / m; out.push(cen.map((c, k) => c - toC[k] * r * Math.cos(a) + ui[k] * r * Math.sin(a))); }
+    }
+    out.push(P[P.length - 1]);
+    return out;
+  }
+
+  /**
+   * The wire to cut for each diamond, mm. Flat: both alike, from the middle of the window round to the middle again (the two
+   * pieces' ends butt there, soldered to the coax). Upright: one diamond carries the feed's two stubs down through the arm to
+   * the gap; the other ends at the arm's faces, soldered onto the stubs there.
+   */
+  function pieces(design) {
+    const b = design.biquad, g = design.gap / 2, r = b.radius;
+    const whole = diamond(b, 1, 0);
+    if (b.feed === "flat") return [{ name: "Diamond", count: 2, L: bentLength(whole, r), note: `${b.side} mm sides; its two ends ${2 * b.t} mm apart, level into the arm, ${b.u} mm out from the middle` }];
+    const withStubs = [[b.S, 0, g]].concat(whole, [[b.S, 0, -g]]);
+    return [
+      { name: "Diamond with the stubs", count: 1, L: bentLength(withStubs, r), note: `${b.side} mm sides; its ends run on down through the arm's holes to the window, ${design.gap} mm apart` },
+      { name: "Diamond", count: 1, L: bentLength(whole, r), note: `${b.side} mm sides; its ends soldered onto the other's stubs at the arm's top and bottom faces` },
+    ];
+  }
+
+  /** For the 3D view: the two diamonds as wire, the rods, the arm and post as bars, and the mast. */
+  function shape(design) {
+    const b = design.biquad, h = b.H / 2, wires = [];
+    for (const sg of [1, -1]) wires.push({ pts: diamond(b, sg, 0), d: design.elements[0].d, driven: true });
+    if (b.feed === "upright") for (const s of [1, -1]) wires.push({ pts: [[b.S, 0, s * design.gap / 2], [b.S, 0, s * b.t]], d: design.elements[0].d, driven: true });
+    for (const y of rodsOf(b)) wires.push({ pts: [[0, y, -h], [0, y, h]], d: ROD.d });
+    const ys = rodsOf(b), out = Math.max(...ys);
+    const bars = [[[-REFL_IN - 30, 0, 0], [b.S, 0, 0]], [[0, 0, -h], [0, 0, h]]];
+    for (const z of [-h + 7, h - 7]) bars.push([[0, -out - 8, z], [0, out + 8, z]]);
+    return { wires, bars, mast: design.mast && design.mast.on ? { x: -design.mast.behind, y: 0, d: design.mast.d, length: design.mast.length || MAST.length } : null, centre: [b.S / 2, 0] };
+  }
+
+  /** The cut list's rows: the diamonds' wire and the reflector's rods. */
+  function cutRows(design) {
+    const b = design.biquad, n = rodsOf(b).length, r1 = (v) => Math.round(v * 10) / 10;
+    return pieces(design).map((p) => ({ role: "driven", name: p.name, count: p.count, L: r1(p.L), side: b.side, d: WIRE.d, material: WIRE.material, note: p.note }))
+      .concat([{ role: "reflector", name: "Reflector rods", count: n, L: b.H, d: ROD.d, material: ROD.material, note: `${n / 2} each side, ${b.sp} mm apart, the middle two ${b.sp} mm apart either side of the post` }]);
+  }
+
+  YS.biquad = { F_REF, WIRE, ROD, RADIUS, REFL_IN, MAST, FEEDS, SIZES, PRESETS, isBiquad, rodsOf, diamond, make, mastAt, toSolver, bentLength, bentPath, pieces, shape, cutRows };
+  YS.kindModels = YS.kindModels || {};
+  YS.kindModels.biquad = { toSolver, shape };
+})(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * Yagi Studio: the biquad's printed parts (src/biquad.js). EXPERIMENTAL: none printed yet.
+ *
+ * The biquad stands at the tip of the vertical dipole's arm (parts.js: the tested tail, so every Yagi Studio mount fits, the
+ * coax's tunnel and the solder window), which runs back through a post at the reflector's middle to the mount. The post and
+ * the rails that hold the reflector's rods are the corner reflector's (corner-parts.js), its two sides at 180 degrees, the
+ * rods half a pitch off the middle: the first rod each side passes through the post's block and pins the rail there.
+ *
+ * The feed, the owner's choice of two (2026-12-10):
+ *   flat:    the arm's front turns flat and wider (the owner: "the same vertical back, just becomes horizontal and wider"): a
+ *            short hull from the arm's upright section to a hammerhead (the owner's word, 2026-12-11), its underside level
+ *            with the tail's so the two print on the bed together with no supports, its top 8 mm above the arm's middle; the
+ *            diamonds' wires stay on the arm's middle, where the model has them. The solder window in the head opens
+ *            downward, its standard cap underneath, and two holes across the head 6 mm apart, one above and one below the middle, through
+ *            which each diamond's two ends come in level from its side. The coax's tunnel runs the arm's own path, from the
+ *            window's back wall, level, round its bend and down to the tail's underside.
+ *   upright: the arm as a dipole's; the stubs go down through its top and bottom holes into the window.
+ * A spreader in two halves holds the diamonds' far tips: each a bar behind the wire's plane, its inner end in a socket in the
+ * head (or through the arm) with an M3 screw down into it, its outer end a clip with the wire's path cut in it.
+ *
+ * Print orientation: the arm upright, as every boom (the hammerhead on the bed beside the tail, no supports); the post on
+ * its block; the rails flat; the spreader's halves flat, the clips' grooves upright. Millimetres, in the arm's frame: x along
+ * it from its start, the reflector at REFL_IN, up +z.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const HEAD = { half: 18.5, top: 8, behind: 10, front: 4, gap: 2 };   // the flat head: half its width (the diamonds' bends start at 19.3 mm), its top above the arm's middle (its bottom is the tail's), how far it runs behind the window and ahead of it, room after the post's saddle
+  const WIN = { x: 12, y: 15, roof: 0.5 };    // its window: along the arm, across (the standard window turned, so the standard cap fits), room above the upper holes
+  const HOLE = 0.25;                          // the wire's holes over the wire, mm, before the print tab's own fit
+  const BAR = { w: 8, play: 0.2, depth: 8, screw: 3.4, pilot: 2.6, upright: 12 };   // the spreader: its square, room in its socket, how deep the socket, the M3 screw's clearance and pilot; its height on an upright arm (above the tunnel)
+  const CLIP = { out: 4, ahead: 4, half: 4, mouth: 0.85, play: 0.1 };      // a spreader's clip: how far it reaches past the tip and ahead of the wire's plane, half its height, its mouth's width (of the wire's), room round the wire
+
+  const isFlat = (design) => design.biquad.feed === "flat";
+
+  /** The arm as a vertical dipole's: its one rod the feed (the stubs, upright), the reflector REFL_IN along it. */
+  function armDesign(design) {
+    const B = YS.biquad, b = design.biquad, e = design.elements[0], md = design.mast.on ? design.mast.d : 42;
+    const x = B.REFL_IN + b.S;
+    const d = YS.makeDesign({ name: design.name, f0: design.f0, band: design.band, gap: design.gap, polarization: "vertical", hairpin: null, screws: design.screws,
+      elements: [{ type: "driven", x, L: 2 * b.t + 20, d: e.d, material: e.material }], mast: { on: true, d: md, behind: (YS.mastBehind ? YS.mastBehind(md) : 74.5) + x, length: design.mast.length } });
+    d.kind = "dipole";
+    d.boomText = "";
+    // the arm's raised marks keep off the posts' saddles and, on the flat feed, off the hull and head (mm from the feed)
+    const P = YS.CORNER_PARTS.POST, sx0 = B.REFL_IN + Math.min(...P.bolts) - 7, sx1 = B.REFL_IN + Math.max(...P.bolts) + 7;
+    d.keepClear = [[sx0 - x - 2, sx1 - x + 2]].concat(b.feed === "flat" ? [[sx1 + HEAD.gap - x, 30]] : []);
+    return d;
+  }
+
+  /** The reflector's layout for the corner reflector's post and rails: flat, the rods half a pitch off the middle. */
+  function layout(design) {
+    const b = design.biquad;
+    return { angle: 180, side: b.W / 2, sp: b.sp, rodLen: b.H, rodsAt: YS.biquad.rodsOf(b).filter((y) => y > 0), screw: false };
+  }
+
+  /** Where things are along the arm: the window, the feed, the spreader, the head and the hull into it. */
+  function marks(design, plan) {
+    const B = YS.biquad, xe = B.REFL_IN + design.biquad.S, P = YS.CORNER_PARTS.POST;
+    const saddle = B.REFL_IN + Math.max(...P.bolts) + 7;
+    const w0 = xe - WIN.x / 2, w1 = xe + WIN.x / 2;
+    const flat = isFlat(design), h1 = w0 - HEAD.behind, h0 = saddle + HEAD.gap;
+    return { xe, w0, w1, tip: w1 + HEAD.front, h0, h1, xb: flat ? w0 - BAR.w / 2 - 1 : w0 - BAR.w / 2 - 2, zb: flat ? 0 : BAR.upright, arm: plan.sizes.h / 2, wide: plan.sizes.w / 2 };
+  }
+
+  /** Balls along a path, hulled pair by pair: a round channel (a tunnel, a wire's groove). Each ball's points lie a little
+      outside radius r, so the hull holds the whole sphere and the channel is never narrower than r. */
+  function sweep(K, pts, r) {
+    const ball = [], R = r / Math.cos(Math.PI / 8) / Math.cos(Math.PI / 8);
+    for (const la of [-67.5, -22.5, 22.5, 67.5]) for (let i = 0; i < 8; i++) {
+      const a = la * Math.PI / 180, b = (i + (la > 0 === la > 30 ? 0 : 0.5)) * Math.PI / 4;
+      ball.push([R * Math.cos(a) * Math.cos(b), R * Math.cos(a) * Math.sin(b), R * Math.sin(a)]);
+    }
+    ball.push([0, 0, R], [0, 0, -R]);
+    const at = (p) => ball.map((v) => [p[0] + v[0], p[1] + v[1], p[2] + v[2]]);
+    return K.fuse(pts.slice(1).map((p, i) => K.hull([...at(pts[i]), ...at(p)])));
+  }
+
+  /** The coax's tunnel as parts.js cuts it (sizes.tunnel): level from inside the window, round its bend, down past the bottom. */
+  function tunnelPath(T, w0) {
+    const pts = [[w0 + 2, T.y0, T.zw], [T.xa, T.y0, T.zw]], a = T.deg * Math.PI / 180;
+    for (let i = 1; i <= 6; i++) { const t = a * i / 6; pts.push([T.xa - T.R * Math.sin(t), T.y0, T.zw - T.R + T.R * Math.cos(t)]); }
+    const far = 6, ux = -Math.cos(a), uz = -Math.sin(a), [x0, z0] = [T.x0, T.z0];
+    const run = (T.x0 - T.x1) / Math.cos(a) + far;
+    pts.push([x0 + ux * run, T.y1 - (T.y0 - T.y1) * far / ((T.x0 - T.x1) / Math.cos(a)), z0 + uz * run]);
+    return pts;
+  }
+
+  /**
+   * The arm's alterations: two bolt holes across it for the post's saddles; and for the flat feed its front made over as the
+   * flat head, or for the upright feed a slot through it for the spreader's halves.
+   */
+  function alterArm(K, design, solid, plan) {
+    const P = YS.CORNER_PARTS.POST, vx = YS.biquad.REFL_IN, M = marks(design, plan), cuts = [];
+    for (const bx of P.bolts) cuts.push(K.cylY(vx + bx, -40, M.arm / 2 - 1, P.bolt, 80), K.cylY(vx + bx, -40, -(M.arm / 2 - 1), P.bolt, 80));
+    const s = BAR.w / 2 + BAR.play, wire = design.elements[0].d + HOLE;
+    if (!isFlat(design)) {
+      cuts.push(K.box(M.xb - s, M.xb + s, -M.wide - 1, M.wide + 1, M.zb - s, M.zb + s));
+      for (const sy of [-1, 1]) cuts.push(K.cyl(M.xb, sy * M.wide / 2, M.zb, BAR.screw, M.arm + 1));
+      return K.cut(solid, cuts);
+    }
+    const H = HEAD, t = design.biquad.t;
+    let body = K.cut(solid, [K.box(M.h0, M.tip + 50, -50, 50, -50, 50)]);
+    const upright = [[M.h0, -M.wide, -M.arm], [M.h0, M.wide, -M.arm], [M.h0, -M.wide, M.arm], [M.h0, M.wide, M.arm]];
+    const flatEnd = [[M.h1, -H.half, -M.arm], [M.h1, H.half, -M.arm], [M.h1, -H.half, H.top], [M.h1, H.half, H.top]];
+    body = K.fuse([body, K.hull([...upright, ...flatEnd]), K.box(M.h1 - 0.01, M.tip, -H.half, H.half, -M.arm, H.top)]);
+    const top = t + wire / 2 + WIN.roof;
+    cuts.push(K.box(M.w0, M.w1, -WIN.y / 2, WIN.y / 2, -M.arm - 1, top));                                 // the window, open below
+    for (const z of [-t, t]) cuts.push(K.cylY(M.xe, -H.half - 1, z, wire, 2 * H.half + 2));            // the wires' holes across
+    cuts.push(sweep(K, tunnelPath(plan.sizes.tunnel, M.w0), plan.sizes.tunnel.r));                       // the coax's tunnel
+    for (const sy of [-1, 1]) {
+      // the spreader's sockets, one each side, and the M3 down through the top into each
+      cuts.push(K.box(M.xb - s, M.xb + s, sy > 0 ? H.half - BAR.depth : -H.half - 1, sy > 0 ? H.half + 1 : -H.half + BAR.depth, M.zb - s, M.zb + s));
+      cuts.push(K.cyl(M.xb, sy * (H.half - BAR.depth / 2), M.zb, BAR.screw, H.top + 1));
+    }
+    return K.cut(body, cuts);
+  }
+
+  /** The diamond's centreline, rounded as bent, near its far tip (for the clip's groove), in the arm's frame. */
+  function tipPath(design, sg) {
+    const B = YS.biquad, b = design.biquad, xe = B.REFL_IN + b.S, P = B.bentPath(B.diamond(b, sg, 0), b.radius, 8).map((p) => [xe, p[1], p[2]]);
+    const far = Math.max(...P.map((p) => sg * p[1]));
+    return P.filter((p) => sg * p[1] > far - 8);
+  }
+
+  /** One half of the spreader, the +y one (the other side's is the same, turned end for end), in the arm's frame. */
+  function spreader(K, design, plan) {
+    const M = marks(design, plan), b = design.biquad, h = b.side * Math.SQRT1_2, tipY = b.u + 2 * h, wire = design.elements[0].d;
+    const inner = isFlat(design) ? HEAD.half - BAR.depth + 0.5 : 0.5, half = BAR.w / 2;
+    const zc = M.zb, ch = isFlat(design) ? Math.min(CLIP.half, half) : half;
+    const parts = [K.box(M.xb - half, M.xb + half, inner, tipY - 1, zc - half, zc + half),
+      K.box(M.xb - half, M.xe + CLIP.ahead, tipY - 2.5, tipY + CLIP.out, zc - ch, zc + ch)];
+    let s = K.fuse(parts);
+    const groove = sweep(K, tipPath(design, 1).map((p) => [p[0], p[1], p[2]]), wire / 2 + CLIP.play);
+    const pilotY = isFlat(design) ? HEAD.half - BAR.depth / 2 : M.wide / 2;
+    s = K.cut(s, [groove, K.box(M.xe - CLIP.mouth * wire / 2, M.xe + CLIP.mouth * wire / 2, tipY - 4, tipY, zc - ch - 1, zc + ch + 1), K.cyl(M.xb, pilotY, zc - half - 1, BAR.pilot, BAR.w + 2)]);
+    return s;
+  }
+
+  /** The parts. opts: the 3D print tab's options. */
+  function build(wasm, design, opts) {
+    const C = YS.CORNER_PARTS, arm = armDesign(design), o0 = opts || {}, lay = layout(design);
+    const o = Object.assign({}, o0, { gauge: false, notches: false, customText: "", windowCap: true, label: false, lengths: false });
+    let planned = null;
+    o.alter = (K, solid, sec, plan) => { planned = plan; return sec.i === 0 ? alterArm(K, design, solid, plan) : solid; };
+    o.boomName = "Arm";
+    o.extra = (K, add) => {
+      const plan = planned;
+      add("post", "Post (print two)", C.post(K, design, plan, lay), [180, 0, 0], "Standing on its block, the saddle up, as the file has it. The sockets' roofs bridge 10 mm. Print two: one goes over the arm, the other under it, turned over, and two M3 x 50 bolts go through both saddles and the arm.");
+      if (C.railFits(design, plan.bed, lay)) add("rail", "Rail (print four)", C.rail(K, design, o0.fit, "whole", lay), null, "Flat on the bed, as the file has it, so the rods' holes come out round. Print four: a top and a bottom one each side, all alike.");
+      else {
+        add("rail_inner", "Rail, inner piece (print four)", C.rail(K, design, o0.fit, "inner", lay), null, "Flat on the bed, as the file has it, its lap on the bed. A whole rail is too long for your bed, so each is two pieces, lapped over two rods' holes: the rods through the lap pin them. Print four.");
+        add("rail_outer", "Rail, outer piece (print four)", C.rail(K, design, o0.fit, "outer", lay), null, "Flat on the bed, as the file has it, its lap on the bed (it's upside down; the lap goes on top of the inner piece's). Print four.");
+      }
+      add("spreader", "Spreader half (print two)", spreader(K, design, plan), null, "Flat on the bed, as the file has it, the clip's groove upright. Print two: the other side's half is the same, turned end for end.");
+    };
+    const R = YS.buildParts(wasm, arm, o);
+    R.parts.forEach((p) => { if (/^Boom$|boom/.test(p.id) || p.name === "Boom") { p.name = "Arm"; p.id = "arm"; p.file = p.file.replace(/_boom\.(stl|step)$/, "_arm.$1");
+      if (isFlat(design)) p.print = "Upright, as the file has it, its tail's bottom face on the bed. Its hammerhead lies on the bed with the tail, so no supports; the window's roof bridges 12 mm. A brim helps."; } });
+    R.warnings = (R.plan.warnings || []).filter((w) => !/Yagi Studio's name|up arrow|gauge|notches|thick, so the boom grows/.test(w));
+    R.warnings.push("The plastic round the feed and the spreader's clips at the tips aren't in the model; they lower the frequency a little. Sweep it and trim the diamonds' far tips if the valley is low.");
+    return R;
+  }
+
+  /** Notes to keep with the files. */
+  function notes(design, R) {
+    const b = design.biquad, rows = YS.biquad.cutRows(design), flat = isFlat(design), L = [];
+    L.push(`${design.name}: a biquad. EXPERIMENTAL: NOT YET PRINTED, BUILT OR SWEPT.`, "");
+    L.push(`Diamonds ${b.side} mm a side of ${YS.biquad.WIRE.name}, ${b.S} mm in front of the reflector; reflector rods ${b.H} mm tall, ${b.sp} mm apart, the middle two ${b.sp / 2} mm either side of the post.`, "");
+    L.push("Parts:");
+    R.parts.forEach((p) => L.push(`- ${p.name}: ${p.size ? p.size.map((v) => v.toFixed(0)).join(" x ") + " mm. " : ""}${p.print}`));
+    L.push("", "Cut:");
+    rows.forEach((r) => L.push(`- ${r.name}: ${r.count} x ${r.L.toFixed(1)} mm of ${r.d} mm ${r.material} (${r.note}).`));
+    L.push("", "Assembly:",
+      "1. The reflector: push a rod through each hole of a top rail and a bottom rail, the rails' inner ends together; the rods stand 2 mm past each rail's outer face. A drop of CA at each hole holds them square.",
+      "2. Put one post over the arm at the reflector's bolt holes, the other under it, and bolt them together through the arm with two M3 x 50 bolts and nuts. Slide each side's rails into the posts' sockets and push the first rod down through each block and rail: it pins them.",
+      flat
+        ? "3. Bend each diamond round a 6 mm bar or drill shank at every corner (4 mm on the wire's centreline, as the model has it; the cut list's lengths are on the centreline), its two ends level, 6 mm apart. Push one diamond's ends into the head's holes from its side and the other's from the other side, till they meet in the window. Solder the two upper ends together to the coax's centre conductor and the two lower ends to its braid, short, with a ferrite choke on the coax where it leaves the arm."
+        : "3. Bend both diamonds. Push the long one's stubs down through the arm's top hole and up through its bottom hole into the window, 3 mm apart; solder the other diamond's ends onto the stubs at the arm's top and bottom faces, and the coax across the gap (centre to the upper stub, braid to the lower), with a ferrite choke where it leaves the arm.",
+      "4. Push each spreader half into its socket, screw an M3 x 12 down into it, and press each diamond's far tip into its clip.",
+      "", "Then: mount the arm's tail as any Yagi Studio boom's, sweep at the connector, and if the valley is low trim the diamonds (bend the far tips in a little, or cut and rejoin). Seal the window with its cap on neutral cure silicone after sweeping.");
+    return L.join("\n");
+  }
+
+  YS.BIQUAD_PARTS = { armDesign, layout, marks, alterArm, spreader, tipPath, tunnelPath, build, notes, HEAD, WIN, HOLE, BAR, CLIP };
 })(typeof self !== "undefined" ? self : globalThis);
 
 /*
@@ -12002,10 +13011,96 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       this.meshes[name] = { buf, count: verts.length / 9 };
     }
 
+    /** The pattern's surface, for update() and a kind that draws its own shape. */
+    patternOnly(pattern, colors) {
+      const scale = this.scale;
+      if (pattern) {
+        const { nth, nph, g } = pattern;
+        let peak = -Infinity;
+        for (let i = 0; i < g.length; i++) if (g[i] > peak) peak = g[i];
+        this.peak = peak;
+        const floor = 30;           // dB below the peak at the centre of the plot
+        const size = 0.85;          // lobe length, against the longest dimension of the antenna
+        const highC = hexRgb(colors.patHigh), under = hexRgb(colors.surface);
+        const lowC = highC.map((c, k) => under[k] + (c - under[k]) * 0.45);     // one hue, fading toward the surface
+        const pos = new Array(nth * nph), col = new Array(nth * nph);
+        for (let i = 0; i < nth; i++) {
+          const th = Math.PI * i / (nth - 1);
+          for (let j = 0; j < nph; j++) {
+            const ph = 2 * Math.PI * j / (nph - 1), v = g[i * nph + j];
+            const m = Math.max(0, 1 + (v - peak) / floor);
+            // By power, as standard: the radius in proportion to the power that way, so 3 dB down is half the reach (the
+            // owner's point, 2026-11-28: drawn in dB, a lobe 9 dB down looked half as strong). sizeBy "db": in dB above a
+            // floor 30 dB down, which shows the weak lobes. The colour runs in dB either way.
+            const r = (this.sizeBy === "db" ? m : Math.pow(10, (v - peak) / 10)) * size;
+            pos[i * nph + j] = [r * Math.sin(th) * Math.cos(ph), r * Math.cos(th), r * Math.sin(th) * Math.sin(ph)];
+            col[i * nph + j] = lowC.map((c, k) => c + (highC[k] - c) * m);
+          }
+        }
+        const out = [];
+        const nrm = (a, b, c) => {
+          const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+          const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+          const l = Math.hypot(n[0], n[1], n[2]) || 1;
+          return [n[0] / l, n[1] / l, n[2] / l];
+        };
+        for (let i = 0; i + 1 < nth; i++) {
+          for (let j = 0; j + 1 < nph; j++) {
+            const a = i * nph + j, b = i * nph + j + 1, c = (i + 1) * nph + j + 1, d = (i + 1) * nph + j;
+            const n1 = nrm(pos[a], pos[b], pos[c]);
+            for (const q of [a, b, c, a, c, d]) out.push(...pos[q], ...n1, ...col[q]);
+          }
+        }
+        this.buffer("pattern", out);
+        this.buffer("grid", this.gridLines(nth, nph, pos, highC));
+      }
+      this.draw();
+    }
+
+    /**
+     * A kind's own shape (YS.kindShape): { wires: [{ pts: [[x, y, z], ...], d, driven }], bars: [[[x, y, z], [x, y, z]], ...],
+     * mast: { x, y, d, length } or null, centre: [x, y] }. Millimetres, forward +x, up +z. Drawn about centre.
+     */
+    drawShape(design, shape, colors) {
+      const all = shape.wires.flatMap((w) => w.pts);
+      const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]), zs = all.map((p) => p[2]);
+      const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs), 1);
+      const scale = 1 / span, [cx, cy] = shape.centre || [0, 0];
+      this.scale = scale;
+      const T = (x, y, z) => [(x - cx) * scale, z * scale, (y - cy) * scale];
+      const out = [], lo = hexRgb(colors.rodLow), hi = hexRgb(colors.rodHigh), bc = hexRgb(colors.boom), mc = hexRgb(colors.pin);
+      const tube = (a, b, r, col, sides) => {
+        const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d) || 1, u = d.map((v) => v / L);
+        const ref = Math.abs(u[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+        let v = [u[1] * ref[2] - u[2] * ref[1], u[2] * ref[0] - u[0] * ref[2], u[0] * ref[1] - u[1] * ref[0]];
+        const vl = Math.hypot(...v); v = v.map((q) => q / vl);
+        const w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        for (let s = 0; s < sides; s++) {
+          const a0 = s / sides * 2 * Math.PI, a1 = (s + 1) / sides * 2 * Math.PI;
+          const n = (t) => [v[0] * Math.cos(t) + w[0] * Math.sin(t), v[1] * Math.cos(t) + w[1] * Math.sin(t), v[2] * Math.cos(t) + w[2] * Math.sin(t)];
+          const P = (p, t) => { const q = n(t); return T(p[0] + r * q[0], p[1] + r * q[1], p[2] + r * q[2]); };
+          const N = (t) => { const q = n(t); return [q[0], q[2], q[1]]; };
+          for (const [p, t] of [[a, a0], [b, a0], [b, a1], [a, a0], [b, a1], [a, a1]]) out.push(...P(p, t), ...N(t), ...col);
+        }
+      };
+      const boost = Math.max(1, 0.0035 * span / ((shape.wires[0] && shape.wires[0].d || 2) / 2));
+      for (const w of shape.wires) {
+        const col = w.driven ? hi : lo.map((q, k) => q + (hi[k] - q) * 0.3);
+        for (let i = 0; i + 1 < w.pts.length; i++) tube(w.pts[i], w.pts[i + 1], w.d / 2 * boost, col, 10);
+      }
+      for (const [a, b] of shape.bars || []) tube(a, b, Math.max(span * 0.01, 3), bc, 6);
+      if (shape.mast) { const m = shape.mast, h = Math.min(m.length / 2, span * 0.9); tube([m.x, m.y, -h], [m.x, m.y, h], m.d / 2, mc, 16); }
+      this.buffer("rods", out);
+    }
+
     /** Rebuilds the geometry. design: the rods; currents from the solver; pattern grid in dBi. */
     update(design, metrics, pattern, colors) {
       if (!this.gl) return;
       this.colors = colors;
+      // a kind that describes its own shape (YS.kindShape: the corner reflector, the loop Yagi, the biquad, the phased beam)
+      // is drawn from that: its wires as tubes along their paths, its frame as slim bars, and the mast
+      const shape = YS.kindShape && YS.kindShape(design);
+      if (shape) { this.drawShape(design, shape, colors); this.patternOnly(pattern, colors); return; }
       // a two-beam Yagi (src/twobeam.js) has rods off the boom's line, in the solver's order, and its pattern starts at the
       // corner, so it's drawn about the driven element; every other design about its boom's middle
       const tb = design.kind === "twobeam" && YS.twobeam;
@@ -12097,47 +13192,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       }
       this.buffer("rods", rodVerts);
 
-      if (pattern) {
-        const { nth, nph, g } = pattern;
-        let peak = -Infinity;
-        for (let i = 0; i < g.length; i++) if (g[i] > peak) peak = g[i];
-        this.peak = peak;
-        const floor = 30;           // dB below the peak at the centre of the plot
-        const size = 0.85;          // lobe length, against the longest dimension of the antenna
-        const highC = hexRgb(colors.patHigh), under = hexRgb(colors.surface);
-        const lowC = highC.map((c, k) => under[k] + (c - under[k]) * 0.45);     // one hue, fading toward the surface
-        const pos = new Array(nth * nph), col = new Array(nth * nph);
-        for (let i = 0; i < nth; i++) {
-          const th = Math.PI * i / (nth - 1);
-          for (let j = 0; j < nph; j++) {
-            const ph = 2 * Math.PI * j / (nph - 1), v = g[i * nph + j];
-            const m = Math.max(0, 1 + (v - peak) / floor);
-            // By power, as standard: the radius in proportion to the power that way, so 3 dB down is half the reach (the
-            // owner's point, 2026-11-28: drawn in dB, a lobe 9 dB down looked half as strong). sizeBy "db": in dB above a
-            // floor 30 dB down, which shows the weak lobes. The colour runs in dB either way.
-            const r = (this.sizeBy === "db" ? m : Math.pow(10, (v - peak) / 10)) * size;
-            pos[i * nph + j] = [r * Math.sin(th) * Math.cos(ph), r * Math.cos(th), r * Math.sin(th) * Math.sin(ph)];
-            col[i * nph + j] = lowC.map((c, k) => c + (highC[k] - c) * m);
-          }
-        }
-        const out = [];
-        const nrm = (a, b, c) => {
-          const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-          const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-          const l = Math.hypot(n[0], n[1], n[2]) || 1;
-          return [n[0] / l, n[1] / l, n[2] / l];
-        };
-        for (let i = 0; i + 1 < nth; i++) {
-          for (let j = 0; j + 1 < nph; j++) {
-            const a = i * nph + j, b = i * nph + j + 1, c = (i + 1) * nph + j + 1, d = (i + 1) * nph + j;
-            const n1 = nrm(pos[a], pos[b], pos[c]);
-            for (const q of [a, b, c, a, c, d]) out.push(...pos[q], ...n1, ...col[q]);
-          }
-        }
-        this.buffer("pattern", out);
-        this.buffer("grid", this.gridLines(nth, nph, pos, highC));
-      }
-      this.draw();
+      this.patternOnly(pattern, colors);
+
     }
 
     draw() {
@@ -13038,7 +14094,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       show();
     });
     input.addEventListener("blur", () => { input.classList.remove("bad"); show(); if (o.commitOnBlur) o.commitOnBlur(); });
-    input._refresh = show;
+    // a redraw puts the model's value back in the box, but never into the box being typed in: there it would turn "45." back
+    // into "45" before the next digit came, so decimals couldn't be typed (found on a phone, on the Moxon's sizes)
+    input._refresh = () => { if (document.activeElement !== input) show(); };
   };
 
   /* ------------ undo, autosave ------------ */
@@ -13105,8 +14163,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const round = d.f0 > 500 ? 1 : d.f0 > 100 ? 0.5 : 0.1;
     S.range = [Math.floor(Math.min(d.f0 - half, d.band[0]) / round) * round, Math.ceil(Math.max(d.f0 + half, d.band[1]) / round) * round];
   };
-  A.freqs = () => {
-    const [a, b] = S.range, n = S.points, out = [];
+  A.freqs = (count) => {
+    const [a, b] = S.range, n = count || S.points, out = [];
     for (let i = 0; i < n; i++) out.push(a + (b - a) * i / (n - 1));
     return out;
   };
@@ -13132,8 +14190,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         const det = await A.pool.run("detail", { solver, f: S.cursor, quality: S.quality }, "ui");
         S.detail = det;
       } else {
-        const q = mode === "drag" ? "draft" : S.quality;
-        const rows = await A.pool.sweep(solver, A.freqs(), q);
+        // a kind with many rods (the corner reflector's 27) asks for draft, about 0.2 ohm from normal on it, and fewer points
+        const ks = (A.KINDS[A.kind()] || {}).solve || {};
+        const q = mode === "drag" ? "draft" : ks.quality || S.quality;
+        const rows = await A.pool.sweep(solver, A.freqs(ks.points), q);
         const det = await A.pool.run("detail", { solver, f: S.cursor, quality: q, grid: mode === "drag" ? [37, 73] : [61, 121] }, "ui");
         S.rows = rows;
         S.detail = det;
@@ -13157,11 +14217,15 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
      each kind's screens show only what's about it (the owner's wish, 2026-11-17): a Yagi never sees a mast offset or a
      stub, a dipole never sees directors, boom lengths or F/B. New design is where the paths part. */
   A.KINDS = { yagi: { name: "Yagi", what: "a beam, aimed one way" }, dipole: { name: "Vertical dipole", what: "all round", experimental: true } };      // experimental: not built yet
-  A.kind = () => (YS.twobeam && YS.twobeam.isTwoBeam(S.design) ? "twobeam" : YS.moxon && YS.moxon.isMoxon(S.design) ? "moxon" : YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi");     // twobeam, moxon: src/app-twobeam.js and src/app-moxon.js add them to KINDS
+  A.kindTests = [];     // the kinds src/app-kinds.js's A.addKind registers (the Moxon and those after it): { kind, test(design) }
+  A.kind = () => {
+    for (const k of A.kindTests) if (k.test(S.design)) return k.kind;
+    return YS.twobeam && YS.twobeam.isTwoBeam(S.design) ? "twobeam" : YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi";     // twobeam: src/app-twobeam.js adds it to KINDS
+  };
   /* Kinds with screens of their own on each tab, and the prefix of their hosts' ids: a two-beam Yagi (src/app-twobeam.js),
      a Moxon (src/app-moxon.js). Each module puts its screens in A.kindViews[kind]. */
   A.kindViews = {};
-  A.KIND_HOST = { twobeam: "tb", moxon: "mx" };
+  A.KIND_HOST = { twobeam: "tb" };      // and each kind A.addKind registers (src/app-kinds.js)
   /** The open tab's view: the kind's own screen if it has one, or the tab's. */
   A.ownView = (view) => { const v = A.kindViews[A.kind()]; return (v && v[view]) || null; };
   A.activeView = () => A.ownView(S.view) || A.views[S.view];
@@ -17060,12 +18124,304 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
+ * Yagi Studio app: the screens an experimental kind with its own path through the tabs is made of (the Moxon, the corner
+ * reflector, the loop Yagi, the biquad, the 2-element phased beam). Each kind's module describes itself to A.kindScreens:
+ * its controls, a drawing of it, its sizes and what they do, its cut list and its printed parts; this makes the five tabs'
+ * screens from that, all alike: the figures, the pattern in 3D and from above, the sweep, the sizes to type a build error
+ * into, Build check and Tune saying they don't handle it yet, the cut list, and the 3D print tab's parts and files.
+ *
+ * Each kind registers with A.addKind: how to tell its designs, the prefix of its hosts' ids (host-<p>-<tab>), and its card in
+ * New design's experimental zone. The solve loop is shared: YS.toSolver hands each kind's design to its own module.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS, A = YS.app, S = A.S;
+  const { $, $$, esc } = A;
+  const fmt = (v, d) => (v == null || !isFinite(v) ? "–" : (+v).toFixed(d));
+  A.fmt = A.fmt || fmt;
+  A.MAST_CHOICES = [[25.4, "25.4 mm (1 in tube)"], [33.4, "33.4 mm (1 in pipe)"], [42, "42 mm (1 1/4 in pipe)"], [48.3, "48.3 mm (1 1/2 in pipe)"], [0, "No metal mast (wood, fibreglass, a wall bracket)"]];
+
+  /* ---------- the registry: which kind a design is, its hosts, its card in New design ---------- */
+  A.kindTests = A.kindTests || [];
+  A.expCards = A.expCards || [];
+  /**
+   * k: { kind, name, what, test(design), prefix, card: { title, text, start(radio) } }. Experimental, always: lift it here when
+   * one is built and swept.
+   */
+  A.addKind = (k) => {
+    A.KINDS[k.kind] = { name: k.name, what: k.what, experimental: k.experimental !== false, solve: k.solve };      // solve: { quality, points } for the solve loop
+    A.kindViews[k.kind] = A.kindViews[k.kind] || {};
+    A.KIND_HOST[k.kind] = k.prefix;
+    A.kindTests.push({ kind: k.kind, test: k.test });
+    if (k.card) A.expCards.push(Object.assign({ id: `k-${k.kind}` }, k.card));
+    return A.kindViews[k.kind];
+  };
+
+  function kpi(label, value, unit, sub) {
+    return `<div class="kpi"><div class="k">${label}</div><div class="v">${value}${unit ? `<small>${unit}</small>` : ""}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  }
+
+  /**
+   * The five tabs' screens for one kind, into V (A.kindViews[kind]). cfg:
+   *   p: the ids' prefix; title: its name on its screens; noun: "a Moxon", for "doesn't handle a Moxon yet"
+   *   controls(): html for the controls row; bind(): after mounting; what(): the line under the controls
+   *   plan: { id, title, aria, draw(svg) -> the note beside the title }
+   *   sizes: { note, list: [[key, label, { min, max, decimals }]], get(k), set(k, v), off() -> whether any is off the tuned, reset() }
+   *   rods(): the rods table's html (thead and tbody); feed(): the line under it
+   *   notYet: what to say on Build check and Tune
+   *   cut: { title, html(), text() }
+   *   print: { mounts, extra: html of extra options, bindExtra(changed), syncExtra(), what(), options(), build(wasm, design, opts),
+   *            notes(design, R), first: the note under the badge }
+   *   patternNote: the polar view's note
+   */
+  A.kindScreens = (V, cfg) => {
+    const p = cfg.p, id = (s) => `#${p}-${s}`;
+    let view3d = null, pmode = "3d", sizeBy = "power", inited = false;
+
+    function designHtml() {
+      return `<div class="tb-view ${p}-view">
+        <div class="card tb-intro"><div class="body stack">
+          <div class="row"><span class="exp-badge">Experimental</span><b>${esc(cfg.title)}</b><span class="note">Designed and checked on the computer only: not printed, built or swept. Sweep anything you build before you trust it.</span></div>
+          <div class="row tb-controls">${cfg.controls()}</div>
+          <p class="note" id="${p}-what"></p>
+        </div></div>
+        <div class="tb-grid">
+          <div class="card"><div class="head"><h2>${esc(cfg.plan.title)}</h2><span class="note" id="${p}-${cfg.plan.id}-note"></span></div><div class="body"><svg id="${p}-${cfg.plan.id}" class="tb-plan" role="img" aria-label="${esc(cfg.plan.aria)}"></svg></div></div>
+          <div class="card"><div class="head"><h2>Figures</h2><span class="note" id="${p}-solve-note"></span></div><div class="kpis" id="${p}-kpis"></div></div>
+          <div class="card"><div class="head"><h2>Pattern</h2>
+              <div class="row"><div class="seg" id="${p}-pmode"><button data-m="3d">3D</button><button data-m="polar">From above</button></div>
+              <div class="seg" id="${p}-size" title="How the 3D pattern's size is drawn"><button data-s="power">Power</button><button data-s="db">dB</button></div></div></div>
+            <div class="body"><div class="canvas-box tb-box"><canvas id="${p}-gl"></canvas><canvas id="${p}-polar"></canvas></div><p class="note" id="${p}-pnote"></p></div></div>
+          <div class="card"><div class="head"><h2>Across the band</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="${p}-sweep"></canvas></div></div></div>
+          <div class="card tb-wide"><div class="head"><h2>Sizes</h2><span class="note">${esc(cfg.sizes.note)}</span><button class="btn" id="${p}-reset">Back to the tuned sizes</button></div>
+            <div class="body stack"><div class="field-grid" id="${p}-sizes"></div><div class="scroll-x"><table class="tbl" id="${p}-rods"></table></div><p class="note" id="${p}-feed"></p></div></div>
+        </div></div>`;
+    }
+
+    function syncControls() {
+      if (cfg.sync) cfg.sync();
+      $(id("what")).textContent = cfg.what();
+      // the sizes: a fixed list, or a function of the design (a loop Yagi's loops come and go with its count); the fields are
+      // made again when the list's keys change
+      const box = $(id("sizes")), list = typeof cfg.sizes.list === "function" ? cfg.sizes.list() : cfg.sizes.list, keys = list.map(([k, n]) => k + ":" + n).join("|");
+      if (box && box.dataset.keys !== keys) {
+        box.dataset.keys = keys;
+        box.innerHTML = list.map(([k, n]) => `<div class="field"><label for="${p}-${k}">${esc(n)}</label><input class="num" id="${p}-${k}" inputmode="decimal"></div>`).join("");
+        list.forEach(([k, , o]) => A.bindNum($(id(k)), Object.assign({ min: 1, max: 1000, decimals: 2 }, o || {}, { get: () => cfg.sizes.get(k), set: (v) => cfg.sizes.set(k, v) })));
+      }
+      list.forEach(([k]) => { const el = $(id(k)); if (el && el._refresh) el._refresh(); });
+      $(id("reset")).hidden = !cfg.sizes.off();
+    }
+
+    function drawKpis() {
+      const el = $(id("kpis"));
+      if (!el || !S.rows) return;
+      const d = S.design, f0 = d.f0, rows = S.rows, near = rows.reduce((a, b) => (Math.abs(b.f - f0) < Math.abs(a.f - f0) ? b : a));
+      const ok = rows.filter((r) => r.swr <= 1.5).map((r) => r.f);
+      const m = S.detail && S.detail.metrics;
+      const half = m && m.cuts ? (() => { const h = m.cuts.h, n = h.length, top = h[0]; let a = 0, c = 0; while (a < n / 2 && h[a] >= top - 3) a++; while (c < n / 2 && h[(n - c) % n] >= top - 3) c++; return (a + c - 1) / 2 * 360 / n; })() : null;
+      el.innerHTML = [
+        kpi("Gain forward", fmt(near.gainDbi, 2), "dBi", `${fmt(near.gainDbd, 2)} dBd`),
+        kpi("SWR at " + fmt(f0, 3) + " MHz", fmt(near.swr, 2), "", ok.length ? `1.5 or better ${fmt(ok[0], 1)}–${fmt(ok[ok.length - 1], 1)} MHz` : "never 1.5 or better here"),
+        kpi("Front to back", fmt(Math.min(near.fb, 40), 1), "dB", near.fb > 25 ? "a deep null: it moves with everything" : ""),
+        kpi("Beam width", half != null ? "±" + fmt(half, 0) + "°" : "–", "", "−3 dB, round the horizon"),
+      ].join("");
+      $(id("solve-note")).textContent = S.solvedQuality ? `${S.solvedQuality}, ${fmt(S.solveMs, 0)} ms` : "";
+    }
+
+    function drawPattern() {
+      if (!S.detail) return;
+      const d = S.design, m = S.detail.metrics, T = YS.tokens();
+      $(id("gl")).hidden = pmode !== "3d"; $(id("polar")).hidden = pmode !== "polar";
+      $$(`${id("pmode")} button`).forEach((b) => b.setAttribute("aria-pressed", b.dataset.m === pmode));
+      $$(`${id("size")} button`).forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === sizeBy));
+      if (pmode === "3d") {
+        if (view3d && view3d.gl) {
+          view3d.sizeBy = sizeBy;
+          view3d.update(d, m, S.detail.pattern, { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, patHigh: T.s1, surface: T.panel });
+          $(id("pnote")).textContent = sizeBy === "power" ? "Size in proportion to power: 3 dB down is half the reach. Drag to turn, scroll to zoom." : "Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Drag to turn, scroll to zoom.";
+        } else $(id("pnote")).textContent = "3D needs WebGL, which this browser has turned off. From above shows the same pattern.";
+      } else if (m.cuts) {
+        YS.drawPolar($(id("polar")), { title: "Horizon, from above (dB, forward to the right)", ref: m.gainDbi, series: [{ name: "Horizon", color: T.s1, angles: m.cuts.angles, db: m.cuts.h }] });
+        $(id("pnote")).textContent = cfg.patternNote || "Forward at 0°, the back at 180°.";
+      }
+    }
+
+    function drawSweep() {
+      if (!S.rows || !$(id("sweep"))) return;
+      const T = YS.tokens(), rows = S.rows, d = S.design;
+      const s = (key) => ({ name: d.name, color: T.s1, pts: rows.map((r) => [r.f, Math.min(r[key], 40)]) });
+      const maxSwr = Math.min(5, Math.max(3, 1.1 * Math.max(...rows.map((r) => Math.min(r.swr, 5)))));
+      YS.drawSweep($(id("sweep")), { xr: S.range, band: d.band, target: d.f0, targetLabel: "", cursor: S.cursor,
+        rows: [{ key: "swr", title: "SWR", yr: [1, maxSwr], ticks: [1, 1.5, 2, 3], series: [s("swr")] }, { key: "gain", title: "Gain forward, dBi", series: [s("gainDbi")], minPad: 0.2 }, { key: "fb", title: "Front to back, dB", series: [s("fb")], minPad: 1 }] });
+    }
+
+    function drawPlan() {
+      const svg = $(id(cfg.plan.id));
+      if (!svg) return;
+      const note = cfg.plan.draw(svg);
+      $(`${id(cfg.plan.id)}-note`).textContent = note || "";
+    }
+    function drawRods() {
+      const t = $(id("rods"));
+      if (!t) return;
+      t.innerHTML = cfg.rods();
+      $(id("feed")).textContent = cfg.feed();
+    }
+
+    function refreshAll() { if (!inited) return; syncControls(); drawPlan(); drawRods(); drawKpis(); drawPattern(); drawSweep(); }
+
+    V.design = {
+      mount(host) {
+        host.innerHTML = designHtml();
+        cfg.bind();
+        $(id("reset")).onclick = () => cfg.sizes.reset();
+        $$(`${id("pmode")} button`).forEach((b) => { b.onclick = () => { pmode = b.dataset.m; drawPattern(); }; });
+        $$(`${id("size")} button`).forEach((b) => { b.onclick = () => { sizeBy = b.dataset.s; drawPattern(); }; });
+        view3d = new YS.View3D($(id("gl")));
+        new ResizeObserver(() => { drawSweep(); if (pmode !== "3d") drawPattern(); }).observe($(id("sweep")).parentElement);
+        inited = true;
+      },
+      show() { refreshAll(); },
+      refreshDesign() { refreshAll(); },
+      refreshResults() { refreshAll(); },
+      retheme() { refreshAll(); },
+    };
+
+    /* Build check and Tune: not yet for these kinds */
+    const notYet = (what) => ({
+      mount(host) {
+        host.innerHTML = `<div class="tb-view"><div class="card"><div class="body stack"><div class="row"><span class="exp-badge">Experimental</span><b>${what} doesn't handle ${esc(cfg.noun)} yet</b></div>
+          <p class="note">${cfg.notYet}</p></div></div></div>`;
+      },
+      show() {}, refreshDesign() {}, refreshResults() {}, retheme() {},
+    });
+    V.check = notYet("Build check");
+    V.tune = notYet("Tune my antenna");
+
+    /* Cut list */
+    V.cut = {
+      mount(host) {
+        host.innerHTML = `<div class="tb-view"><div class="tb-grid">
+          <div class="card tb-wide"><div class="head"><h2>${esc(cfg.cut.title)}</h2><button class="btn" id="${p}-cut-save">Save as text</button></div><div class="body stack" id="${p}-cut"></div></div></div></div>`;
+        $(id("cut-save")).onclick = () => A.download(`${S.design.name.replace(/[^\w-]+/g, "_")}_cut_list.txt`, cfg.cut.text(), "text/plain");
+      },
+      show() { this.refreshDesign(); },
+      refreshDesign() { const el = $(id("cut")); if (el) el.innerHTML = cfg.cut.html(); },
+      refreshResults() {}, retheme() {},
+    };
+
+    /* 3D print */
+    const P = cfg.print;
+    let printed = null, shown = 0, yaw = 0.7, pitch = 0.55, zoom = null;
+    const SH = () => A.printShared;
+    V.print = {
+      mount(host) {
+        host.innerHTML = `<div class="tb-view"><div class="tb-grid">
+          <div class="card"><div class="head"><h2>Parts</h2></div><div class="body stack">
+            <div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">${esc(P.first)}</span></div>
+            <div>${SH().bedFields(p + "-p")}</div>
+            <div class="field-grid">
+              <div class="field"><label for="${p}-p-mount">Mount</label><select class="sel" id="${p}-p-mount">${P.mounts.map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>
+              <div class="field"><label for="${p}-p-nut">Nuts in the tail</label><select class="sel" id="${p}-p-nut">${Object.keys(YS.PARTS.NUTS).map((k) => `<option value="${k}">${esc(YS.PARTS.NUTS[k].name)}</option>`).join("")}</select></div>
+              <div class="field"><label for="${p}-p-fit">Rod holes over the rod, mm ${A.help("printfit")}</label><input class="num" id="${p}-p-fit" inputmode="decimal"></div>
+            </div>
+            ${P.extra || ""}
+            <label class="check"><input type="checkbox" id="${p}-p-screws"> <span>Holes for M3 screws to hold the rods ${A.help("printscrews")}</span></label>
+            <div class="row"><button class="btn primary" id="${p}-p-run">Make the parts</button><span class="note" id="${p}-p-state"></span></div>
+            <p class="note" id="${p}-p-what"></p>
+            <div id="${p}-p-warn" class="stack"></div>
+            <div id="${p}-p-files" class="stack"></div></div></div>
+          <div class="card"><div class="head"><h2 id="${p}-p-title">Preview</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="${p}-p-view" aria-label="The part. Drag to turn, scroll to zoom."></canvas></div><p class="note">Drag to turn, scroll to zoom, double-click for the whole part.</p></div></div>
+        </div></div>`;
+        const PR = SH().PRINT, changed = () => { syncOptions(); stale(); };
+        $(id("p-run")).onclick = run;
+        $(id("p-mount")).onchange = (e) => { PR.mount = e.target.value; changed(); };
+        $(id("p-nut")).onchange = (e) => { PR.nut = e.target.value; changed(); };
+        A.bindNum($(id("p-fit")), { get: () => PR.fit, min: -0.3, max: 1, decimals: 2, set: (v) => { PR.fit = v; changed(); } });
+        $(id("p-screws")).onchange = (e) => { S.design.screws = e.target.checked; A.commit(); changed(); };
+        if (P.bindExtra) P.bindExtra(changed);
+        SH().bindBed(p + "-p", changed);
+        const c = $(id("p-view"));
+        let drag = null;
+        c.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, yaw, pitch]; c.setPointerCapture(e.pointerId); });
+        c.addEventListener("pointermove", (e) => { if (!drag) return; yaw = drag[2] + (e.clientX - drag[0]) * 0.01; pitch = Math.max(-1.5, Math.min(1.5, drag[3] + (e.clientY - drag[1]) * 0.01)); drawPart(); });
+        c.addEventListener("pointerup", () => { drag = null; });
+        zoom = A.zoomView(c, drawPart, () => printed && printed.R.parts[shown]);
+        c.style.touchAction = "none";
+      },
+      show() { syncOptions(); stale(); drawPart(); },
+      refreshDesign() { this.show(); }, refreshResults() {}, retheme() { drawPart(); },
+    };
+    function syncOptions() {
+      if (!$(id("p-mount"))) return;
+      const PR = SH().PRINT, d = S.design;
+      if (!P.mounts.some(([k]) => k === PR.mount)) PR.mount = P.mounts[0][0];
+      $(id("p-mount")).value = PR.mount; $(id("p-nut")).value = PR.nut;
+      $(id("p-screws")).checked = !!d.screws;
+      [id("p-fit"), id("p-bed"), id("p-bed-y"), id("p-bed-z")].forEach((q) => { const el = $(q); if (el && el._refresh) el._refresh(); });
+      if ($(id("p-corner"))) $(id("p-corner")).checked = SH().bedNow().corner;
+      if (P.syncExtra) P.syncExtra();
+      $(id("p-what")).textContent = P.what();
+    }
+    function stale() { if (printed && printed.key !== keyOf()) { printed = null; $(id("p-files")).innerHTML = ""; $(id("p-warn")).innerHTML = ""; $(id("p-state")).textContent = "Your choices changed: make the parts again."; drawPart(); } }
+    const options = () => Object.assign(SH().printOptions(), { mount: SH().PRINT.mount }, P.options ? P.options() : {});
+    const keyOf = () => JSON.stringify([S.design[cfg.block], S.design.elements.map((e) => [e.x, e.y, e.L, e.d]), S.design.mast, S.design.screws, options()]);
+    async function run() {
+      const st = $(id("p-state"));
+      st.textContent = "Making the parts…";
+      $(id("p-warn")).innerHTML = "";
+      try {
+        const wasm = await YS.loadManifold();
+        const R = P.build(wasm, S.design, options());
+        printed = { R, key: keyOf() }; shown = 0;
+        const safe = S.design.name.replace(/[^\w-]+/g, "_");
+        $(id("p-warn")).innerHTML = (R.warnings || []).map((w) => `<p class="note"><span class="pill warn">Note</span> ${esc(w)}</p>`).join("");
+        $(id("p-files")).innerHTML = R.parts.map((q, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(q.name)}</button><span class="note">${q.size.map((v) => v.toFixed(0)).join(" × ")} mm${q.placing ? " · " + esc(q.placing) : ""}</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
+          + `<div class="row"><button class="btn" id="${p}-p-notes">Build notes</button>${A.binaryOK() ? `<button class="btn" id="${p}-p-3mf">One 3MF, every part</button>` : ""}${A.stepOK() ? `<button class="btn" id="${p}-p-step">STEP files, to edit</button>` : ""}</div>`;
+        $$("[data-show]", $(id("p-files"))).forEach((x) => { x.onclick = () => { shown = +x.dataset.show; drawPart(); }; });
+        $$("[data-dl]", $(id("p-files"))).forEach((x) => { x.onclick = () => { const q = R.parts[+x.dataset.dl]; A.download(q.file, YS.meshToStl(q.mesh, q.id), "model/stl"); }; });
+        if ($(id("p-step"))) $(id("p-step")).onclick = () => A.stepFiles((mf, K) => P.build(mf, S.design, Object.assign(options(), { stepKit: K })), safe);
+        if ($(id("p-3mf"))) $(id("p-3mf")).onclick = async () => A.download(`${safe}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
+        $(id("p-notes")).onclick = () => A.download(`${safe}_build_notes.txt`, P.notes(S.design, R), "text/plain");
+        st.textContent = `${R.parts.length} files.`;
+        drawPart();
+      } catch (e) { st.textContent = "Couldn't make the parts: " + e.message; }
+    }
+    function drawPart() {
+      const c = $(id("p-view"));
+      if (!c) return;
+      const box = c.parentElement.getBoundingClientRect(), dpr = root.devicePixelRatio || 1, W = Math.max(40, box.width), H = Math.max(40, box.height);
+      c.width = W * dpr; c.height = H * dpr;
+      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      const q = printed && printed.R.parts[shown];
+      $(id("p-title")).textContent = q ? q.name : "Preview";
+      if (!q) return;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), ctr = q.size.map((v) => v / 2);
+      const view = (v) => { const x = v[0] - ctr[0], y = v[1] - ctr[1], z = v[2] - ctr[2], a = x * cy - y * sy, b = x * sy + y * cy; return [a, b * sp + z * cp, -b * cp + z * sp]; };
+      if (zoom) zoom.check();
+      const Z = zoom || { z: 1, ox: 0, oy: 0 }, k = Z.z * 0.94 * Math.min(W, H) / (Math.hypot(...q.size) || 1);
+      q.mesh.t.map((t) => {
+        const r = t.map(view), u = [r[1][0] - r[0][0], r[1][1] - r[0][1], r[1][2] - r[0][2]], w = [r[2][0] - r[0][0], r[2][1] - r[0][1], r[2][2] - r[0][2]];
+        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
+        return { r, depth: (r[0][2] + r[1][2] + r[2][2]) / 3, front: n[2] / l, light: (n[0] * -0.35 + n[1] * 0.55 + n[2] * 0.76) / l };
+      }).filter((t) => t.front > 0).sort((a, b) => a.depth - b.depth).forEach((t) => {
+        const v = Math.round(90 + 130 * Math.max(0, t.light));
+        g.fillStyle = `rgb(${v},${Math.round(v * 0.86)},${Math.round(v * 0.55)})`;
+        g.beginPath(); t.r.forEach((r, i) => (i ? g.lineTo : g.moveTo).call(g, W / 2 + Z.ox + r[0] * k, H / 2 + Z.oy - r[1] * k)); g.closePath(); g.fill();
+      });
+    }
+    return V;
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
  * Yagi Studio app: the Moxon rectangle's path through the tabs (src/moxon.js, src/moxon-parts.js). EXPERIMENTAL: designed and
  * checked on the computer, not built or swept (the owner's ask, 2026-12-09: in the experimental zone until one is built).
  *
  * Its rods are bent into C shapes, and the Yagi screens are written around straight rods along a boom, so it has screens of its
- * own on each tab, as the two-beam Yagi has (A.kindViews). The solve loop is shared: YS.toSolver hands a Moxon to moxon.js,
- * which bends each rod for the general solver, and S.rows and S.detail come back as for any design.
+ * own on each tab, made by src/app-kinds.js from what's here: its controls, its side view, its sizes, its cut list and parts.
+ * The solve loop is shared: YS.toSolver hands a Moxon to moxon.js, which bends each rod for the general solver.
  */
 (function (root) {
   "use strict";
@@ -17073,11 +18429,16 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const { $, $$, esc } = A;
   const MX = () => YS.moxon;
   const fmt = (v, d) => (v == null || !isFinite(v) ? "–" : (+v).toFixed(d));
-  const MASTS = [[25.4, "25.4 mm (1 in tube)"], [33.4, "33.4 mm (1 in pipe)"], [42, "42 mm (1 1/4 in pipe)"], [48.3, "48.3 mm (1 1/2 in pipe)"], [0, "No metal mast (wood, fibreglass, a wall bracket)"]];
   const SIZES = [["A", "Width, corner to corner"], ["B", "Driven element's tails"], ["C", "Gap between the tips"], ["D", "Reflector's tails"]];
 
-  A.KINDS.moxon = { name: "Moxon", what: "a small beam of two bent rods, about 6 dBi, with a deep null behind", experimental: true };
-  const V = A.kindViews.moxon = {};
+  /** New design: a Moxon of 1/8 in rod at the chosen network's frequency. */
+  A.newMoxon = (radio) => {
+    A.loadDesign(YS.makeDesign(MX().make({ form: "rod", f0: radio.f, radio })), true);
+    A.go("design");
+  };
+  const V = A.addKind({ kind: "moxon", name: "Moxon", what: "a small beam of two bent rods, about 6 dBi, with a deep null behind", prefix: "mx",
+    test: (d) => !!(YS.moxon && YS.moxon.isMoxon(d)),
+    card: { title: "A Moxon", text: "A small beam of two bent rods, about 6 dBi, with a deep null behind and a feed close to 50 ohm. 120 mm tall and 45 mm deep: of 1/8 in brass rod on a short boom, or of copper wire in a printed frame.", start: A.newMoxon } });
 
   /** A Moxon made again from its form's preset, keeping the network, the mast and the name's frequency. */
   function remake(change) {
@@ -17086,12 +18447,6 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     made.tune = d.tune;
     A.loadDesign(made, true);
   }
-
-  /** New design: a Moxon of 1/8 in rod at the chosen network's frequency. */
-  A.newMoxon = (radio) => {
-    A.loadDesign(YS.makeDesign(MX().make({ form: "rod", f0: radio.f, radio })), true);
-    A.go("design");
-  };
 
   /** One size changed by hand: the elements follow it, keeping their ids. */
   function setSize(k, v) {
@@ -17104,53 +18459,8 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   }
   const tuned = () => { const d = S.design, p = MX().PRESETS[d.moxon.form], k = MX().F_REF / d.f0; return { A: p.A * k, B: p.B * k, C: p.C * k, D: p.D * k }; };
 
-  /* ---------- Design ---------- */
-  let view3d = null, pmode = "3d", sizeBy = "power", inited = false;
-  function designHtml() {
-    const forms = Object.keys(MX().FORMS).map((k) => `<button data-f="${k}">${esc(MX().FORMS[k].name)}</button>`).join("");
-    return `<div class="tb-view mx-view">
-      <div class="card tb-intro"><div class="body stack">
-        <div class="row"><span class="exp-badge">Experimental</span><b>Moxon rectangle</b><span class="note">Designed and checked on the computer only: not printed, built or swept. Sweep anything you build before you trust it.</span></div>
-        <div class="row tb-controls">
-          <span class="label-h">Made of</span><div class="seg" id="mx-form" role="group" aria-label="What the elements are made of">${forms}</div>
-          <label class="row">Mast <select id="mx-mast">${MASTS.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>
-        </div>
-        <p class="note" id="mx-what"></p>
-      </div></div>
-      <div class="tb-grid">
-        <div class="card"><div class="head"><h2>From the side</h2><span class="note" id="mx-side-note"></span></div><div class="body"><svg id="mx-side" class="tb-plan" role="img" aria-label="The antenna from the side, its sizes marked"></svg></div></div>
-        <div class="card"><div class="head"><h2>Figures</h2><span class="note" id="mx-solve-note"></span></div><div class="kpis" id="mx-kpis"></div></div>
-        <div class="card"><div class="head"><h2>Pattern</h2>
-            <div class="row"><div class="seg" id="mx-pmode"><button data-m="3d">3D</button><button data-m="polar">From above</button></div>
-            <div class="seg" id="mx-size" title="How the 3D pattern's size is drawn"><button data-s="power">Power</button><button data-s="db">dB</button></div></div></div>
-          <div class="body"><div class="canvas-box tb-box"><canvas id="mx-gl"></canvas><canvas id="mx-polar"></canvas></div><p class="note" id="mx-pnote"></p></div></div>
-        <div class="card"><div class="head"><h2>Across the band</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="mx-sweep"></canvas></div></div></div>
-        <div class="card tb-wide"><div class="head"><h2>Sizes</h2><span class="note">On the rods' centrelines, mm. Change one to see what a build error does.</span><button class="btn" id="mx-reset">Back to the tuned sizes</button></div>
-          <div class="body stack"><div class="field-grid" id="mx-sizes"></div><div class="scroll-x"><table class="tbl" id="mx-rods"></table></div><p class="note" id="mx-feed"></p></div></div>
-      </div></div>`;
-  }
-
-  function syncControls() {
-    const d = S.design, m = d.moxon, p = MX().PRESETS[m.form] || {}, f = MX().FORMS[m.form];
-    $$("#mx-form button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === m.form));
-    $("#mx-mast").value = String(d.mast.on ? d.mast.d : 0);
-    $("#mx-what").textContent = `${f.what} Tuned at 910.525 MHz for the worst of no mast and 25, 42 and 48 mm steel masts where the boom's clamp holds them: about ${fmt(p.worstGain, 1)} to ${fmt(p.gain, 1)} dBi, SWR ${fmt(p.worstSwr, 2)} or better over the band and 4.6 MHz past each end, with no match: the coax goes straight to the driven element.`
-      + ` Its corners are bent round a ${fmt(m.r, 0)} mm radius, which the model includes: a sharp corner or a much wider one changes the match.`
-      + (m.scaledFrom ? ` This one is scaled to ${fmt(d.f0, 3)} MHz from those sizes, which is close but not tuned.` : "");
-    const box = $("#mx-sizes");
-    if (box && !box.children.length) {
-      box.innerHTML = SIZES.map(([k, n]) => `<div class="field"><label for="mx-${k}">${k}: ${n}</label><input class="num" id="mx-${k}" inputmode="decimal"></div>`).join("");
-      SIZES.forEach(([k]) => A.bindNum($(`#mx-${k}`), { get: () => S.design.moxon[k], min: k === "C" ? 1 : 2, max: 400, decimals: 2, set: (v) => setSize(k, v) }));
-    }
-    SIZES.forEach(([k]) => { const el = $(`#mx-${k}`); if (el && el._refresh) el._refresh(); });
-    const t = tuned(), off = SIZES.some(([k]) => Math.abs(m[k] - t[k]) > 0.01);
-    $("#mx-reset").hidden = !off;
-  }
-
   /* The two C shapes from the side, the reflector on the left, forward to the right, with A, B, C and D marked. */
-  function drawSide() {
-    const svg = $("#mx-side");
-    if (!svg) return;
+  function drawSide(svg) {
     const d = S.design, m = d.moxon, T = YS.tokens(), els = d.elements.slice().sort((a, b) => a.x - b.x);
     const mastX = d.mast.on ? els[0].x - d.mast.behind : null, pad = 34;
     const x0 = Math.min(els[0].x, mastX == null ? Infinity : mastX - d.mast.d / 2) - pad, x1 = els[1].x + pad, y0 = -m.A / 2 - pad, y1 = m.A / 2 + pad;
@@ -17179,111 +18489,56 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     out += dim(dx + 14, -m.A / 2, dx + 14, m.A / 2) + `<text x="${dx + 20}" y="0" font-size="9" fill="${T.ink2}" font-family="${T.sans}" transform="rotate(90 ${dx + 20} 0)" text-anchor="middle">A ${fmt(m.A, 1)}</text>`;
     out += lab("forward →", (rx + dx) / 2, m.A / 2 + 20);
     svg.innerHTML = out;
-    $("#mx-side-note").textContent = `${fmt(m.A, 0)} × ${fmt(m.B + m.C + m.D, 0)} mm${d.mast.on ? ` · mast ${fmt(d.mast.behind, 0)} mm behind the reflector` : ""}`;
+    return `${fmt(m.A, 0)} × ${fmt(m.B + m.C + m.D, 0)} mm${d.mast.on ? ` · mast ${fmt(d.mast.behind, 0)} mm behind the reflector` : ""}`;
   }
 
-  function kpi(label, value, unit, sub) {
-    return `<div class="kpi"><div class="k">${label}</div><div class="v">${value}${unit ? `<small>${unit}</small>` : ""}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
-  }
-  function drawKpis() {
-    const el = $("#mx-kpis");
-    if (!el || !S.rows) return;
-    const d = S.design, f0 = d.f0, rows = S.rows, near = rows.reduce((a, b) => (Math.abs(b.f - f0) < Math.abs(a.f - f0) ? b : a));
-    const ok = rows.filter((r) => r.swr <= 1.5).map((r) => r.f);
-    const m = S.detail && S.detail.metrics;
-    const half = m && m.cuts ? (() => { const h = m.cuts.h, n = h.length, top = h[0]; let a = 0, c = 0; while (a < n / 2 && h[a] >= top - 3) a++; while (c < n / 2 && h[(n - c) % n] >= top - 3) c++; return (a + c - 1) / 2 * 360 / n; })() : null;
-    el.innerHTML = [
-      kpi("Gain forward", fmt(near.gainDbi, 2), "dBi", `${fmt(near.gainDbd, 2)} dBd`),
-      kpi("SWR at " + fmt(f0, 3) + " MHz", fmt(near.swr, 2), "", ok.length ? `1.5 or better ${fmt(ok[0], 1)}–${fmt(ok[ok.length - 1], 1)} MHz` : "never 1.5 or better here"),
-      kpi("Front to back", fmt(Math.min(near.fb, 40), 1), "dB", near.fb > 25 ? "a deep null: it moves with everything" : ""),
-      kpi("Beam width", half != null ? "±" + fmt(half, 0) + "°" : "–", "", "−3 dB, round the horizon"),
-    ].join("");
-    $("#mx-solve-note").textContent = S.solvedQuality ? `${S.solvedQuality}, ${fmt(S.solveMs, 0)} ms` : "";
+  function cutText() {
+    const d = S.design, m = d.moxon, rows = MX().cutRows(d), rf = rows.find((r) => r.role === "reflector"), dr = rows.find((r) => r.role === "driven");
+    return [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `${MX().FORMS[m.form].name}, ${fmt(d.f0, 3)} MHz. Sizes on the centrelines: A ${m.A}, B ${m.B}, C ${m.C}, D ${m.D} mm; corners bent round ${m.r} mm.`, "",
+      `Reflector       1 x ${rf.L.toFixed(1)} mm, ${rf.d} mm ${rf.material}. Bends start ${rf.bendAt.toFixed(1)} mm each side of its middle; tails ${rf.straight.toFixed(1)} mm straight past the bend.`,
+      `Driven element  2 x ${((dr.L - d.gap) / 2).toFixed(1)} mm, ${dr.d} mm ${dr.material}, a ${d.gap} mm gap between. Bends start ${(dr.bendAt - d.gap / 2).toFixed(1)} mm from each half's inner end; tails ${dr.straight.toFixed(1)} mm straight past the bend.`,
+      `Bend each to 90 degrees round a former ${(2 * rf.inner).toFixed(1)} mm across. Tips ${m.C} mm apart.`, "",
+      "Feed: coax across the driven element's gap, with a ferrite choke just below. No match."].join("\n");
   }
 
-  function drawPattern() {
-    if (!S.detail) return;
-    const d = S.design, m = S.detail.metrics, T = YS.tokens();
-    $("#mx-gl").hidden = pmode !== "3d"; $("#mx-polar").hidden = pmode !== "polar";
-    $$("#mx-pmode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.m === pmode));
-    $$("#mx-size button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === sizeBy));
-    if (pmode === "3d") {
-      if (view3d && view3d.gl) {
-        view3d.sizeBy = sizeBy;
-        view3d.update(d, m, S.detail.pattern, { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, patHigh: T.s1, surface: T.panel });
-        $("#mx-pnote").textContent = sizeBy === "power" ? "Size in proportion to power: 3 dB down is half the reach. Drag to turn, scroll to zoom." : "Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Drag to turn, scroll to zoom.";
-      } else $("#mx-pnote").textContent = "3D needs WebGL, which this browser has turned off. From above shows the same pattern.";
-    } else if (m.cuts) {
-      YS.drawPolar($("#mx-polar"), { title: "Horizon, from above (dB, forward to the right)", ref: m.gainDbi, series: [{ name: "Horizon", color: T.s1, angles: m.cuts.angles, db: m.cuts.h }] });
-      $("#mx-pnote").textContent = "Forward at 0°, the reflector's side at 180°.";
-    }
-  }
-
-  function drawSweep() {
-    if (!S.rows || !$("#mx-sweep")) return;
-    const T = YS.tokens(), rows = S.rows, d = S.design;
-    const s = (key) => ({ name: d.name, color: T.s1, pts: rows.map((r) => [r.f, Math.min(r[key], 40)]) });
-    const maxSwr = Math.min(5, Math.max(3, 1.1 * Math.max(...rows.map((r) => Math.min(r.swr, 5)))));
-    YS.drawSweep($("#mx-sweep"), { xr: S.range, band: d.band, target: d.f0, targetLabel: "", cursor: S.cursor,
-      rows: [{ key: "swr", title: "SWR", yr: [1, maxSwr], ticks: [1, 1.5, 2, 3], series: [s("swr")] }, { key: "gain", title: "Gain forward, dBi", series: [s("gainDbi")], minPad: 0.2 }, { key: "fb", title: "Front to back, dB", series: [s("fb")], minPad: 1 }] });
-  }
-
-  function drawRods() {
-    const d = S.design, t = $("#mx-rods");
-    if (!t) return;
-    t.innerHTML = "<thead><tr><th>Element</th><th>Cut</th><th>Straight from the middle</th><th>Bend</th><th>Tails past the bend</th><th>Rod</th></tr></thead><tbody>" +
-      MX().cutRows(d).map((r) => `<tr><td>${esc(r.name)}</td><td><b>${fmt(r.L, 1)} mm</b>${r.role === "driven" ? `<br><span class="note">two halves of ${fmt((r.L - d.gap) / 2, 1)}</span>` : ""}</td><td>${fmt(r.bendAt, 1)} mm each way</td><td>90°, ${fmt(d.moxon.r, 0)} mm radius</td><td>${fmt(r.straight, 1)} mm</td><td>${fmt(r.d, r.d > 3 ? 3 : 2)} mm ${r.material}</td></tr>`).join("") + "</tbody>";
-    $("#mx-feed").textContent = `The driven element is cut in two at its middle, with a ${fmt(d.gap, 0)} mm gap, and the coax is soldered across it: centre to one half, braid to the other, with a ferrite choke on the coax just below. The reflector is one piece. Tips ${fmt(d.moxon.C, 1)} mm apart, the gauge sets them.`;
-  }
-
-  function refreshAll() { if (!inited) return; syncControls(); drawSide(); drawRods(); drawKpis(); drawPattern(); drawSweep(); }
-
-  V.design = {
-    mount(host) {
-      host.innerHTML = designHtml();
+  const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pod", "Node pod on the tail"], ["pole", "Painter pole"], ["grip", "Hand grip"], ["tripod", "Camera tripod"], ["none", "None"]];
+  A.kindScreens(V, {
+    p: "mx", title: "Moxon rectangle", noun: "a Moxon", block: "moxon",
+    controls: () => `<span class="label-h">Made of</span><div class="seg" id="mx-form" role="group" aria-label="What the elements are made of">${Object.keys(MX().FORMS).map((k) => `<button data-f="${k}">${esc(MX().FORMS[k].name)}</button>`).join("")}</div>
+      <label class="row">Mast <select id="mx-mast">${A.MAST_CHOICES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>`,
+    bind() {
       $$("#mx-form button").forEach((b) => { b.onclick = () => remake({ form: b.dataset.f }); });
       $("#mx-mast").onchange = (e) => {
         const v = +e.target.value;
         if (!v) S.design.mast.on = false; else { S.design.mast.on = true; S.design.mast.d = v; S.design.mast.behind = MX().mastAt(S.design); }
         A.commit(); A.designChanged(true);
       };
-      $("#mx-reset").onclick = () => remake({});
-      $$("#mx-pmode button").forEach((b) => { b.onclick = () => { pmode = b.dataset.m; drawPattern(); }; });
-      $$("#mx-size button").forEach((b) => { b.onclick = () => { sizeBy = b.dataset.s; drawPattern(); }; });
-      view3d = new YS.View3D($("#mx-gl"));
-      new ResizeObserver(() => { drawSweep(); if (pmode !== "3d") drawPattern(); }).observe($("#mx-sweep").parentElement);
-      inited = true;
     },
-    show() { refreshAll(); },
-    refreshDesign() { refreshAll(); },
-    refreshResults() { refreshAll(); },
-    retheme() { refreshAll(); },
-  };
-
-  /* ---------- Build check and Tune: not yet for this kind ---------- */
-  const notYet = (what) => ({
-    mount(host) {
-      host.innerHTML = `<div class="tb-view"><div class="card"><div class="body stack"><div class="row"><span class="exp-badge">Experimental</span><b>${what} doesn't handle a Moxon yet</b></div>
-        <p class="note">Its rods are bent, and this tab is written around straight ones. The Design tab shows how the antenna does, and its sizes take what you measure: put in the gap and the tails as built to see what they do. To tune one: sweep it with the NanoVNA at the connector. If the valley is low in frequency, trim the reflector's and the driven element's tails a little at a time (0.5 mm each); if it's high, the tails were cut short. Widening the gap raises the valley and narrows the match; closing it does the opposite.</p></div></div></div>`;
+    sync() {
+      const d = S.design;
+      $$("#mx-form button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === d.moxon.form));
+      $("#mx-mast").value = String(d.mast.on ? d.mast.d : 0);
     },
-    show() {}, refreshDesign() {}, refreshResults() {}, retheme() {},
-  });
-  V.check = notYet("Build check");
-  V.tune = notYet("Tune my antenna");
-
-  /* ---------- Cut list ---------- */
-  V.cut = {
-    mount(host) {
-      host.innerHTML = `<div class="tb-view"><div class="tb-grid">
-        <div class="card tb-wide"><div class="head"><h2>Cut list and bending</h2><button class="btn" id="mx-cut-save">Save as text</button></div><div class="body stack" id="mx-cut"></div></div></div></div>`;
-      $("#mx-cut-save").onclick = () => A.download(`${S.design.name.replace(/[^\w-]+/g, "_")}_cut_list.txt`, cutText(), "text/plain");
+    what() {
+      const d = S.design, m = d.moxon, p = MX().PRESETS[m.form] || {}, f = MX().FORMS[m.form];
+      return `${f.what} Tuned at 910.525 MHz for the worst of no mast and 25, 42 and 48 mm steel masts where the boom's clamp holds them: about ${fmt(p.worstGain, 1)} to ${fmt(p.gain, 1)} dBi, SWR ${fmt(p.worstSwr, 2)} or better over the band and 4.6 MHz past each end, with no match: the coax goes straight to the driven element.`
+        + ` Its corners are bent round a ${fmt(m.r, 0)} mm radius, which the model includes: a sharp corner or a much wider one changes the match.`
+        + (m.scaledFrom ? ` This one is scaled to ${fmt(d.f0, 3)} MHz from those sizes, which is close but not tuned.` : "");
     },
-    show() { this.refreshDesign(); },
-    refreshDesign() {
-      const d = S.design, m = d.moxon, rows = MX().cutRows(d), el = $("#mx-cut"), rod = m.form === "rod";
-      if (!el) return;
+    plan: { id: "side", title: "From the side", aria: "The antenna from the side, its sizes marked", draw: drawSide },
+    sizes: { note: "On the rods' centrelines, mm. Change one to see what a build error does.",
+      list: SIZES.map(([k, n]) => [k, `${k}: ${n}`, { min: k === "C" ? 1 : 2, max: 400 }]),
+      get: (k) => S.design.moxon[k], set: setSize, reset: () => remake({}),
+      off: () => { const t = tuned(), m = S.design.moxon; return SIZES.some(([k]) => Math.abs(m[k] - t[k]) > 0.01); } },
+    rods: () => { const d = S.design; return "<thead><tr><th>Element</th><th>Cut</th><th>Straight from the middle</th><th>Bend</th><th>Tails past the bend</th><th>Rod</th></tr></thead><tbody>" +
+      MX().cutRows(d).map((r) => `<tr><td>${esc(r.name)}</td><td><b>${fmt(r.L, 1)} mm</b>${r.role === "driven" ? `<br><span class="note">two halves of ${fmt((r.L - d.gap) / 2, 1)}</span>` : ""}</td><td>${fmt(r.bendAt, 1)} mm each way</td><td>90°, ${fmt(d.moxon.r, 0)} mm radius</td><td>${fmt(r.straight, 1)} mm</td><td>${fmt(r.d, r.d > 3 ? 3 : 2)} mm ${r.material}</td></tr>`).join("") + "</tbody>"; },
+    feed: () => { const d = S.design; return `The driven element is cut in two at its middle, with a ${fmt(d.gap, 0)} mm gap, and the coax is soldered across it: centre to one half, braid to the other, with a ferrite choke on the coax just below. The reflector is one piece. Tips ${fmt(d.moxon.C, 1)} mm apart, the gauge sets them.`; },
+    patternNote: "Forward at 0°, the reflector's side at 180°.",
+    notYet: "Its rods are bent, and this tab is written around straight ones. The Design tab shows how the antenna does, and its sizes take what you measure: put in the gap and the tails as built to see what they do. To tune one: sweep it with the NanoVNA at the connector. If the valley is low in frequency, trim the reflector's and the driven element's tails a little at a time (0.5 mm each); if it's high, the tails were cut short. Widening the gap raises the valley and narrows the match; closing it does the opposite.",
+    cut: { title: "Cut list and bending", text: cutText, html() {
+      const d = S.design, m = d.moxon, rows = MX().cutRows(d), rod = m.form === "rod";
       const dr = rows.find((r) => r.role === "driven"), rf = rows.find((r) => r.role === "reflector");
-      el.innerHTML = `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm and bend round the jig.</span></div>
+      return `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm and bend round the jig.</span></div>
         <table class="tbl"><thead><tr><th>Cut</th><th>Length</th><th>Of</th><th>For</th></tr></thead><tbody>
           <tr><td>1 ×</td><td><b>${fmt(rf.L, 1)} mm</b></td><td>${fmt(rf.d, 3)} mm ${rf.material}${rod ? "" : " (1.5 mm² cable, stripped)"}</td><td>Reflector</td></tr>
           <tr><td>2 ×</td><td><b>${fmt((dr.L - d.gap) / 2, 1)} mm</b></td><td>${fmt(dr.d, 3)} mm ${dr.material}${rod ? "" : " (1.5 mm² cable, stripped)"}</td><td>Driven element, its two halves (${fmt(dr.L, 1)} mm with the ${fmt(d.gap, 0)} mm gap)</td></tr>
@@ -17294,120 +18549,385 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         <p><b>Fit.</b> ${rod ? `Push each element's middle through its hole in the boom, the reflector at the back, the driven element's halves into the window with the gap in its middle. Set the tips ${fmt(m.C, 1)} mm apart with the printed gauge, top and bottom, and take the gauge out${d.moxonClip ? "; or clip them with the printed clips, which hold the gap but lower the frequency a little (trim the tails)" : ""}.` : `Press the wire into the frame's groove, the reflector's at the back; the driven element's halves meet at the frame's feed, ${fmt(d.gap, 0)} mm apart. The groove sets the gap, ${fmt(m.C, 1)} mm. The frame's plastic lies along the wire and lowers its frequency by an amount the model leaves out: cut the tails 1 mm long and trim them on the VNA.`}</p>
         <p><b>Feed.</b> Solder the coax across the driven element's gap, centre conductor to one half and braid to the other, with the shortest leads you can. A Moxon is balanced and coax isn't: a ferrite choke on the coax just below the feed (a few clip-on 31-mix ferrites) keeps current off the outside of the braid. No match: it's close to 50 ohm.</p>
         <p class="note">Tuning: sweep it with the NanoVNA at the connector. Low in frequency: trim each tail of both elements 0.5 mm at a time. High: they were cut short. The Design tab's sizes take what you measure, to see what a slip in the gap or a tail does.</p>`;
-    },
-    refreshResults() {}, retheme() {},
+    } },
+    print: { mounts: MOUNTS, first: "Not printed yet. Print the jig and the gauge first and check them against your rod.",
+      extra: '<label class="check" id="mx-p-clip-wrap"><input type="checkbox" id="mx-p-clip"> <span>Clips that hold each pair of tips at the gap (their plastic at the tips lowers the frequency a little: trim the tails)</span></label>',
+      bindExtra(changed) { $("#mx-p-clip").onchange = (e) => { S.design.moxonClip = e.target.checked; A.commit(); changed(); }; },
+      syncExtra() { const rod = S.design.moxon.form === "rod"; $("#mx-p-clip").checked = !!S.design.moxonClip; $("#mx-p-clip-wrap").hidden = !rod; },
+      what() {
+        const rod = S.design.moxon.form === "rod";
+        return rod
+        ? "The boom holds both elements' middles, as a Yagi's does: the reflector's hole at the back, the driven element's halves in the solder window, and the same tail as every Yagi Studio boom, so the same mounts fit. The jig bends both elements: two posts the bend's size, the width apart. The gauge sets the tips' gap."
+        : "The frame is a flat plate with a groove that holds the wire's whole shape, and the same tail as every Yagi Studio boom, so the same mounts fit. The jig bends the wire's corners before it goes in.";
+      },
+      options: () => ({ clip: !!S.design.moxonClip }),
+      build: (wasm, design, opts) => YS.MOXON_PARTS.build(wasm, design, opts),
+      notes: (design, R) => YS.MOXON_PARTS.notes(design, R) },
+  });
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
+ * Yagi Studio app: the corner reflector's path through the tabs (src/corner.js, src/corner-parts.js). EXPERIMENTAL: designed
+ * and checked on the computer, not built or swept (the owner's ask, 2026-12-10: in the experimental zone until one is built).
+ * Its screens are made by src/app-kinds.js from what's here.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS, A = YS.app, S = A.S;
+  const { $, $$, esc } = A;
+  const CR = () => YS.corner;
+  const fmt = (v, d) => (v == null || !isFinite(v) ? "–" : (+v).toFixed(d));
+  const SIZES = [["S", "Dipole from the vertex", { min: 20, max: 400 }], ["Ld", "Dipole, tip to tip", { min: 50, max: 400 }]];
+
+  /** New design: a corner reflector of one wavelength sides at the chosen network's frequency. */
+  A.newCorner = (radio) => {
+    A.loadDesign(YS.makeDesign(CR().make({ size: "big", f0: radio.f, radio })), true);
+    A.go("design");
   };
-  function cutText() {
-    const d = S.design, m = d.moxon, rows = MX().cutRows(d), rf = rows.find((r) => r.role === "reflector"), dr = rows.find((r) => r.role === "driven");
-    return [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `${MX().FORMS[m.form].name}, ${fmt(d.f0, 3)} MHz. Sizes on the centrelines: A ${m.A}, B ${m.B}, C ${m.C}, D ${m.D} mm; corners bent round ${m.r} mm.`, "",
-      `Reflector       1 x ${rf.L.toFixed(1)} mm, ${rf.d} mm ${rf.material}. Bends start ${rf.bendAt.toFixed(1)} mm each side of its middle; tails ${rf.straight.toFixed(1)} mm straight past the bend.`,
-      `Driven element  2 x ${((dr.L - d.gap) / 2).toFixed(1)} mm, ${dr.d} mm ${dr.material}, a ${d.gap} mm gap between. Bends start ${(dr.bendAt - d.gap / 2).toFixed(1)} mm from each half's inner end; tails ${dr.straight.toFixed(1)} mm straight past the bend.`,
-      `Bend each to 90 degrees round a former ${(2 * rf.inner).toFixed(1)} mm across. Tips ${m.C} mm apart.`, "",
-      "Feed: coax across the driven element's gap, with a ferrite choke just below. No match."].join("\n");
+  const V = A.addKind({ kind: "corner", name: "Corner reflector", what: "a beam: a dipole in front of two rod reflectors at 90 degrees, about 9 to 10 dBi", prefix: "cr", solve: { quality: "draft", points: 41 },
+    test: (d) => !!(YS.corner && YS.corner.isCorner(d)),
+    card: { title: "A corner reflector", text: "A dipole in front of two reflectors of upright rods meeting at 90 degrees: about 9 to 10 dBi, a very deep null behind, a feed near 50 ohm over a wide band and forgiving of build errors. Large: 330 or 470 mm across the front, 250 or 300 mm tall.", start: A.newCorner } });
+
+  function remake(change) {
+    const d = S.design, o = Object.assign({ size: d.corner.size, f0: d.f0, band: d.band, radio: d.radio, mastD: d.mast.on ? d.mast.d : 0 }, change);
+    const made = YS.makeDesign(CR().make(o));
+    made.tune = d.tune;
+    A.loadDesign(made, true);
+  }
+  function setSize(k, v) {
+    const d = S.design, c = d.corner;
+    c[k] = Math.round(v * 100) / 100;
+    const e = CR().elementsOf(c)[0];
+    Object.assign(d.elements[0], { x: e.x, L: e.L });
+    A.commit(); A.designChanged(true);
+  }
+  const tuned = () => { const d = S.design, p = CR().PRESETS[d.corner.size], k = CR().F_REF / d.f0; return { S: p.S * k, Ld: p.Ld * k }; };
+
+  /* From above: the vertex on the left, the two reflectors' rods, the dipole on the centre line, the arm and the mast behind. */
+  function drawPlan(svg) {
+    const d = S.design, c = d.corner, T = YS.tokens(), rods = CR().rodsOf(c), e = d.elements[0], h = c.angle / 2 * Math.PI / 180;
+    const mastX = d.mast.on ? -d.mast.behind : null, pad = 30;
+    const x0 = Math.min(-CR().VERTEX_IN - 40, mastX == null ? 0 : mastX - d.mast.d / 2) - pad, x1 = Math.max(c.side * Math.cos(h), e.x) + pad, yr = c.side * Math.sin(h) + pad;
+    svg.setAttribute("viewBox", `${x0} ${-yr} ${x1 - x0} ${2 * yr}`);
+    let out = `<rect x="${-CR().VERTEX_IN - 40}" y="-8" width="${e.x + CR().VERTEX_IN + 52}" height="16" rx="2" fill="${T.axis}" opacity="0.45"><title>The arm, from the mount to the dipole</title></rect>`;
+    for (const s of [-1, 1]) out += `<line x1="0" y1="0" x2="${c.side * Math.cos(h)}" y2="${-s * c.side * Math.sin(h)}" stroke="${T.axis}" stroke-width="6" opacity="0.5"/>`;
+    if (mastX != null) out += `<circle cx="${mastX}" cy="0" r="${d.mast.d / 2}" fill="${T.pin}" opacity="0.5"><title>${fmt(d.mast.d, 1)} mm metal mast, ${fmt(d.mast.behind, 0)} mm behind the vertex</title></circle>`;
+    out += rods.map((r) => `<circle cx="${r.x.toFixed(2)}" cy="${(-r.y).toFixed(2)}" r="${Math.max(CR().ROD.d / 2, 2)}" fill="${T.s1}"><title>Reflector rod, ${fmt(c.rodLen, 0)} mm</title></circle>`).join("");
+    out += `<circle cx="${e.x}" cy="0" r="${Math.max(e.d / 2, 2.5)}" fill="${T.s2}"><title>The dipole, ${fmt(e.L, 1)} mm</title></circle>`;
+    const fs = Math.max(10, (x1 - x0) / 28), lab = (txt, x, y, anchor) => `<text x="${x}" y="${y}" font-size="${fs.toFixed(1)}" fill="${T.ink2}" font-family="${T.sans}" text-anchor="${anchor || "middle"}">${txt}</text>`;
+    out += `<line x1="0" y1="14" x2="${e.x}" y2="14" stroke="${T.ink2}" stroke-width="0.6"/>` + lab(`S ${fmt(c.S, 1)}`, e.x / 2, 16 + fs * 1.2);
+    out += lab(`${fmt(c.side, 0)} mm, a rod every ${fmt(c.sp, 0)}`, c.side * Math.cos(h) / 2 + fs, -c.side * Math.sin(h) / 2 - fs / 2, "start");
+    out += lab("forward →", x1 - pad, yr - 8, "end");
+    svg.innerHTML = out;
+    return `${fmt(2 * c.side * Math.sin(h), 0)} mm across the front, ${fmt(c.rodLen, 0)} mm tall`;
   }
 
-  /* ---------- 3D print ---------- */
-  let printed = null, shown = 0, yaw = 0.7, pitch = 0.55, zoom = null;
-  const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pod", "Node pod on the tail"], ["pole", "Painter pole"], ["grip", "Hand grip"], ["tripod", "Camera tripod"], ["none", "None"]];
-  const SH = () => A.printShared;
-  V.print = {
-    mount(host) {
-      host.innerHTML = `<div class="tb-view"><div class="tb-grid">
-        <div class="card"><div class="head"><h2>Parts</h2></div><div class="body stack">
-          <div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not printed yet. Print the jig and the gauge first and check them against your rod.</span></div>
-          <div>${SH().bedFields("mx-p")}</div>
-          <div class="field-grid">
-            <div class="field"><label for="mx-p-mount">Mount</label><select class="sel" id="mx-p-mount">${MOUNTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>
-            <div class="field"><label for="mx-p-nut">Nuts in the tail</label><select class="sel" id="mx-p-nut">${Object.keys(YS.PARTS.NUTS).map((k) => `<option value="${k}">${esc(YS.PARTS.NUTS[k].name)}</option>`).join("")}</select></div>
-            <div class="field"><label for="mx-p-fit">Rod holes over the rod, mm ${A.help("printfit")}</label><input class="num" id="mx-p-fit" inputmode="decimal"></div>
-          </div>
-          <label class="check" id="mx-p-clip-wrap"><input type="checkbox" id="mx-p-clip"> <span>Clips that hold each pair of tips at the gap (their plastic at the tips lowers the frequency a little: trim the tails)</span></label>
-          <label class="check"><input type="checkbox" id="mx-p-screws"> <span>Holes for M3 screws to hold the rods ${A.help("printscrews")}</span></label>
-          <div class="row"><button class="btn primary" id="mx-p-run">Make the parts</button><span class="note" id="mx-p-state"></span></div>
-          <p class="note" id="mx-p-what"></p>
-          <div id="mx-p-warn" class="stack"></div>
-          <div id="mx-p-files" class="stack"></div></div></div>
-        <div class="card"><div class="head"><h2 id="mx-p-title">Preview</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="mx-p-view" aria-label="The part. Drag to turn, scroll to zoom."></canvas></div><p class="note">Drag to turn, scroll to zoom, double-click for the whole part.</p></div></div>
-      </div></div>`;
-      const PR = SH().PRINT, changed = () => { syncOptions(); stale(); };
-      $("#mx-p-run").onclick = run;
-      $("#mx-p-mount").onchange = (e) => { PR.mount = e.target.value; changed(); };
-      $("#mx-p-nut").onchange = (e) => { PR.nut = e.target.value; changed(); };
-      A.bindNum($("#mx-p-fit"), { get: () => PR.fit, min: -0.3, max: 1, decimals: 2, set: (v) => { PR.fit = v; changed(); } });
-      $("#mx-p-clip").onchange = (e) => { S.design.moxonClip = e.target.checked; A.commit(); changed(); };
-      $("#mx-p-screws").onchange = (e) => { S.design.screws = e.target.checked; A.commit(); changed(); };
-      SH().bindBed("mx-p", changed);
-      const c = $("#mx-p-view");
-      let drag = null;
-      c.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, yaw, pitch]; c.setPointerCapture(e.pointerId); });
-      c.addEventListener("pointermove", (e) => { if (!drag) return; yaw = drag[2] + (e.clientX - drag[0]) * 0.01; pitch = Math.max(-1.5, Math.min(1.5, drag[3] + (e.clientY - drag[1]) * 0.01)); drawPart(); });
-      c.addEventListener("pointerup", () => { drag = null; });
-      zoom = A.zoomView(c, drawPart, () => printed && printed.R.parts[shown]);
-      c.style.touchAction = "none";
+  function cutHtml() {
+    const d = S.design, c = d.corner, e = d.elements[0], rows = CR().cutRows(d), n = CR().rodsOf(c).length;
+    return `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm.</span></div>
+      <table class="tbl"><thead><tr><th>Cut</th><th>Length</th><th>Of</th><th>For</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><td>${r.count} ×</td><td><b>${fmt(r.L, 1)} mm</b></td><td>${fmt(r.d, 3)} mm ${r.material}</td><td>${esc(r.name)}: ${esc(r.note)}</td></tr>`).join("")}
+      </tbody></table>
+      <p><b>The reflectors.</b> ${n / 2} rods on each side, through the holes of a top and a bottom rail, standing 2 mm past each rail's outer face. The rails' holes set the ${fmt(c.sp, 0)} mm spacing; a drop of CA at each hole holds the rods square. The rods don't connect to anything: each reflector works as a sheet for a vertical wave because they're close together.</p>
+      <p><b>The frame.</b> One post goes over the arm at the vertex and the other under it, bolted together through the arm; each reflector's rails slide into the posts' blocks at 45 degrees either side of the arm and take an M3 screw each. The two reflectors meet at ${fmt(c.angle, 0)} degrees.</p>
+      <p><b>The dipole.</b> Two halves of ${fmt((e.L - d.gap) / 2, 1)} mm, through the arm's solder window and holes, ${fmt(d.gap, 0)} mm apart: ${fmt(e.L, 1)} mm tip to tip, ${fmt(c.S, 1)} mm ahead of the vertex.</p>
+      <p><b>Feed.</b> Solder the coax across the dipole's gap, centre conductor to one half and braid to the other, with the shortest leads you can, and put a ferrite choke on the coax where it leaves the arm. No match: it's close to 50 ohm.</p>
+      <p class="note">Tuning: sweep it with the NanoVNA at the connector. Low in frequency: trim each dipole tip 0.5 mm at a time. High: they were cut short. Moving the dipole toward the vertex lowers its feed resistance, away raises it; the gain hardly changes between about 80 and 110 mm. The Design tab's sizes take what you measure.</p>`;
+  }
+  function cutText() {
+    const d = S.design, c = d.corner, rows = CR().cutRows(d);
+    return [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `Corner reflector, ${fmt(d.f0, 3)} MHz: sides ${c.side} mm at ${c.angle} degrees, rods every ${c.sp} mm; the dipole ${c.S} mm ahead of the vertex.`, "",
+      ...rows.map((r) => `${r.name.padEnd(16)} ${r.count} x ${r.L.toFixed(1)} mm, ${r.d} mm ${r.material} (${r.note})`), "",
+      "Feed: coax across the dipole's gap, with a ferrite choke where it leaves the arm. No match."].join("\n");
+  }
+
+  const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pole", "Painter pole"], ["tripod", "Camera tripod"], ["none", "None"]];
+  A.kindScreens(V, {
+    p: "cr", title: "Corner reflector", noun: "a corner reflector", block: "corner",
+    controls: () => `<span class="label-h">Size</span><div class="seg" id="cr-dims" role="group" aria-label="The reflectors' size">${Object.keys(CR().SIZES).map((k) => `<button data-z="${k}">${esc(CR().SIZES[k].name)}</button>`).join("")}</div>
+      <label class="row">Mast <select id="cr-mast">${A.MAST_CHOICES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>`,
+    bind() {
+      $$("#cr-dims button").forEach((b) => { b.onclick = () => remake({ size: b.dataset.z }); });
+      $("#cr-mast").onchange = (e) => {
+        const v = +e.target.value;
+        if (!v) S.design.mast.on = false; else { S.design.mast.on = true; S.design.mast.d = v; S.design.mast.behind = CR().mastAt(S.design); }
+        A.commit(); A.designChanged(true);
+      };
     },
-    show() { syncOptions(); stale(); drawPart(); },
-    refreshDesign() { this.show(); }, refreshResults() {}, retheme() { drawPart(); },
+    sync() {
+      const d = S.design;
+      $$("#cr-dims button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.z === d.corner.size));
+      $("#cr-mast").value = String(d.mast.on ? d.mast.d : 0);
+    },
+    what() {
+      const d = S.design, c = d.corner, p = CR().PRESETS[c.size] || {}, z = CR().SIZES[c.size];
+      return `${z.what} Reflectors of 1/8 in brass rods in printed rails, the dipole of 1/8 in rod on the arm. Tuned at 910.525 MHz for the worst of no mast and 25, 42 and 48 mm steel masts behind the vertex: about ${fmt(p.worstGain, 1)} dBi, SWR ${fmt(p.worstSwr, 2)} or better over the band and 4.6 MHz past each end, with no match.`
+        + (c.scaledFrom ? ` This one is scaled to ${fmt(d.f0, 3)} MHz from those sizes, which is close but not tuned.` : "");
+    },
+    plan: { id: "plan", title: "From above", aria: "The antenna from above: the two reflectors' rods, the dipole and the arm", draw: drawPlan },
+    sizes: { note: "Mm. Change one to see what a build error does; the reflectors are set by their rails.",
+      list: SIZES.map(([k, n, o]) => [k, n, o]),
+      get: (k) => S.design.corner[k], set: setSize, reset: () => remake({}),
+      off: () => { const t = tuned(), c = S.design.corner; return SIZES.some(([k]) => Math.abs(c[k] - t[k]) > 0.01); } },
+    rods: () => "<thead><tr><th>Part</th><th>How many</th><th>Cut</th><th>Rod</th><th></th></tr></thead><tbody>" +
+      CR().cutRows(S.design).map((r) => `<tr><td>${esc(r.name)}</td><td>${r.count}</td><td><b>${fmt(r.L, 1)} mm</b></td><td>${fmt(r.d, 3)} mm ${r.material}</td><td class="note">${esc(r.note)}</td></tr>`).join("") + "</tbody>",
+    feed: () => `The coax goes straight to the dipole's gap, with a ferrite choke on it where it leaves the arm. The rods aren't connected to anything.`,
+    patternNote: "Forward at 0°, the vertex's side at 180°.",
+    notYet: "This tab is written around a Yagi's rods along a boom. The Design tab shows how the antenna does, and its sizes take what you measure: put in the dipole's length and its distance from the vertex as built to see what they do. To tune one: sweep it with the NanoVNA at the connector. If the valley is low in frequency, trim the dipole's tips a little at a time (0.5 mm each); if it's high, they were cut short. Moving the dipole toward the vertex lowers the feed resistance.",
+    cut: { title: "Cut list and assembly", html: cutHtml, text: cutText },
+    print: { mounts: MOUNTS, first: "Not printed yet. Print a rail and a post first and check them against your rod and bolts.",
+      what: () => "The arm carries the dipole at its tip and runs back through the vertex to the same tail as every Yagi Studio boom, so the same mounts fit. A post over the arm and one under it hold the rails, which hold the reflectors' rods.",
+      build: (wasm, design, opts) => YS.CORNER_PARTS.build(wasm, design, opts),
+      notes: (design, R) => YS.CORNER_PARTS.notes(design, R) },
+  });
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
+ * Yagi Studio app: the loop Yagi's path through the tabs (src/loopyagi.js, src/loopyagi-parts.js). EXPERIMENTAL: designed and
+ * checked on the computer, not built or swept (the owner's ask, 2026-12-10: in the experimental zone until one is built).
+ * Its screens are made by src/app-kinds.js from what's here.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS, A = YS.app, S = A.S;
+  const { $, $$, esc } = A;
+  const LY = () => YS.loopyagi;
+  const fmt = (v, d) => (v == null || !isFinite(v) ? "–" : (+v).toFixed(d));
+
+  /** New design: a loop Yagi of four loops (the owner's default) at the chosen network's frequency. */
+  A.newLoopYagi = (radio) => {
+    A.loadDesign(YS.makeDesign(LY().make({ n: 4, f0: radio.f, radio })), true);
+    A.go("design");
   };
-  function syncOptions() {
-    if (!$("#mx-p-mount")) return;
-    const PR = SH().PRINT, d = S.design, rod = d.moxon.form === "rod";
-    if (!MOUNTS.some(([k]) => k === PR.mount)) PR.mount = "mast";
-    $("#mx-p-mount").value = PR.mount; $("#mx-p-nut").value = PR.nut;
-    $("#mx-p-clip").checked = !!d.moxonClip; $("#mx-p-clip-wrap").hidden = !rod;
-    $("#mx-p-screws").checked = !!d.screws;
-    ["#mx-p-fit", "#mx-p-bed", "#mx-p-bed-y", "#mx-p-bed-z"].forEach((q) => { const el = $(q); if (el && el._refresh) el._refresh(); });
-    if ($("#mx-p-corner")) $("#mx-p-corner").checked = SH().bedNow().corner;
-    $("#mx-p-what").textContent = rod
-      ? "The boom holds both elements' middles, as a Yagi's does: the reflector's hole at the back, the driven element's halves in the solder window, and the same tail as every Yagi Studio boom, so the same mounts fit. The jig bends both elements: two posts the bend's size, the width apart. The gauge sets the tips' gap."
-      : "The frame is a flat plate with a groove that holds the wire's whole shape, and the same tail as every Yagi Studio boom, so the same mounts fit. The jig bends the wire's corners before it goes in.";
+  const V = A.addKind({ kind: "loopyagi", name: "Loop Yagi", what: "a beam of square wire loops along a boom, about 8 to 13 dBi", prefix: "ly", solve: { quality: "draft", points: 41 },
+    test: (d) => !!(YS.loopyagi && YS.loopyagi.isLoop(d)),
+    card: { title: "A loop Yagi", text: "A Yagi of square loops of 2 mm copper wire instead of rods, 2 to 8 of them: each loop gains about a dB over a rod, so it's shorter for its gain, and it feeds near 50 ohm with no match. The loops stand out to one side of the boom, each one's near side through it as a Yagi's rod.", start: A.newLoopYagi } });
+
+  function remake(change) {
+    const d = S.design, o = Object.assign({ n: d.loop.n, f0: d.f0, band: d.band, radio: d.radio, mastD: d.mast.on ? d.mast.d : 0 }, change);
+    const made = YS.makeDesign(LY().make(o));
+    made.tune = d.tune;
+    A.loadDesign(made, true);
   }
-  function stale() { if (printed && printed.key !== keyOf()) { printed = null; $("#mx-p-files").innerHTML = ""; $("#mx-p-warn").innerHTML = ""; $("#mx-p-state").textContent = "Your choices changed: make the parts again."; drawPart(); } }
-  const options = () => Object.assign(SH().printOptions(), { mount: SH().PRINT.mount, clip: !!S.design.moxonClip });
-  const keyOf = () => JSON.stringify([S.design.moxon, S.design.elements.map((e) => [e.x, e.L, e.d]), S.design.mast, S.design.screws, options()]);
-  async function run() {
-    const st = $("#mx-p-state");
-    st.textContent = "Making the parts…";
-    $("#mx-p-warn").innerHTML = "";
-    try {
-      const wasm = await YS.loadManifold();
-      const R = YS.MOXON_PARTS.build(wasm, S.design, options());
-      printed = { R, key: keyOf() }; shown = 0;
-      const safe = S.design.name.replace(/[^\w-]+/g, "_");
-      $("#mx-p-warn").innerHTML = (R.warnings || []).map((w) => `<p class="note"><span class="pill warn">Note</span> ${esc(w)}</p>`).join("");
-      $("#mx-p-files").innerHTML = R.parts.map((p, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(p.name)}</button><span class="note">${p.size.map((v) => v.toFixed(0)).join(" × ")} mm${p.placing ? " · " + esc(p.placing) : ""}</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
-        + `<div class="row"><button class="btn" id="mx-p-notes">Build notes</button>${A.binaryOK() ? '<button class="btn" id="mx-p-3mf">One 3MF, every part</button>' : ""}${A.stepOK() ? '<button class="btn" id="mx-p-step">STEP files, to edit</button>' : ""}</div>`;
-      $$("[data-show]", $("#mx-p-files")).forEach((x) => { x.onclick = () => { shown = +x.dataset.show; drawPart(); }; });
-      $$("[data-dl]", $("#mx-p-files")).forEach((x) => { x.onclick = () => { const p = R.parts[+x.dataset.dl]; A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl"); }; });
-      if ($("#mx-p-step")) $("#mx-p-step").onclick = () => A.stepFiles((mf, K) => YS.MOXON_PARTS.build(mf, S.design, Object.assign(options(), { stepKit: K })), safe);
-      if ($("#mx-p-3mf")) $("#mx-p-3mf").onclick = async () => A.download(`${safe}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
-      $("#mx-p-notes").onclick = () => A.download(`${safe}_build_notes.txt`, YS.MOXON_PARTS.notes(S.design, R), "text/plain");
-      st.textContent = `${R.parts.length} files.`;
-      drawPart();
-    } catch (e) { st.textContent = "Couldn't make the parts: " + e.message; }
+  /* The sizes: each loop's side, and each loop's place along the boom from the reflector. */
+  const sizeList = () => {
+    const els = S.design.elements, out = [];
+    els.forEach((e, i) => out.push([`L${i}`, `${e.name}: side`, { min: 40, max: 200 }]));
+    els.forEach((e, i) => { if (i > 0) out.push([`x${i}`, `${e.name}: from the reflector`, { min: 10, max: 2000 }]); });
+    return out;
+  };
+  const getSize = (k) => { const e = S.design.elements[+k.slice(1)]; return k[0] === "L" ? e.L : e.x; };
+  function setSize(k, v) {
+    const e = S.design.elements[+k.slice(1)], r = Math.round(v * 10) / 10;
+    if (k[0] === "L") e.L = r; else e.x = r;
+    A.commit(); A.designChanged(true);
   }
-  function drawPart() {
-    const c = $("#mx-p-view");
-    if (!c) return;
-    const box = c.parentElement.getBoundingClientRect(), dpr = root.devicePixelRatio || 1, W = Math.max(40, box.width), H = Math.max(40, box.height);
-    c.width = W * dpr; c.height = H * dpr;
-    const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const p = printed && printed.R.parts[shown];
-    $("#mx-p-title").textContent = p ? p.name : "Preview";
-    if (!p) return;
-    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), ctr = p.size.map((v) => v / 2);
-    const view = (v) => { const x = v[0] - ctr[0], y = v[1] - ctr[1], z = v[2] - ctr[2], a = x * cy - y * sy, b = x * sy + y * cy; return [a, b * sp + z * cp, -b * cp + z * sp]; };
-    if (zoom) zoom.check();
-    const Z = zoom || { z: 1, ox: 0, oy: 0 }, k = Z.z * 0.94 * Math.min(W, H) / (Math.hypot(...p.size) || 1);
-    p.mesh.t.map((t) => {
-      const q = t.map(view), u = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], w = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
-      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
-      return { q, depth: (q[0][2] + q[1][2] + q[2][2]) / 3, front: n[2] / l, light: (n[0] * -0.35 + n[1] * 0.55 + n[2] * 0.76) / l };
-    }).filter((t) => t.front > 0).sort((a, b) => a.depth - b.depth).forEach((t) => {
-      const v = Math.round(90 + 130 * Math.max(0, t.light));
-      g.fillStyle = `rgb(${v},${Math.round(v * 0.86)},${Math.round(v * 0.55)})`;
-      g.beginPath(); t.q.forEach((q, i) => (i ? g.lineTo : g.moveTo).call(g, W / 2 + Z.ox + q[0] * k, H / 2 + Z.oy - q[1] * k)); g.closePath(); g.fill();
+  const tuned = () => { const d = S.design; return YS.makeDesign(LY().make({ n: d.loop.n, f0: d.f0 })).elements; };
+
+  /* From above: the boom along the bottom, each loop a line standing out to the screws' side, the mast behind. */
+  function drawPlan(svg) {
+    const d = S.design, T = YS.tokens(), els = d.elements, side = d.loop.side || -1, big = Math.max(...els.map((e) => e.L));
+    const mastX = d.mast.on ? -d.mast.behind : null, last = els[els.length - 1].x, pad = 30;
+    const x0 = Math.min(-40, mastX == null ? 0 : mastX - d.mast.d / 2) - pad, x1 = last + 10 + pad + 30;
+    const yTop = -18 - pad, yBot = big + 40;      // screen y: the loops go down the screen (to the screws' side)
+    svg.setAttribute("viewBox", `${x0} ${yTop} ${x1 - x0} ${yBot - yTop}`);
+    const fs = Math.max(9, (x1 - x0) / 34), lab = (txt, x, y, anchor) => `<text x="${x}" y="${y}" font-size="${fs.toFixed(1)}" fill="${T.ink2}" font-family="${T.sans}" text-anchor="${anchor || "middle"}">${txt}</text>`;
+    let out = `<rect x="-40" y="-8" width="${last + 50}" height="16" rx="2" fill="${T.axis}" opacity="0.45"><title>The boom, its tail on the left for the mount</title></rect>`;
+    if (mastX != null) out += `<circle cx="${mastX}" cy="0" r="${d.mast.d / 2}" fill="${T.pin}" opacity="0.5"><title>${fmt(d.mast.d, 1)} mm metal mast, ${fmt(d.mast.behind, 0)} mm behind the reflector</title></circle>`;
+    els.forEach((e, i) => {
+      const col = e.type === "driven" ? T.s2 : T.s1;
+      out += `<line x1="${e.x}" y1="0" x2="${e.x}" y2="${-side * e.L}" stroke="${col}" stroke-width="${Math.max(e.d, 2.5)}" stroke-linecap="round"><title>${esc(e.name)}: a ${fmt(e.L, 1)} mm square loop, ${fmt(e.x, 1)} mm from the reflector</title></line>`;
+      out += lab(esc(e.name === "Reflector" ? "R" : e.name === "Driven" ? "DE" : e.name), e.x, -side * e.L + fs * 1.3);
+      out += lab(fmt(e.L, 1), e.x, -side * e.L + fs * 2.5);
+      if (i > 0) out += lab(fmt(e.x - els[i - 1].x, 1), (e.x + els[i - 1].x) / 2, -12);
     });
+    out += lab("forward →", x1 - pad, yBot - 8, "end");
+    svg.innerHTML = out;
+    return `${els.length} loops on ${fmt(last, 0)} mm of boom; the loops stand ${fmt(big, 0)} mm out to the side and as tall.`;
   }
+
+  function cutHtml() {
+    const d = S.design, rows = LY().cutRows(d), lp = d.loop, J = LY().JOIN;
+    return `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.5 mm.</span></div>
+      <table class="tbl"><thead><tr><th>Cut</th><th>Length</th><th>Of</th><th>For</th></tr></thead><tbody>
+        ${rows.map((r) => r.role === "driven"
+          ? `<tr><td>2 ×</td><td><b>${fmt(r.L / 2, 1)} mm</b></td><td>${esc(LY().WIRE.name)}</td><td>${esc(r.name)}: the two halves of the ${fmt(r.side, 1)} mm fed loop</td></tr>`
+          : `<tr><td>1 ×</td><td><b>${fmt(r.L, 1)} mm</b></td><td>${esc(LY().WIRE.name)}</td><td>${esc(r.name)}: the ${fmt(r.side, 1)} mm loop</td></tr>`).join("")}
+        <tr><td>${rows.length} ×</td><td><b>${J.sleeve} mm</b></td><td>1/8 in (3.2 mm) brass tube, about 2.5 mm inside</td><td>a sleeve joining each loop's ends at its far side</td></tr>
+      </tbody></table>
+      <p><b>The wire.</b> Solid copper 2 mm (12 AWG) across, for example stripped from solid house cable. Straighten it before cutting (pull it, or roll it under a board). The sides are on the wire's centreline, the corners bent round ${fmt(lp.radius, 0)} mm on the centreline: each former's channel sets both.</p>
+      <p><b>The fed loop</b> is two halves, each bent round its former's upper or lower half from the tick on the far edge, then pushed into the boom's solder window from above or below as a Yagi's driven element is, ${fmt(d.gap, 0)} mm apart there. Solder the coax across the gap with the shortest leads you can and a ferrite choke on the coax below the boom; join the halves' far ends in a sleeve and solder it.</p>
+      <p><b>Every other loop</b> is one wire: push it through its hole until its ends stand out equally above and below the boom, hold its former against the boom (the notch round it, on the screws' side), and bend the wire round the former: top corner, along, far corner, down to the tick; the same below. Butt the ends in a sleeve at the tick and solder it. Then turn the former in the loop's plane and slide it out sideways, and tighten the loop's screw.</p>
+      <p class="note">Tuning: sweep it with the NanoVNA at the connector. The fed loop's size sets where the valley falls: if it's well off, measure the loops' sides on the centreline and put them in the Design tab's sizes to see which is off. Rebending a loop on its former is easier than cutting another.</p>`;
+  }
+  function cutText() {
+    const d = S.design, rows = LY().cutRows(d), J = LY().JOIN;
+    return [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `Loop Yagi, ${fmt(d.f0, 3)} MHz: ${rows.length} square loops of ${LY().WIRE.name}, corners round ${d.loop.radius} mm on the centreline.`, "",
+      ...rows.map((r) => r.role === "driven" ? `${r.name.padEnd(10)} 2 x ${(r.L / 2).toFixed(1)} mm (the halves of a ${r.side} mm loop, ${d.gap} mm gap in the solder window)` : `${r.name.padEnd(10)} 1 x ${r.L.toFixed(1)} mm (a ${r.side} mm loop)`),
+      `Sleeves     ${rows.length} x ${J.sleeve} mm of 1/8 in brass tube, one at each loop's far side`, "",
+      "Feed: coax across the fed loop's gap, with a ferrite choke where it leaves the boom. No match."].join("\n");
+  }
+
+  const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pole", "Painter pole"], ["tripod", "Camera tripod"], ["none", "None"]];
+  A.kindScreens(V, {
+    p: "ly", title: "Loop Yagi", noun: "a loop Yagi", block: "loop",
+    controls: () => `<span class="label-h">Loops</span><div class="seg" id="ly-count" role="group" aria-label="How many loops">${LY().COUNTS.map((n) => `<button data-n="${n}"${LY().PRESETS[n] ? "" : " disabled"}>${n}</button>`).join("")}</div>
+      <label class="row">Mast <select id="ly-mast">${A.MAST_CHOICES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>`,
+    bind() {
+      $$("#ly-count button").forEach((b) => { b.onclick = () => remake({ n: +b.dataset.n }); });
+      $("#ly-mast").onchange = (e) => {
+        const v = +e.target.value;
+        if (!v) S.design.mast.on = false; else { S.design.mast.on = true; S.design.mast.d = v; S.design.mast.behind = LY().mastAt(S.design); }
+        A.commit(); A.designChanged(true);
+      };
+    },
+    sync() {
+      const d = S.design;
+      $$("#ly-count button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.n === d.loop.n));
+      $("#ly-mast").value = String(d.mast.on ? d.mast.d : 0);
+    },
+    what() {
+      const d = S.design, n = d.loop.n, p = LY().PRESETS[n] || {};
+      const narrow = p.worstSwr > 1.45 ? ` Two loops are a narrow beam: SWR ${fmt(p.swrBand, 2)} at the band's edges, ${fmt(p.worstSwr, 2)} 4.6 MHz past them.` : ` SWR ${fmt(p.worstSwr, 2)} or better over the band and 4.6 MHz past each end, with no match.`;
+      return `${n} square loops of ${LY().WIRE.name} on ${fmt(d.elements[n - 1].x, 0)} mm of boom. Tuned at 910.525 MHz for the worst of no mast and 25, 42 and 48 mm steel masts behind the reflector: about ${fmt(p.worstGain, 1)} dBi (${fmt(p.worstGain - 2.15, 1)} dBd).${narrow}`
+        + (d.loop.scaledFrom ? ` This one is scaled to ${fmt(d.f0, 3)} MHz from those sizes, which is close but not tuned.` : "");
+    },
+    plan: { id: "plan", title: "From above", aria: "The antenna from above: the boom and each loop standing out to one side", draw: drawPlan },
+    sizes: { note: "Mm, on the wire's centreline. Change one to see what a build error does.",
+      list: sizeList, get: getSize, set: setSize, reset: () => remake({}),
+      off: () => { const t = tuned(), els = S.design.elements; return els.length !== t.length || els.some((e, i) => Math.abs(e.L - t[i].L) > 0.01 || Math.abs(e.x - t[i].x) > 0.01); } },
+    rods: () => "<thead><tr><th>Loop</th><th>Side</th><th>From the reflector</th><th>Wire to cut</th><th></th></tr></thead><tbody>" +
+      LY().cutRows(S.design).map((r, i) => `<tr><td>${esc(r.name)}</td><td>${fmt(r.side, 1)} mm</td><td>${fmt(S.design.elements[i].x, 1)} mm</td><td><b>${r.role === "driven" ? "2 × " + fmt(r.L / 2, 1) : fmt(r.L, 1)} mm</b></td><td class="note">${esc(r.note)}</td></tr>`).join("") + "</tbody>",
+    feed: () => "The coax goes straight to the fed loop's gap in the solder window, with a ferrite choke on it where it leaves the boom. No match: the loop feeds near 50 ohm.",
+    patternNote: "Forward at 0°, the reflector's side at 180°.",
+    notYet: "This tab is written around a Yagi's straight rods. The Design tab shows how the antenna does, and its sizes take what you measure: put in each loop's side and place as built to see what they do. To tune one: sweep it with the NanoVNA at the connector; the fed loop's size sets where the valley falls.",
+    cut: { title: "Cut list and assembly", html: cutHtml, text: cutText },
+    print: { mounts: MOUNTS, first: "Not printed yet. Print the hole test coupon first and check your wire in it, then one former and check its channel's floor with calipers.",
+      what: () => "A Yagi Studio boom with a hole for each loop's near side, its screws, the fed loop's solder window and the same tail as every boom, so the same mounts fit; and a former for each loop to bend it round.",
+      build: (wasm, design, opts) => YS.LOOP_PARTS.build(wasm, design, opts),
+      notes: (design, R) => YS.LOOP_PARTS.notes(design, R) },
+  });
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
+ * Yagi Studio app: the biquad's path through the tabs (src/biquad.js, src/biquad-parts.js). EXPERIMENTAL: designed and checked
+ * on the computer, not built or swept (the owner's ask, 2026-12-10: in the experimental zone until one is built). Its screens
+ * are made by src/app-kinds.js from what's here.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS, A = YS.app, S = A.S;
+  const { $, $$, esc } = A;
+  const BQ = () => YS.biquad;
+  const fmt = (v, d) => (v == null || !isFinite(v) ? "–" : (+v).toFixed(d));
+  const SIZES = [["side", "Diamonds' side", { min: 30, max: 120 }], ["S", "In front of the reflector", { min: 10, max: 120 }]];
+
+  /** New design: a biquad on the big reflector, its ends flat into the arm, at the chosen network's frequency. */
+  A.newBiquad = (radio) => {
+    A.loadDesign(YS.makeDesign(BQ().make({ size: "big", feed: "flat", f0: radio.f, radio })), true);
+    A.go("design");
+  };
+  const V = A.addKind({ kind: "biquad", name: "Biquad", what: "a beam: two wire diamonds in front of a rod reflector, about 8.9 to 10.5 dBi", prefix: "bq", solve: { quality: "draft", points: 41 },
+    test: (d) => !!(YS.biquad && YS.biquad.isBiquad(d)),
+    card: { title: "A biquad", text: "Two diamonds of 2 mm copper wire side by side, fed where they meet, in front of a flat reflector of upright rods: about 8.9 to 10.5 dBi, a feed near 50 ohm with no match, and a wide band. About 270 mm across the wire, the reflector 250 or 330 mm.", start: A.newBiquad } });
+
+  function remake(change) {
+    const d = S.design, b = d.biquad, o = Object.assign({ size: b.size, feed: b.feed, f0: d.f0, band: d.band, radio: d.radio, mastD: d.mast.on ? d.mast.d : 0 }, change);
+    const made = YS.makeDesign(BQ().make(o));
+    made.tune = d.tune;
+    A.loadDesign(made, true);
+  }
+  function setSize(k, v) {
+    const d = S.design, b = d.biquad;
+    b[k] = Math.round(v * 10) / 10;
+    Object.assign(d.elements[0], { x: b.S, L: b.side });
+    A.commit(); A.designChanged(true);
+  }
+  const tuned = () => { const d = S.design, b = d.biquad, p = BQ().PRESETS[b.size + "-" + b.feed], k = BQ().F_REF / d.f0; return { side: p.side * k, S: p.S * k }; };
+
+  /* From in front: the reflector's rods behind, the two diamonds, the arm's end in the middle. */
+  function drawPlan(svg) {
+    const d = S.design, b = d.biquad, T = YS.tokens(), ys = BQ().rodsOf(b), pad = 20;
+    const far = b.u + b.side * Math.SQRT2, xr = Math.max(b.W / 2, far) + pad, zr = b.H / 2 + pad;
+    svg.setAttribute("viewBox", `${-xr} ${-zr} ${2 * xr} ${2 * zr}`);
+    let out = ys.map((y) => `<line x1="${y}" y1="${-b.H / 2}" x2="${y}" y2="${b.H / 2}" stroke="${T.s1}" stroke-width="${Math.max(BQ().ROD.d, 2)}" opacity="0.55"><title>Reflector rod, ${fmt(b.H, 0)} mm</title></line>`).join("");
+    const aw = b.feed === "flat" ? 37 : 16, ah = b.feed === "flat" ? 16 : 38;
+    out += `<rect x="${-aw / 2}" y="${-ah / 2}" width="${aw}" height="${ah}" fill="${T.axis}" opacity="0.6"><title>The arm's end, coming toward you</title></rect>`;
+    for (const sg of [1, -1]) {
+      const P = BQ().diamond(b, sg, 0);
+      out += `<polyline points="${P.map((p) => `${p[1].toFixed(1)},${(-p[2]).toFixed(1)}`).join(" ")}" fill="none" stroke="${T.s2}" stroke-width="3" stroke-linejoin="round"><title>A diamond, ${fmt(b.side, 1)} mm sides</title></polyline>`;
+    }
+    if (b.feed === "upright") out += `<line x1="0" y1="${-b.t}" x2="0" y2="${b.t}" stroke="${T.s2}" stroke-width="3"/>`;
+    const fs = Math.max(10, xr / 14), lab = (txt, x, y, anchor) => `<text x="${x}" y="${y}" font-size="${fs.toFixed(1)}" fill="${T.ink2}" font-family="${T.sans}" text-anchor="${anchor || "middle"}">${txt}</text>`;
+    out += lab(`${fmt(b.S, 1)} mm in front of the rods`, 0, b.H / 2 + fs * 1.3);
+    svg.innerHTML = out;
+    return `From in front: the wire ${fmt(2 * far, 0)} mm across; the reflector ${fmt(b.W, 0)} x ${fmt(b.H, 0)} mm, ${ys.length} rods`;
+  }
+
+  function cutHtml() {
+    const d = S.design, b = d.biquad, rows = BQ().cutRows(d), n = BQ().rodsOf(b).length, flat = b.feed === "flat";
+    return `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm.</span></div>
+      <table class="tbl"><thead><tr><th>Cut</th><th>Length</th><th>Of</th><th>For</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><td>${r.count} ×</td><td><b>${fmt(r.L, 1)} mm</b></td><td>${fmt(r.d, 3)} mm ${r.material}</td><td>${esc(r.name)}: ${esc(r.note)}</td></tr>`).join("")}
+      </tbody></table>
+      <p><b>The diamonds.</b> ${fmt(b.side, 1)} mm a side on the wire's centreline (the lengths above are along it). Bend every corner round a 6 mm bar or drill shank: 4 mm on the centreline, as the model has it. ${flat
+        ? `Each diamond's two ends finish level, ${2 * b.t} mm apart, ${b.u} mm long from the middle, so they go into the arm's flat head from its side.`
+        : `One diamond's ends run on as straight stubs down through the arm's top and bottom holes into the window, ${fmt(d.gap, 0)} mm apart; the other's ends are soldered onto the stubs at the arm's faces.`}</p>
+      <p><b>The reflector.</b> ${n / 2} rods each side, ${fmt(b.sp, 0)} mm apart, through a top and a bottom rail; the middle two are ${fmt(b.sp / 2, 1)} mm either side of the post and go through its blocks, which pins the rails. The rods don't connect to anything.</p>
+      <p><b>Feed.</b> ${flat ? "In the window, the two upper ends soldered together to the coax's centre conductor and the two lower ends to its braid" : "The coax across the stubs' gap in the window, centre to the upper stub, braid to the lower"}, as short as you can, with a ferrite choke where the coax leaves the arm. No match: it's close to 50 ohm.</p>
+      <p class="note">Tuning: sweep it with the NanoVNA at the connector. Low in frequency: the diamonds are a little big; bend the far tips in, or cut and rejoin. Moving the diamonds away from the reflector raises the feed resistance, toward it lowers it. The Design tab's sizes take what you measure.</p>`;
+  }
+  function cutText() {
+    const d = S.design, b = d.biquad, rows = BQ().cutRows(d);
+    return [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `Biquad, ${fmt(d.f0, 3)} MHz: diamonds ${b.side} mm a side, ${b.S} mm in front of the reflector (${b.W} x ${b.H} mm of rods every ${b.sp} mm).`, "",
+      ...rows.map((r) => `${r.name.padEnd(22)} ${r.count} x ${r.L.toFixed(1)} mm, ${r.d} mm ${r.material} (${r.note})`), "",
+      "Bend every corner round a 6 mm bar. Feed: coax at the middle, with a ferrite choke where it leaves the arm. No match."].join("\n");
+  }
+
+  const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pole", "Painter pole"], ["tripod", "Camera tripod"], ["none", "None"]];
+  A.kindScreens(V, {
+    p: "bq", title: "Biquad", noun: "a biquad", block: "biquad",
+    controls: () => `<span class="label-h">Reflector</span><div class="seg" id="bq-dims" role="group" aria-label="The reflector's size">${Object.keys(BQ().SIZES).map((k) => `<button data-z="${k}">${esc(BQ().SIZES[k].name)}</button>`).join("")}</div>
+      <span class="label-h">Into the arm</span><div class="seg" id="bq-into" role="group" aria-label="How the wire's ends go into the arm">${Object.keys(BQ().FEEDS).map((k) => `<button data-f="${k}">${esc(BQ().FEEDS[k].name)}</button>`).join("")}</div>
+      <label class="row">Mast <select id="bq-mast">${A.MAST_CHOICES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>`,
+    bind() {
+      $$("#bq-dims button").forEach((b) => { b.onclick = () => remake({ size: b.dataset.z }); });
+      $$("#bq-into button").forEach((b) => { b.onclick = () => remake({ feed: b.dataset.f }); });
+      $("#bq-mast").onchange = (e) => {
+        const v = +e.target.value;
+        if (!v) S.design.mast.on = false; else { S.design.mast.on = true; S.design.mast.d = v; S.design.mast.behind = BQ().mastAt(S.design); }
+        A.commit(); A.designChanged(true);
+      };
+    },
+    sync() {
+      const d = S.design;
+      $$("#bq-dims button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.z === d.biquad.size));
+      $$("#bq-into button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === d.biquad.feed));
+      $("#bq-mast").value = String(d.mast.on ? d.mast.d : 0);
+    },
+    what() {
+      const d = S.design, b = d.biquad, p = BQ().PRESETS[b.size + "-" + b.feed] || {}, z = BQ().SIZES[b.size], f = BQ().FEEDS[b.feed];
+      return `${z.what} ${f.what} Diamonds of 2 mm (12 AWG) copper wire, the reflector of 1/8 in brass rods in printed rails. Tuned at 910.525 MHz for the worst of no mast and 25, 42 and 48 mm steel masts behind the reflector: about ${fmt(p.worstGain, 1)} dBi, SWR ${fmt(p.worstSwr, 2)} or better over the band and 4.6 MHz past each end, with no match.`
+        + (b.scaledFrom ? ` This one is scaled to ${fmt(d.f0, 3)} MHz from those sizes, which is close but not tuned.` : "");
+    },
+    plan: { id: "plan", title: "From in front", aria: "The antenna from in front: the two diamonds over the reflector's rods", draw: drawPlan },
+    sizes: { note: "Mm. Change one to see what a build error does; the reflector is set by its rails.",
+      list: SIZES.map(([k, n, o]) => [k, n, o]),
+      get: (k) => S.design.biquad[k], set: setSize, reset: () => remake({}),
+      off: () => { const t = tuned(), b = S.design.biquad; return SIZES.some(([k]) => Math.abs(b[k] - t[k]) > 0.06); } },
+    rods: () => "<thead><tr><th>Part</th><th>How many</th><th>Cut</th><th>Of</th><th></th></tr></thead><tbody>" +
+      BQ().cutRows(S.design).map((r) => `<tr><td>${esc(r.name)}</td><td>${r.count}</td><td><b>${fmt(r.L, 1)} mm</b></td><td>${fmt(r.d, 3)} mm ${r.material}</td><td class="note">${esc(r.note)}</td></tr>`).join("") + "</tbody>",
+    feed: () => `The coax goes straight to the diamonds' middle, with a ferrite choke on it where it leaves the arm. The rods aren't connected to anything.`,
+    patternNote: "Forward at 0°, the reflector's side at 180°.",
+    notYet: "This tab is written around a Yagi's rods along a boom. The Design tab shows how the antenna does, and its sizes take what you measure: put in the diamonds' side and their distance from the reflector as built to see what they do. To tune one: sweep it with the NanoVNA at the connector. If the valley is low in frequency, the diamonds are a little big; moving them away from the reflector raises the feed resistance.",
+    cut: { title: "Cut list and assembly", html: cutHtml, text: cutText },
+    print: { mounts: MOUNTS, first: "Not printed yet. Print a rail, a post and a spreader half first and check them against your rod, wire and bolts.",
+      what: () => (S.design.biquad.feed === "flat"
+        ? "The arm runs from the same tail as every Yagi Studio boom, so the same mounts fit, through a post at the reflector's middle, and turns flat and wider at its tip, where the wire's ends go in level from each side. The posts hold the rails, which hold the reflector's rods; a spreader holds the diamonds' far tips."
+        : "The arm runs from the same tail as every Yagi Studio boom, so the same mounts fit, through a post at the reflector's middle, to the feed at its tip. The posts hold the rails, which hold the reflector's rods; a spreader holds the diamonds' far tips."),
+      build: (wasm, design, opts) => YS.BIQUAD_PARTS.build(wasm, design, opts),
+      notes: (design, R) => YS.BIQUAD_PARTS.notes(design, R) },
+  });
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
@@ -17970,17 +19490,17 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         <div class="kind-pick">
           <button class="btn kind-card" id="k-dipole" disabled><b>A vertical dipole</b><span>All round, about 2 dBi, nothing to aim. For a node that talks to neighbours on every side. On an arm from the mast, or on top as a sleeve dipole or a collinear.</span></button>
           <button class="btn kind-card" id="k-twobeam" disabled><b>A two-beam Yagi</b><span>Two beams from one node, 180 to 75 degrees apart, about 7 to 8 dBd each, to link two places. One hub, two arms, on the DuvYagi's mast clamp.</span></button>
-          <button class="btn kind-card" id="k-moxon" disabled><b>A Moxon</b><span>A small beam of two bent rods, about 6 dBi, with a deep null behind and a feed close to 50 ohm. 120 mm tall and 45 mm deep: of 1/8 in brass rod on a short boom, or of copper wire in a printed frame.</span></button>
+          ${A.expCards.map((c) => `<button class="btn kind-card" id="${c.id}" disabled><b>${c.title}</b><span>${c.text}</span></button>`).join("")}
         </div>
       </div>
       <div class="row" style="margin-top:8px"><button class="btn" id="k-no">Cancel</button></div>`, (b, close) => {
       $("#k-no", b).onclick = close;
-      $("#k-ok", b).onchange = (e) => { ["#k-dipole", "#k-twobeam", "#k-moxon"].forEach((q) => { $(q, b).disabled = !e.target.checked; }); };
+      $("#k-ok", b).onchange = (e) => { ["#k-dipole", "#k-twobeam"].concat(A.expCards.map((c) => "#" + c.id)).forEach((q) => { $(q, b).disabled = !e.target.checked; }); };
       // then which network, so the new design starts on its frequency (the owner, 2026-11-27)
       $("#k-yagi", b).onclick = () => { close(); A.radio.choose(newYagiDialog); };
       $("#k-dipole", b).onclick = () => { close(); A.radio.choose(newDipole); };
       $("#k-twobeam", b).onclick = () => { close(); A.radio.choose(A.newTwoBeam); };      // src/app-twobeam.js
-      $("#k-moxon", b).onclick = () => { close(); A.radio.choose(A.newMoxon); };      // src/app-moxon.js
+      A.expCards.forEach((c) => { $("#" + c.id, b).onclick = () => { close(); A.radio.choose(c.start); }; });      // src/app-kinds.js: the Moxon and those after it
     });
   }
 

@@ -141,6 +141,15 @@ node tests/twobeam_tab.js chrome   # the two-beam Yagi through the tabs (needs p
 node tests/moxon.js          # the Moxon: the solver against nec2++ with round corners, its presets, its parts' fit
 node tests/moxon_tab.js chrome     # the Moxon through the tabs
 node tests/moxon_presets.js [rod|wire]   # tune a Moxon preset again and write its figures into src/moxon.js
+node tests/corner.js         # the corner reflector: the solver against nec2++, its presets, its parts' fit
+node tests/corner_tab.js chrome    # the corner reflector through the tabs
+node tests/corner_presets.js [big|small]   # tune a corner preset again and write its figures into src/corner.js
+node tests/loopyagi.js       # the loop Yagi: the solver's loops against nec2++, its presets, its parts' fit
+node tests/loopyagi_tab.js chrome  # the loop Yagi through the tabs
+node tests/loopyagi_presets.js [2..8 ...]  # tune loop Yagi presets again (hours for big counts), writing src/loopyagi.js
+node tests/biquad.js         # the biquad: the solver against nec2++ with the real feed junction, its presets, its parts' fit
+node tests/biquad_tab.js chrome    # the biquad through the tabs
+node tests/biquad_presets.js [big-flat|big-upright|small-flat|small-upright]   # tune a biquad preset again, writing src/biquad.js
 MAST=42 node tests/twobeam_tune.js preset 90 bis+yel out.json   # tune a two-beam preset again; tests/twobeam_presets.js writes the figures
 node tests/web_app.js chrome # the installable web app; the file says how to serve it, and webkit is the other choice
 node tests/quick_tab.js      # Quick Build in the web app (served as for web_app.js): the welcome, both antennas, photos, files, phone size
@@ -162,7 +171,16 @@ python serve.py              # optional: adds a "Check with nec2++" button at ht
 - `moxon.js`, `moxon-parts.js`, `app-moxon.js`: the Moxon rectangle (experimental): two rods bent into C shapes with round
   corners (`crooked.js`'s bend `radius`), tuned for the worst of four masts; its boom is a two-rod `parts.js` boom, level as a
   dipole's arm, with a bending jig, a gap gauge and optional tip clips for 1/8 in rod, or a grooved plate fused to it for wire
-  (`buildParts`'s `alter`, `extra` and `boomTurn`). Its screens come through `A.kindViews`, as the two-beam's do.
+  (`buildParts`'s `alter`, `extra` and `boomTurn`). Its screens come from `app-kinds.js`.
+- `app-kinds.js`: the screens of an experimental kind on every tab, built from a short config (`A.addKind`, `A.kindScreens`).
+- `corner.js`, `corner-parts.js`, `app-corner.js`: the corner reflector (experimental): a dipole in a 90 degree corner of
+  upright 1/8 in rods, two sizes; the dipole on the vertical dipole's arm, two posts at the vertex holding four rails.
+- `loopyagi.js`, `loopyagi-parts.js`, `app-loopyagi.js`: the loop Yagi (experimental): 2 to 8 square loops of 2 mm copper,
+  side on through a Yagi boom's holes, round 4 mm corners (`crooked.js`'s fold `radius`); a printed former to bend each loop.
+- `biquad.js`, `biquad-parts.js`, `app-biquad.js`: the biquad (experimental): two diamonds of 2 mm copper in front of a flat
+  reflector of 1/8 in rods, two sizes; each diamond a closed `fold.path` loop, both fed alike (`design.feeds`), their shared
+  feed stub two touching thin wires (`fold.runA`). Two ways into the arm: flat (the arm's front turns flat and wider round the
+  window) or down through its holes. The corner reflector's post and rails, laid flat (`CORNER_PARTS.layoutOf`), and a spreader.
 - `charts.js`, `view3d.js`, `layout2d.js`: drawing, with no libraries.
 - `app-*.js`, `body.html`, `style.css`: the interface.
 - `android-shim.js`: what a WebView lacks, in the Android app's page only. `../android/` is the app around it.

@@ -42,6 +42,12 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   const L1 = await p.evaluate(() => ({ D: YS.app.S.design.moxon.D, L: YS.app.S.design.elements.map((e) => e.L) }));
   ok("typing a size moves the rods: the reflector grows by twice the tails' change, the driven element stays", L1.D === 23 && Math.abs(L1.L[0] - L0[0] - 2 * (23 - D0)) < 0.15 && Math.abs(L1.L[1] - L0[1]) < 0.05, JSON.stringify({ L0, L1, D0 }));
   ok("and Back to the tuned sizes shows", await seen("#mx-reset"));
+  // a phone types one key at a time and the design solves again between them: the box must keep "22." for the 5 to follow
+  await p.click("#mx-D", { clickCount: 3 }); await p.keyboard.press("Backspace");
+  for (const k of "22.5") { await p.keyboard.type(k); await p.waitForTimeout(500); }
+  const typed = await p.evaluate(() => ({ box: document.querySelector("#mx-D").value, D: YS.app.S.design.moxon.D }));
+  await p.keyboard.press("Enter"); await solved();
+  ok("a decimal typed one key at a time, with solves between the keys, stays in the box", typed.box === "22.5" && typed.D === 22.5 && await p.evaluate(() => YS.app.S.design.moxon.D === 22.5), JSON.stringify(typed));
   await p.click("#mx-reset"); await solved();
   ok("which puts them back", await p.evaluate((L) => YS.app.S.design.elements.every((e, i) => Math.abs(e.L - L[i]) < 0.05), L0) && !(await seen("#mx-reset")));
   await p.click('#mx-form button[data-f="wire"]'); await solved(); await p.waitForTimeout(300);

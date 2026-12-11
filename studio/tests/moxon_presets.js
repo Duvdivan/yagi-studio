@@ -6,14 +6,17 @@
  *     node tests/moxon_presets.js [rod|wire ...] [--start=cebik] [--keep]    (a few minutes a form)
  *
  * Goals, in order: SWR 1.4 or better from 4.6 MHz below the band to 4.6 MHz above it (the two-beam's margin, for build errors),
- * then the gain at the radio, then F/B there (counted to 25 dB, past which it's a deep notch that moves with everything).
+ * then the gain at the radio plus W_FB times F/B there (counted to 25 dB, past which it's a deep notch that moves with everything).
  * The gap is kept at least GAP_MIN for the build. Starts from the preset already there, or Cebik's regression (--start=cebik).
  * --keep: no tuning, only the figures for the presets already there.
  */
 const fs = require("fs"), path = require("path");
 for (const f of ["solver", "crooked", "rf", "dipole", "guide", "pole-socket", "mast-clamp", "parts", "moxon"]) require(path.join(__dirname, "..", "src", f + ".js"));
 const YS = globalThis.YS, MX = YS.moxon;
-const F0 = MX.F_REF, SWR_MAX = 1.4, FB_CAP = 25, W_FB = 0.05, MARGIN = 4.6;
+const F0 = MX.F_REF, SWR_MAX = 1.4, FB_CAP = 25, MARGIN = 4.6;
+// dB of gain one dB of F/B is worth, per form: the owner chose the F/B-weighted runs (2026-12-10), about 1 dB more F/B behind a
+// steel mast for the same gain and SWR; the rod's best came at 0.5, the wire's at 0.2 (at 0.5 the wire lost 0.04 dB of gain)
+const W_FB = { rod: 0.5, wire: 0.2 };
 const GAP_MIN = { rod: 6, wire: 5 };                // mm: the tips' gap, no closer, so that a 0.5 mm slip moves the match little
 const RADIUS = { rod: 5, wire: 2 };                 // mm, on the centreline: 1/8 in rod round a 6.8 mm former; wire in the frame's groove
 const MASTS = [0, 25.4, 42, 48.3];
@@ -41,7 +44,7 @@ function evaluate(form, m, freqs, quality) {
     const rows = YS.sweep(YS.toSolver(designOf(form, m, md)), freqs || FS, { quality: quality || "normal", level: 1 });
     const ws = Math.max(...rows.map((r) => swrOf(r.z))), r = rows.find((q) => Math.abs(q.f - F0) < 1e-6);
     w = Math.max(w, ws);
-    const score = r.gainDbi + W_FB * Math.min(r.fb, FB_CAP);
+    const score = r.gainDbi + W_FB[form] * Math.min(r.fb, FB_CAP);
     each.push({ md, swr: ws, g: r.gainDbi, fb: r.fb, rows });
     if (score < worst) { worst = score; at = r; }
   }
@@ -93,7 +96,7 @@ for (const form of forms.length ? forms : Object.keys(MX.FORMS)) {
     noMast: { gain: +none.g.toFixed(2), fb: +none.fb.toFixed(1), swrBand: +Math.max(...inBand(none).map((r) => swrOf(r.z))).toFixed(2) },
     worstGain: +Math.min(...e.each.map((q) => q.g)).toFixed(2), worstSwr: +Math.max(...e.each.map((q) => Math.max(...q.rows.filter((r) => r.f >= FS[0] - 1e-6 && r.f <= FS[4] + 1e-6).map((r) => swrOf(r.z))))).toFixed(2) });
   console.log(form, JSON.stringify(out[form]));
-  e.each.forEach((q) => console.log(`   mast ${q.md || "none"}: gain ${q.g.toFixed(2)} dBi, F/B ${q.fb.toFixed(1)} dB, worst SWR ${q.swr.toFixed(2)} (band and 4.6 MHz past)`));
+  e.each.forEach((q) => console.log(`   mast ${q.md || "none"}: gain ${q.g.toFixed(2)} dBi, F/B ${q.fb.toFixed(1)} dB, worst SWR ${q.swr.toFixed(2)} from 895 to 927 MHz`));
 }
 // read the file again and change only this run's forms, so two runs side by side (one a form) don't undo each other
 const now = fs.readFileSync(src, "utf8"), saved = JSON.parse(now.match(/\/\*PRESETS\*\/([\s\S]*?)\/\*END\*\//)[1]);

@@ -217,17 +217,17 @@
         <div class="kind-pick">
           <button class="btn kind-card" id="k-dipole" disabled><b>A vertical dipole</b><span>All round, about 2 dBi, nothing to aim. For a node that talks to neighbours on every side. On an arm from the mast, or on top as a sleeve dipole or a collinear.</span></button>
           <button class="btn kind-card" id="k-twobeam" disabled><b>A two-beam Yagi</b><span>Two beams from one node, 180 to 75 degrees apart, about 7 to 8 dBd each, to link two places. One hub, two arms, on the DuvYagi's mast clamp.</span></button>
-          <button class="btn kind-card" id="k-moxon" disabled><b>A Moxon</b><span>A small beam of two bent rods, about 6 dBi, with a deep null behind and a feed close to 50 ohm. 120 mm tall and 45 mm deep: of 1/8 in brass rod on a short boom, or of copper wire in a printed frame.</span></button>
+          ${A.expCards.map((c) => `<button class="btn kind-card" id="${c.id}" disabled><b>${c.title}</b><span>${c.text}</span></button>`).join("")}
         </div>
       </div>
       <div class="row" style="margin-top:8px"><button class="btn" id="k-no">Cancel</button></div>`, (b, close) => {
       $("#k-no", b).onclick = close;
-      $("#k-ok", b).onchange = (e) => { ["#k-dipole", "#k-twobeam", "#k-moxon"].forEach((q) => { $(q, b).disabled = !e.target.checked; }); };
+      $("#k-ok", b).onchange = (e) => { ["#k-dipole", "#k-twobeam"].concat(A.expCards.map((c) => "#" + c.id)).forEach((q) => { $(q, b).disabled = !e.target.checked; }); };
       // then which network, so the new design starts on its frequency (the owner, 2026-11-27)
       $("#k-yagi", b).onclick = () => { close(); A.radio.choose(newYagiDialog); };
       $("#k-dipole", b).onclick = () => { close(); A.radio.choose(newDipole); };
       $("#k-twobeam", b).onclick = () => { close(); A.radio.choose(A.newTwoBeam); };      // src/app-twobeam.js
-      $("#k-moxon", b).onclick = () => { close(); A.radio.choose(A.newMoxon); };      // src/app-moxon.js
+      A.expCards.forEach((c) => { $("#" + c.id, b).onclick = () => { close(); A.radio.choose(c.start); }; });      // src/app-kinds.js: the Moxon and those after it
     });
   }
 

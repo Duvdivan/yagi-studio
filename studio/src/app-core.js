@@ -198,7 +198,9 @@
       show();
     });
     input.addEventListener("blur", () => { input.classList.remove("bad"); show(); if (o.commitOnBlur) o.commitOnBlur(); });
-    input._refresh = show;
+    // a redraw puts the model's value back in the box, but never into the box being typed in: there it would turn "45." back
+    // into "45" before the next digit came, so decimals couldn't be typed (found on a phone, on the Moxon's sizes)
+    input._refresh = () => { if (document.activeElement !== input) show(); };
   };
 
   /* ------------ undo, autosave ------------ */
@@ -265,8 +267,8 @@
     const round = d.f0 > 500 ? 1 : d.f0 > 100 ? 0.5 : 0.1;
     S.range = [Math.floor(Math.min(d.f0 - half, d.band[0]) / round) * round, Math.ceil(Math.max(d.f0 + half, d.band[1]) / round) * round];
   };
-  A.freqs = () => {
-    const [a, b] = S.range, n = S.points, out = [];
+  A.freqs = (count) => {
+    const [a, b] = S.range, n = count || S.points, out = [];
     for (let i = 0; i < n; i++) out.push(a + (b - a) * i / (n - 1));
     return out;
   };
@@ -292,8 +294,10 @@
         const det = await A.pool.run("detail", { solver, f: S.cursor, quality: S.quality }, "ui");
         S.detail = det;
       } else {
-        const q = mode === "drag" ? "draft" : S.quality;
-        const rows = await A.pool.sweep(solver, A.freqs(), q);
+        // a kind with many rods (the corner reflector's 27) asks for draft, about 0.2 ohm from normal on it, and fewer points
+        const ks = (A.KINDS[A.kind()] || {}).solve || {};
+        const q = mode === "drag" ? "draft" : ks.quality || S.quality;
+        const rows = await A.pool.sweep(solver, A.freqs(ks.points), q);
         const det = await A.pool.run("detail", { solver, f: S.cursor, quality: q, grid: mode === "drag" ? [37, 73] : [61, 121] }, "ui");
         S.rows = rows;
         S.detail = det;
@@ -317,11 +321,15 @@
      each kind's screens show only what's about it (the owner's wish, 2026-11-17): a Yagi never sees a mast offset or a
      stub, a dipole never sees directors, boom lengths or F/B. New design is where the paths part. */
   A.KINDS = { yagi: { name: "Yagi", what: "a beam, aimed one way" }, dipole: { name: "Vertical dipole", what: "all round", experimental: true } };      // experimental: not built yet
-  A.kind = () => (YS.twobeam && YS.twobeam.isTwoBeam(S.design) ? "twobeam" : YS.moxon && YS.moxon.isMoxon(S.design) ? "moxon" : YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi");     // twobeam, moxon: src/app-twobeam.js and src/app-moxon.js add them to KINDS
+  A.kindTests = [];     // the kinds src/app-kinds.js's A.addKind registers (the Moxon and those after it): { kind, test(design) }
+  A.kind = () => {
+    for (const k of A.kindTests) if (k.test(S.design)) return k.kind;
+    return YS.twobeam && YS.twobeam.isTwoBeam(S.design) ? "twobeam" : YS.dipole && YS.dipole.isDipole(S.design) ? "dipole" : "yagi";     // twobeam: src/app-twobeam.js adds it to KINDS
+  };
   /* Kinds with screens of their own on each tab, and the prefix of their hosts' ids: a two-beam Yagi (src/app-twobeam.js),
      a Moxon (src/app-moxon.js). Each module puts its screens in A.kindViews[kind]. */
   A.kindViews = {};
-  A.KIND_HOST = { twobeam: "tb", moxon: "mx" };
+  A.KIND_HOST = { twobeam: "tb" };      // and each kind A.addKind registers (src/app-kinds.js)
   /** The open tab's view: the kind's own screen if it has one, or the tab's. */
   A.ownView = (view) => { const v = A.kindViews[A.kind()]; return (v && v[view]) || null; };
   A.activeView = () => A.ownView(S.view) || A.views[S.view];

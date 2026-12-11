@@ -34,7 +34,7 @@
     wire: { name: "Copper wire in a frame", d: 1.38, material: "copper", what: "Solid copper from 1.5 mm2 (about 15 AWG) house cable, stripped, pressed into a printed frame's groove. Light and cheap; the frame's plastic lowers its frequency a little, which the model leaves out." },
   };
   /* The tuned sizes, mm, on the centrelines, and what they give (written by tests/moxon_presets.js). */
-  const PRESETS = /*PRESETS*/{"rod":{"A":120.83,"B":12.86,"C":8.76,"D":20.58,"r":5,"gain":6.42,"fb":20.9,"swrBand":1.33,"swr15":[895,927],"noMast":{"gain":6.19,"fb":25,"swrBand":1.34},"worstGain":6.19,"worstSwr":1.4},"wire":{"A":118.79,"B":15.28,"C":7.16,"D":21.81,"r":2,"gain":6.42,"fb":21.1,"swrBand":1.29,"swr15":[895,927],"noMast":{"gain":6.16,"fb":25,"swrBand":1.3},"worstGain":6.16,"worstSwr":1.39}}/*END*/;
+  const PRESETS = /*PRESETS*/{"rod":{"A":119.01,"B":13.38,"C":8.64,"D":21.14,"r":5,"gain":6.5,"fb":22,"swrBand":1.27,"swr15":[895,927],"noMast":{"gain":6.21,"fb":22.6,"swrBand":1.27},"worstGain":6.21,"worstSwr":1.38},"wire":{"A":118.75,"B":15.3,"C":7.52,"D":21.8,"r":2,"gain":6.45,"fb":21.6,"swrBand":1.27,"swr15":[896,927],"noMast":{"gain":6.2,"fb":22.9,"swrBand":1.27},"worstGain":6.2,"worstSwr":1.39}}/*END*/;
 
   const isMoxon = (d) => !!d && d.kind === "moxon";
 

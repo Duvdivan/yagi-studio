@@ -61,12 +61,19 @@
     return Object.keys(c).length ? c : undefined;
   }
 
+
+  /* Each kind after the Moxon registers its model here: { toSolver(design, offsets), shape(design) } (src/corner.js and those
+     after it). shape gives the 3D view the kind's wires as paths (view3d.js drawShape). */
+  YS.kindModels = YS.kindModels || {};
+  YS.kindShape = (design) => (design && YS.kindModels[design.kind] && YS.kindModels[design.kind].shape ? YS.kindModels[design.kind].shape(design) : null);
+
   /** The design as the solver sees it, with the rods sorted along the boom. */
   function toSolver(design, offsets) {
     // a two-beam Yagi's rods aren't on one line, so it keeps each rod's y (src/twobeam.js)
     if (design.kind === "twobeam" && YS.twobeam) return YS.twobeam.toSolver(design, offsets);
     // a Moxon's two rods are bent into C shapes, their tips facing across a gap (src/moxon.js)
     if (design.kind === "moxon" && YS.moxon) return YS.moxon.toSolver(design, offsets);
+    if (YS.kindModels[design.kind]) return YS.kindModels[design.kind].toSolver(design, offsets);     // the kinds after the Moxon register here
     const list = design.elements.slice().sort((a, b) => a.x - b.x);
     const feed = list.findIndex((e) => e.type === "driven");
     const off = offsets || design.asBuilt || null;

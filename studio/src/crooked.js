@@ -214,20 +214,61 @@
   /**
    * A folded dipole as one closed loop of rod: up from the feed at the middle of one leg, across the top,
    * down the other leg, across the bottom and back to the feed. The legs are fold.gap apart, along x (the boom)
-   * or y (across it), and the current has no ends: its tents run right round the loop. The corners are sharp.
-   * e.L is the length of the legs, centre to centre of the links.
+   * or y (across it), and the current has no ends: its tents run right round the loop. The corners are sharp, or round
+   * (fold.radius, mm on the wire's centreline: a quarter circle, as a wire bent round a former).
+   * e.L is the length of the legs, centre to centre of the links. The legs are centred on the boom unless fold.at gives the
+   * fed leg's place across it (along y only, as a loop Yagi's loop stands out to one side with its fed leg in the boom), and
+   * a negative gap puts the other leg on the -y side.
+   * Or fold.path gives the loop's corners in space, mm, in order, the first where it's fed (a biquad's diamond, fed at its
+   * inner corner); the loop closes back to it, and every corner but that one is rounded by fold.radius. fold.runA, mm, is
+   * the radius of the straight pieces each side of the feed: a biquad's two diamonds share one feed stub, modelled as two
+   * stubs side by side, touching, each of radius a / sqrt 2, which together act as the one stub of radius a.
    */
   function buildFolded(e, fold, lam, q) {
     const a = e.d / 2, h = e.L / 2, dx = fold.along === "x" ? fold.gap : 0, dy = fold.along === "x" ? 0 : fold.gap;
-    const x0 = e.x - dx / 2, y0 = -dy / 2;
-    const corners = [[x0, y0, 0], [x0, y0, h], [x0 + dx, y0 + dy, h], [x0 + dx, y0 + dy, -h], [x0, y0, -h], [x0, y0, 0]];
-    const pts = [corners[0]], s = [0];
-    for (let c = 0; c + 1 < corners.length; c++) {
-      const A = corners[c], B = corners[c + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), run = gradedPiece(len, a, lam, q);
-      for (let i = 1; i < run.length; i++) {
-        const u = run[i] / len;
+    const x0 = e.x - dx / 2, y0 = fold.along !== "x" && fold.at !== undefined ? fold.at : -dy / 2;
+    const corners = fold.path ? fold.path.concat([fold.path[0]]) : [[x0, y0, 0], [x0, y0, h], [x0 + dx, y0 + dy, h], [x0 + dx, y0 + dy, -h], [x0, y0, -h], [x0, y0, 0]];
+    const shortest = Math.min(...corners.slice(1).map((C, i) => Math.hypot(C[0] - corners[i][0], C[1] - corners[i][1], C[2] - corners[i][2])));
+    const r = fold.path ? Math.min(fold.radius || 0, 0.49 * shortest) : Math.min(fold.radius || 0, 0.49 * Math.abs(fold.gap), 0.49 * h);
+    // the path: a straight run, then (with a radius) a quarter arc round the corner, and on
+    const pieces = [];
+    const sub = (A, B) => [A[0] - B[0], A[1] - B[1], A[2] - B[2]], unit = (v) => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
+    let from = corners[0];
+    for (let c = 1; c + 1 < corners.length; c++) {
+      const C = corners[c], uin = unit(sub(C, corners[c - 1])), uout = unit(sub(corners[c + 1], C));
+      if (r > 0) {
+        const t1 = [C[0] - uin[0] * r, C[1] - uin[1] * r, C[2] - uin[2] * r], t2 = [C[0] + uout[0] * r, C[1] + uout[1] * r, C[2] + uout[2] * r];
+        pieces.push({ A: from, B: t1 });
+        pieces.push({ arc: true, A: t1, B: t2, centre: [t1[0] + uout[0] * r, t1[1] + uout[1] * r, t1[2] + uout[2] * r], uin, uout });
+        from = t2;
+      } else { pieces.push({ A: from, B: C }); from = C; }
+    }
+    pieces.push({ A: from, B: corners[corners.length - 1] });
+    const pts = [corners[0]], s = [0], run = [];      // run: whether each panel is on a feed piece (the first or the last)
+    for (const [ip, pc] of pieces.entries()) {
+      const onRun = ip === 0 || ip === pieces.length - 1;
+      const A = pc.A, B = pc.B;
+      if (pc.arc) {
+        // panels no longer than a sixth of the arc, so that the chords follow it (as buildRod's bends)
+        const arc = r * Math.PI / 2, n = Math.max(6, Math.ceil(arc / (lam / 20 / q)));
+        for (let i = 1; i <= n; i++) {
+          const t = i / n * Math.PI / 2, cs = Math.cos(t), sn = Math.sin(t);
+          // from the centre: -uout * r at the start, turning toward +uin * r at the end
+          pts.push([0, 1, 2].map((k) => pc.centre[k] - pc.uout[k] * r * cs + pc.uin[k] * r * sn));
+          const P = pts[pts.length - 1], Q = pts[pts.length - 2];
+          s.push(s[s.length - 1] + Math.hypot(P[0] - Q[0], P[1] - Q[1], P[2] - Q[2]));
+          run.push(false);
+        }
+        continue;
+      }
+      const len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+      if (len < 1e-9) continue;
+      const edges = gradedPiece(len, onRun && fold.runA ? Math.min(a, fold.runA) : a, lam, q);
+      for (let i = 1; i < edges.length; i++) {
+        const u = edges[i] / len;
         pts.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u]);
-        s.push(s[s.length - 1] + run[i] - run[i - 1]);
+        s.push(s[s.length - 1] + edges[i] - edges[i - 1]);
+        run.push(onRun);
       }
     }
     const M = pts.length - 1, p = new Float64Array(3 * (M + 1)), d = new Float64Array(M), tan = new Float64Array(3 * M);
@@ -248,7 +289,8 @@
       return out;
     });
     const material = YS.MATERIALS[e.material] || YS.MATERIALS.aluminium;
-    return { a, sigma: e.sigma !== undefined ? e.sigma : material.sigma, M, s: Float64Array.from(s), p, d, tan, pts: rules, off: 0, closed: true, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
+    const ap = fold.runA ? Float64Array.from(run, (on) => (on ? fold.runA : a)) : undefined;
+    return { a, ap, sigma: e.sigma !== undefined ? e.sigma : material.sigma, M, s: Float64Array.from(s), p, d, tan, pts: rules, off: 0, closed: true, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
   }
 
   /**
@@ -393,7 +435,7 @@
     const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
     let N = 0;
     for (const r of rods) { r.off = N; N += r.closed ? r.M : r.M - 1; }
-    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
+    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
 
@@ -562,9 +604,18 @@
   }
 
   /** 1 V across the gap, spread evenly over it, as in solver.js. */
+  /**
+   * The feed's voltage, 1 V, spread over the panels across the gap. design.feeds may name several closed loops fed alike
+   * (a biquad's two diamonds, mirror images of each other, which in the build share one gap): each gets 1 V across its own
+   * gap, so the admittance summed below is their currents together, as one shared feed's would be.
+   */
   function excite(sys, k) {
-    const r = sys.rods[sys.feed], g = sys.gap, v = sys.v;
-    v.fill(0);
+    sys.v.fill(0);
+    for (const i of sys.feeds) exciteRod(sys, sys.rods[i], k);
+  }
+
+  function exciteRod(sys, r, k) {
+    const g = sys.gap, v = sys.v;
     if (r.closed) {
       // the feed is the loop's first node: its field spreads over the panels each side
       if (!(g > 0)) { v[r.off] = 1; return; }

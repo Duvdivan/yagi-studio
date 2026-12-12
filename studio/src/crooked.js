@@ -435,7 +435,7 @@
     const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
     let N = 0;
     for (const r of rods) { r.off = N; N += r.closed ? r.M : r.M - 1; }
-    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
+    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], phasing: design.phasing || null, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
 
@@ -721,15 +721,54 @@
     return 10 * Math.log10(Math.max(gf * p, 1e-30));
   }
 
+  /*
+   * Two fed rods joined by a transmission line (an HB9CV: design.phasing = { to, z0, length mm, vf, loss dB/m, crossed }): the
+   * coax at design.feed, the line from there to rod `to`. Each rod is solved fed alone (1 V across its gap, the other's gap
+   * shorted), which gives the antenna's 2 x 2 admittance matrix as the gaps' mean currents; the line's equations then fix the
+   * rear gap's voltage for 1 V at the front, and the currents are the two solutions added in that ratio. Returns the source's
+   * current [re, im]: the antenna's front port's plus the line's. The line is ideal coax (TEM, its loss as a complex
+   * propagation constant, no current on the braid's outside).
+   */
+  const cx = { mul: (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]], div: (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; },
+    add: (a, b) => [a[0] + b[0], a[1] + b[1]], sub: (a, b) => [a[0] - b[0], a[1] - b[1]],
+    cos: (z) => [Math.cos(z[0]) * Math.cosh(z[1]), -Math.sin(z[0]) * Math.sinh(z[1])], sin: (z) => [Math.sin(z[0]) * Math.cosh(z[1]), Math.cos(z[0]) * Math.sinh(z[1])] };
+  function phasedSolve(sys, k, f) {
+    const P = sys.phasing, N = sys.N, re0 = sys.re.slice(), im0 = sys.im.slice();
+    sys.v.fill(0); exciteRod(sys, sys.rods[sys.feed], k); const vA = sys.v.slice();
+    sys.v.fill(0); exciteRod(sys, sys.rods[P.to], k); const vB = sys.v.slice();
+    sys.v.set(vA); luSolve(sys); const aR = sys.xr.slice(), aI = sys.xi.slice();
+    sys.re.set(re0); sys.im.set(im0); sys.v.set(vB); luSolve(sys); const bR = sys.xr.slice(), bI = sys.xi.slice();
+    const dot = (v, r, i) => { let s = 0, t = 0; for (let n = 0; n < N; n++) { s += v[n] * r[n]; t += v[n] * i[n]; } return [s, t]; };
+    const Y11 = dot(vA, aR, aI), Y21 = dot(vB, aR, aI), Y12 = dot(vA, bR, bI), Y22 = dot(vB, bR, bI);
+    // the line: electrical length and loss as theta = beta l - j alpha l
+    const lam = C * 1000 / f, beta = 2 * Math.PI / (lam * (P.vf || 1)), alpha = (P.loss || 0) / 8.686 / 1000;   // per mm
+    const th = [beta * P.length, -alpha * P.length], c = cx.cos(th), s = cx.sin(th), z0 = P.z0, jZs = cx.mul([0, z0], s);
+    // the far end's voltage V' and current out I' with the rear port on it (crossed: the port sees -V', -I'):
+    // I' = -Y21 + Y22 V' (sign as crossed), 1 = c V' + j Z0 s I'
+    const sg = P.crossed === false ? -1 : 1;
+    const Vp = cx.div(cx.sub([1, 0], cx.mul(jZs, [-sg * Y21[0], -sg * Y21[1]])), cx.add(c, cx.mul(jZs, Y22)));
+    const VB = [-sg * Vp[0], -sg * Vp[1]];
+    const Ip = cx.add([-sg * Y21[0], -sg * Y21[1]], cx.mul(Y22, Vp));
+    const Iline = cx.add(cx.mul(cx.div(cx.mul([0, 1], s), [z0, 0]), Vp), cx.mul(c, Ip));
+    const Isrc = cx.add(cx.add(Y11, cx.mul(Y12, VB)), Iline);
+    for (let n = 0; n < N; n++) { sys.xr[n] = aR[n] + VB[0] * bR[n] - VB[1] * bI[n]; sys.xi[n] = aI[n] + VB[0] * bI[n] + VB[1] * bR[n]; }
+    sys.v.set(vA);
+    sys.lastPhase = { VB, Y11, Y12, Y21, Y22 };
+    return Isrc;
+  }
+
   /** One frequency. wide: also find the beam's peak and how far off the boom it points. */
   function solve(sys, f, wide) {
     const k = 2 * Math.PI / (C * 1000 / f), omega = 2 * Math.PI * f * 1e6;
     fill(sys, k, omega);
     addLoads(sys, f, k);
-    excite(sys, k);
-    luSolve(sys);
     let yr = 0, yi = 0;
-    for (let i = 0; i < sys.N; i++) { yr += sys.v[i] * sys.xr[i]; yi += sys.v[i] * sys.xi[i]; }
+    if (sys.phasing) [yr, yi] = phasedSolve(sys, k, f);
+    else {
+      excite(sys, k);
+      luSolve(sys);
+      for (let i = 0; i < sys.N; i++) { yr += sys.v[i] * sys.xr[i]; yi += sys.v[i] * sys.xi[i]; }
+    }
     const den = yr * yr + yi * yi, z = YS.feedMatch([yr / den, -yi / den + sys.leadX * f], sys.match, f);
     sys.lastY = yr;
     const front = gainAlong(sys, k, yr, 1, 0, 0), back = gainAlong(sys, k, yr, -1, 0, 0);

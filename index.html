@@ -689,7 +689,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
     return list.map((e, i) => {
       const a = e.d / 2;
       const L0 = e.L + 2 * cap * a;                // flat-ended rods act longer than open tubes
-      const g = i === design.feed ? gap : 0;
+      const g = i === design.feed || (design.phasing && i === design.phasing.to) ? gap : 0;   // an HB9CV's rear rod is split and fed too (crooked.js)
       const m = o.counts && o.counts[i] ? o.counts[i] : meshCount(L0 / 2, a, lam0, g, q);
       const sigma = e.sigma !== undefined ? e.sigma : (MATERIALS[e.material] || MATERIALS[design.material] || MATERIALS.aluminium).sigma;
       const z = meshNodes(L0 / 2, a, lam0, g, m);
@@ -1241,7 +1241,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
   /** Whether a design needs the general solver (crooked.js). */
   function isCrooked(design) {
     // a mast that stops near the boom instead of running as far above it as below (src/twobeam.js) is a shifted rod too
-    return design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
+    return !!design.phasing || design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
   }
 
   /** Runs a list of frequencies on a design. */
@@ -1717,7 +1717,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
     const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
     let N = 0;
     for (const r of rods) { r.off = N; N += r.closed ? r.M : r.M - 1; }
-    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
+    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], phasing: design.phasing || null, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
 
@@ -2003,15 +2003,54 @@ input::placeholder { color: var(--muted); opacity: .75; }
     return 10 * Math.log10(Math.max(gf * p, 1e-30));
   }
 
+  /*
+   * Two fed rods joined by a transmission line (an HB9CV: design.phasing = { to, z0, length mm, vf, loss dB/m, crossed }): the
+   * coax at design.feed, the line from there to rod `to`. Each rod is solved fed alone (1 V across its gap, the other's gap
+   * shorted), which gives the antenna's 2 x 2 admittance matrix as the gaps' mean currents; the line's equations then fix the
+   * rear gap's voltage for 1 V at the front, and the currents are the two solutions added in that ratio. Returns the source's
+   * current [re, im]: the antenna's front port's plus the line's. The line is ideal coax (TEM, its loss as a complex
+   * propagation constant, no current on the braid's outside).
+   */
+  const cx = { mul: (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]], div: (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; },
+    add: (a, b) => [a[0] + b[0], a[1] + b[1]], sub: (a, b) => [a[0] - b[0], a[1] - b[1]],
+    cos: (z) => [Math.cos(z[0]) * Math.cosh(z[1]), -Math.sin(z[0]) * Math.sinh(z[1])], sin: (z) => [Math.sin(z[0]) * Math.cosh(z[1]), Math.cos(z[0]) * Math.sinh(z[1])] };
+  function phasedSolve(sys, k, f) {
+    const P = sys.phasing, N = sys.N, re0 = sys.re.slice(), im0 = sys.im.slice();
+    sys.v.fill(0); exciteRod(sys, sys.rods[sys.feed], k); const vA = sys.v.slice();
+    sys.v.fill(0); exciteRod(sys, sys.rods[P.to], k); const vB = sys.v.slice();
+    sys.v.set(vA); luSolve(sys); const aR = sys.xr.slice(), aI = sys.xi.slice();
+    sys.re.set(re0); sys.im.set(im0); sys.v.set(vB); luSolve(sys); const bR = sys.xr.slice(), bI = sys.xi.slice();
+    const dot = (v, r, i) => { let s = 0, t = 0; for (let n = 0; n < N; n++) { s += v[n] * r[n]; t += v[n] * i[n]; } return [s, t]; };
+    const Y11 = dot(vA, aR, aI), Y21 = dot(vB, aR, aI), Y12 = dot(vA, bR, bI), Y22 = dot(vB, bR, bI);
+    // the line: electrical length and loss as theta = beta l - j alpha l
+    const lam = C * 1000 / f, beta = 2 * Math.PI / (lam * (P.vf || 1)), alpha = (P.loss || 0) / 8.686 / 1000;   // per mm
+    const th = [beta * P.length, -alpha * P.length], c = cx.cos(th), s = cx.sin(th), z0 = P.z0, jZs = cx.mul([0, z0], s);
+    // the far end's voltage V' and current out I' with the rear port on it (crossed: the port sees -V', -I'):
+    // I' = -Y21 + Y22 V' (sign as crossed), 1 = c V' + j Z0 s I'
+    const sg = P.crossed === false ? -1 : 1;
+    const Vp = cx.div(cx.sub([1, 0], cx.mul(jZs, [-sg * Y21[0], -sg * Y21[1]])), cx.add(c, cx.mul(jZs, Y22)));
+    const VB = [-sg * Vp[0], -sg * Vp[1]];
+    const Ip = cx.add([-sg * Y21[0], -sg * Y21[1]], cx.mul(Y22, Vp));
+    const Iline = cx.add(cx.mul(cx.div(cx.mul([0, 1], s), [z0, 0]), Vp), cx.mul(c, Ip));
+    const Isrc = cx.add(cx.add(Y11, cx.mul(Y12, VB)), Iline);
+    for (let n = 0; n < N; n++) { sys.xr[n] = aR[n] + VB[0] * bR[n] - VB[1] * bI[n]; sys.xi[n] = aI[n] + VB[0] * bI[n] + VB[1] * bR[n]; }
+    sys.v.set(vA);
+    sys.lastPhase = { VB, Y11, Y12, Y21, Y22 };
+    return Isrc;
+  }
+
   /** One frequency. wide: also find the beam's peak and how far off the boom it points. */
   function solve(sys, f, wide) {
     const k = 2 * Math.PI / (C * 1000 / f), omega = 2 * Math.PI * f * 1e6;
     fill(sys, k, omega);
     addLoads(sys, f, k);
-    excite(sys, k);
-    luSolve(sys);
     let yr = 0, yi = 0;
-    for (let i = 0; i < sys.N; i++) { yr += sys.v[i] * sys.xr[i]; yi += sys.v[i] * sys.xi[i]; }
+    if (sys.phasing) [yr, yi] = phasedSolve(sys, k, f);
+    else {
+      excite(sys, k);
+      luSolve(sys);
+      for (let i = 0; i < sys.N; i++) { yr += sys.v[i] * sys.xr[i]; yi += sys.v[i] * sys.xi[i]; }
+    }
     const den = yr * yr + yi * yi, z = YS.feedMatch([yr / den, -yi / den + sys.leadX * f], sys.match, f);
     sys.lastY = yr;
     const front = gainAlong(sys, k, yr, 1, 0, 0), back = gainAlong(sys, k, yr, -1, 0, 0);
@@ -3988,7 +4027,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return list.map((e, i) => {
       const a = e.d / 2;
       const L0 = e.L + 2 * cap * a;                // flat-ended rods act longer than open tubes
-      const g = i === design.feed ? gap : 0;
+      const g = i === design.feed || (design.phasing && i === design.phasing.to) ? gap : 0;   // an HB9CV's rear rod is split and fed too (crooked.js)
       const m = o.counts && o.counts[i] ? o.counts[i] : meshCount(L0 / 2, a, lam0, g, q);
       const sigma = e.sigma !== undefined ? e.sigma : (MATERIALS[e.material] || MATERIALS[design.material] || MATERIALS.aluminium).sigma;
       const z = meshNodes(L0 / 2, a, lam0, g, m);
@@ -4540,7 +4579,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   /** Whether a design needs the general solver (crooked.js). */
   function isCrooked(design) {
     // a mast that stops near the boom instead of running as far above it as below (src/twobeam.js) is a shifted rod too
-    return design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
+    return !!design.phasing || design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
   }
 
   /** Runs a list of frequencies on a design. */
@@ -5016,7 +5055,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
     let N = 0;
     for (const r of rods) { r.off = N; N += r.closed ? r.M : r.M - 1; }
-    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
+    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], phasing: design.phasing || null, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
 
@@ -5302,15 +5341,54 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return 10 * Math.log10(Math.max(gf * p, 1e-30));
   }
 
+  /*
+   * Two fed rods joined by a transmission line (an HB9CV: design.phasing = { to, z0, length mm, vf, loss dB/m, crossed }): the
+   * coax at design.feed, the line from there to rod `to`. Each rod is solved fed alone (1 V across its gap, the other's gap
+   * shorted), which gives the antenna's 2 x 2 admittance matrix as the gaps' mean currents; the line's equations then fix the
+   * rear gap's voltage for 1 V at the front, and the currents are the two solutions added in that ratio. Returns the source's
+   * current [re, im]: the antenna's front port's plus the line's. The line is ideal coax (TEM, its loss as a complex
+   * propagation constant, no current on the braid's outside).
+   */
+  const cx = { mul: (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]], div: (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; },
+    add: (a, b) => [a[0] + b[0], a[1] + b[1]], sub: (a, b) => [a[0] - b[0], a[1] - b[1]],
+    cos: (z) => [Math.cos(z[0]) * Math.cosh(z[1]), -Math.sin(z[0]) * Math.sinh(z[1])], sin: (z) => [Math.sin(z[0]) * Math.cosh(z[1]), Math.cos(z[0]) * Math.sinh(z[1])] };
+  function phasedSolve(sys, k, f) {
+    const P = sys.phasing, N = sys.N, re0 = sys.re.slice(), im0 = sys.im.slice();
+    sys.v.fill(0); exciteRod(sys, sys.rods[sys.feed], k); const vA = sys.v.slice();
+    sys.v.fill(0); exciteRod(sys, sys.rods[P.to], k); const vB = sys.v.slice();
+    sys.v.set(vA); luSolve(sys); const aR = sys.xr.slice(), aI = sys.xi.slice();
+    sys.re.set(re0); sys.im.set(im0); sys.v.set(vB); luSolve(sys); const bR = sys.xr.slice(), bI = sys.xi.slice();
+    const dot = (v, r, i) => { let s = 0, t = 0; for (let n = 0; n < N; n++) { s += v[n] * r[n]; t += v[n] * i[n]; } return [s, t]; };
+    const Y11 = dot(vA, aR, aI), Y21 = dot(vB, aR, aI), Y12 = dot(vA, bR, bI), Y22 = dot(vB, bR, bI);
+    // the line: electrical length and loss as theta = beta l - j alpha l
+    const lam = C * 1000 / f, beta = 2 * Math.PI / (lam * (P.vf || 1)), alpha = (P.loss || 0) / 8.686 / 1000;   // per mm
+    const th = [beta * P.length, -alpha * P.length], c = cx.cos(th), s = cx.sin(th), z0 = P.z0, jZs = cx.mul([0, z0], s);
+    // the far end's voltage V' and current out I' with the rear port on it (crossed: the port sees -V', -I'):
+    // I' = -Y21 + Y22 V' (sign as crossed), 1 = c V' + j Z0 s I'
+    const sg = P.crossed === false ? -1 : 1;
+    const Vp = cx.div(cx.sub([1, 0], cx.mul(jZs, [-sg * Y21[0], -sg * Y21[1]])), cx.add(c, cx.mul(jZs, Y22)));
+    const VB = [-sg * Vp[0], -sg * Vp[1]];
+    const Ip = cx.add([-sg * Y21[0], -sg * Y21[1]], cx.mul(Y22, Vp));
+    const Iline = cx.add(cx.mul(cx.div(cx.mul([0, 1], s), [z0, 0]), Vp), cx.mul(c, Ip));
+    const Isrc = cx.add(cx.add(Y11, cx.mul(Y12, VB)), Iline);
+    for (let n = 0; n < N; n++) { sys.xr[n] = aR[n] + VB[0] * bR[n] - VB[1] * bI[n]; sys.xi[n] = aI[n] + VB[0] * bI[n] + VB[1] * bR[n]; }
+    sys.v.set(vA);
+    sys.lastPhase = { VB, Y11, Y12, Y21, Y22 };
+    return Isrc;
+  }
+
   /** One frequency. wide: also find the beam's peak and how far off the boom it points. */
   function solve(sys, f, wide) {
     const k = 2 * Math.PI / (C * 1000 / f), omega = 2 * Math.PI * f * 1e6;
     fill(sys, k, omega);
     addLoads(sys, f, k);
-    excite(sys, k);
-    luSolve(sys);
     let yr = 0, yi = 0;
-    for (let i = 0; i < sys.N; i++) { yr += sys.v[i] * sys.xr[i]; yi += sys.v[i] * sys.xi[i]; }
+    if (sys.phasing) [yr, yi] = phasedSolve(sys, k, f);
+    else {
+      excite(sys, k);
+      luSolve(sys);
+      for (let i = 0; i < sys.N; i++) { yr += sys.v[i] * sys.xr[i]; yi += sys.v[i] * sys.xi[i]; }
+    }
     const den = yr * yr + yi * yi, z = YS.feedMatch([yr / den, -yi / den + sys.leadX * f], sys.match, f);
     sys.lastY = yr;
     const front = gainAlong(sys, k, yr, 1, 0, 0), back = gainAlong(sys, k, yr, -1, 0, 0);
@@ -7036,7 +7114,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const pin = design.hairpin && design.hairpin.length > 0 ? design.hairpin.length : 0;
     const stub = design.seriesStub && design.seriesStub.length > 0 ? design.seriesStub.length : 0;
     return sorted.map((e) => ({ x: e.x - x0, d: e.d, L: e.L, name: e.name, driven: e.type === "driven", hole: e.d + fit, material: e.material || design.material,
-      winBack: e.type === "driven" ? Math.max(WINDOW[0] / 2, pin ? pin + PIN_ROOM : 0, stub ? stub + STUB_ROOM : 0) : 0 }));
+      // split: in two halves meeting in a solder window, as the driven element is (an HB9CV's rear rod too, src/hb9cv.js)
+      split: e.type === "driven" || !!e.split,
+      winBack: e.type === "driven" ? Math.max(WINDOW[0] / 2, pin ? pin + PIN_ROOM : 0, stub ? stub + STUB_ROOM : 0) : e.split ? WINDOW[0] / 2 : 0 }));
   }
   /** A vertical dipole's arm: from a reflector's place to the dipole, so that it stands mast.behind from the mast's middle in the clamp. */
   function armOf(design) {
@@ -7205,14 +7285,15 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     // coax's tunnel, which open on that side, are. A point (x, z) of the boom's +y face is (flat(x), up(x, z)) there.
     const up = (x, z) => top - (taper.hz(x) + z), boxes0 = [];
     if (under) {
-      const d = rods.find((r) => r.driven);
-      if (d && d.x >= section.x0 && d.x <= section.x1) boxes0.push([flat(d.x - d.winBack - 2), flat(d.x + Math.max(WINDOW[0] / 2, 6) + 2), up(d.x, taper.win / 2 + 1), up(d.x, -taper.win / 2 - 1)]);
+      rods.filter((r) => r.split).forEach((d) => {
+        if (d.x >= section.x0 && d.x <= section.x1) boxes0.push([flat(d.x - d.winBack - 2), flat(d.x + Math.max(WINDOW[0] / 2, 6) + 2), up(d.x, taper.win / 2 + 1), up(d.x, -taper.win / 2 - 1)]);
+      });
     }
     if (screws && !under) {
       const through = section.next ? section.next.through : [];
       sectionRods(rods, section).forEach((r) => {
         if (through.includes(r)) return;
-        (r.driven ? (taper.drivenScrews ? [-taper.zs, taper.zs] : []) : [0]).forEach((zc) => heads.push([flat(r.x), top - (taper.hz(r.x) - zc)]));
+        (r.split ? (taper.drivenScrews ? [-taper.zs, taper.zs] : []) : [0]).forEach((zc) => heads.push([flat(r.x), top - (taper.hz(r.x) - zc)]));
       });
     }
     // and so are the rods' lengths, in the level layout too
@@ -7286,16 +7367,16 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const a = sec.prev ? sec.prev.t + JOINT.down[1] + 1 : MOUTH + 1, b = sec.next ? sec.next.t - JOINT.flare[0] - 1 : sec.x1 - (roundEnd(sec, rods) ? END_R + 0.5 : 1);
       const hz = (x) => (sec.i === 0 && T.m ? T.hz(x) : sizes.h / 2);
       sectionRods(rods, sec).forEach((r) => {
-        const text = (r.driven ? (r.L + (allowance || 0) - (design.gap || 0)) / 2 : r.L).toFixed(1);
+        const text = (r.split ? (r.L + (r.driven ? allowance || 0 : 0) - (design.gap || 0)) / 2 : r.L).toFixed(1);
         // the driven element's labels sit between its screws, so they shrink if those are close to the middle
-        const room = r.driven ? (screws && T.drivenScrews && sec.i === 0 ? T.zs - under : hz(r.x) - 1.2) - 1.5 : hz(r.x) - 1.2 - under;
+        const room = r.split ? (screws && T.drivenScrews && sec.i === 0 ? T.zs - under : hz(r.x) - 1.2) - 1.5 : hz(r.x) - 1.2 - under;
         const k = Math.min(ROD_TEXT.k, room / 5), H = 5 * k, pitch = 4.4 * k, W = textWidth(text, k, pitch);
         // centred on the rod, or slid along to keep off a joint or the socket's mouth, as long as it still reaches the rod
         const x = Math.min(Math.max(r.x, a + W / 2), b - W / 2);
         if (k < 0.5 || b - a < W || Math.abs(x - r.x) > W / 2 - 1) return;
         if (keepOut(design, rods).some(([p, q]) => x + W / 2 > p - 1 && x - W / 2 < q + 1)) return;
-        const z0s = r.driven ? [1.5, -1.5 - H] : [-under - H];      // the halves' two well apart, so their points don't read as a colon
-        z0s.forEach((z0) => out.push({ sec: sec.i, rod: r.name, driven: r.driven, x, z0, text, k, pitch, W, H }));
+        const z0s = r.split ? [1.5, -1.5 - H] : [-under - H];      // the halves' two well apart, so their points don't read as a colon
+        z0s.forEach((z0) => out.push({ sec: sec.i, rod: r.name, driven: r.split, x, z0, text, k, pitch, W, H }));
       });
     });
     rods.forEach((r) => { if (!out.some((l) => l.rod === r.name)) missed.push(r.name); });
@@ -7313,7 +7394,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     // gripping its halves, and a notch would cut into it (the owner's catch, 2026-11-06). Rods are placed in the gauge's level
     // layout, as the notches are.
     const flat = (x) => gauge.end - (gauge.end - x) / Math.cos((gauge.ang || 0) * Math.PI / 180);
-    const keep = rods.map((r) => { const c = flat(r.x), half = r.driven ? WINDOW[0] / 2 + NOTCH_CLEAR_DRIVEN : r.hole / 2 + NOTCH_CLEAR; return [c - (r.driven ? r.winBack + NOTCH_CLEAR_DRIVEN : half), c + half]; });
+    const keep = rods.map((r) => { const c = flat(r.x), half = r.split ? WINDOW[0] / 2 + NOTCH_CLEAR_DRIVEN : r.hole / 2 + NOTCH_CLEAR; return [c - (r.split ? r.winBack + NOTCH_CLEAR_DRIVEN : half), c + half]; });
     const hit = (a, b) => keep.some(([c0, c1]) => a < c1 && b > c0);      // the gauge's names are on the side, out of their way
     // from and to are the inner walls, CAL_SPAN apart; each notch lies outside them
     const lo = gauge.stop + w, hi = gauge.end - CAL_SPAN - w - 2;
@@ -7584,7 +7665,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       cuts.push(K.prism(k > 0 ? pts : pts.slice().reverse(), -zz, zz));
     });
     const driven = rods.find((r) => r.driven);
-    if (driven && driven.x >= sec.x0 && driven.x <= sec.x1) cuts.push(K.box(driven.x - driven.winBack, driven.x + WINDOW[0] / 2, -2, y + 1, -T.win / 2, T.win / 2));
+    rods.filter((r) => r.split).forEach((r) => { if (r.x >= sec.x0 && r.x <= sec.x1) cuts.push(K.box(r.x - r.winBack, r.x + WINDOW[0] / 2, -2, y + 1, -T.win / 2, T.win / 2)); });
     // the coax: down through the tunnel from the window and out of the bottom face, on whichever piece holds the driven element;
     // where no tunnel fits, the old open groove back along the coax's face on every piece it reaches, outside at a joint
     if (sizes.tunnel) { if (driven && driven.x >= sec.x0 && driven.x <= b) cuts.push(coaxTunnel(K, sizes.tunnel, T)); }
@@ -7603,7 +7684,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const through = sec.next ? sec.next.through : [];
       sectionRods(rods, sec).forEach((r) => {
         if (through.includes(r)) return;
-        const at = r.driven ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0];
+        const at = r.split ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0];
         const face = sec.prev && r.x > sec.prev.t && r.x < sec.prev.t + JOINT.down[1] ? outerY(J, sec.prev.t, r.x) : y;
         at.forEach((zc) => {
           cuts.push(...screwHole(K, r, zc, face, opts.pilot));
@@ -7693,9 +7774,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     (o.keepOut || []).forEach(([p, q]) => ["-1", 1].forEach((k) => blocks[k].push([p - 2, q + 2, -all, all])));
     if (o.screws) sectionRods(rods, sec).forEach((r) => {
       if (through.includes(r)) return;
-      (r.driven ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0]).forEach((zc) => blocks["-1"].push([r.x - c, r.x + c, zc - c, zc + c]));
+      (r.split ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0]).forEach((zc) => blocks["-1"].push([r.x - c, r.x + c, zc - c, zc + c]));
     });
-    if (driven && driven.x >= sec.x0 && driven.x <= sec.x1) ["-1", 1].forEach((k) => blocks[k].push([driven.x - driven.winBack - 2, driven.x + WINDOW[0] / 2 + 2, -all, all]));
+    rods.filter((r) => r.split).forEach((r) => { if (r.x >= sec.x0 && r.x <= sec.x1) ["-1", 1].forEach((k) => blocks[k].push([r.x - r.winBack - 2, r.x + WINDOW[0] / 2 + 2, -all, all])); });
     if (driven && sec.x0 < driven.x) blocks[1].push([sec.x0 - 1, driven.x, COAX.floor - 1, COAX.floor + COAX.inner + COAX.depth + 1]);
     const onBoom = (L, xf) => L.end - (L.end - xf) * Math.cos((L.ang || 0) * Math.PI / 180);
     if (sec.i === 0 && gauge) {
@@ -8442,7 +8523,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     }
     if (o.screws) {
       const through = sections.flatMap((s) => (s.next ? s.next.through : []));
-      const n = rods.filter((r) => !r.driven && !through.includes(r)).length + (driven && T.drivenScrews ? 2 : 0);
+      const n = rods.filter((r) => !r.split && !through.includes(r)).length + (T.drivenScrews ? 2 * rods.filter((r) => r.split).length : 0);
       L.push("", "SCREWS HOLDING THE RODS", `${n} holes in the boom's back, ${o.pilot} mm, under M3 so that the screw cuts its own thread. Check the size on the coupon first. A screw's tip reaches the rod about ${(plan.sizes.w / 2 - rods[0].hole / 2).toFixed(1)} mm in, so an M3 x 8 stands about 1.5 mm proud when it's tight. Turn it in only until it presses on the rod.`,
         "In the models, a screw at a rod's middle changes nothing, because it sits where the field across the rod is zero. The two on the driven element move the tuning by about 1 MHz. Fit them all before you trim on the VNA, and leave them in.");
     }
@@ -8475,7 +8556,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     if (dip) L.push("  A clip-on ferrite choke rated for UHF, for the coax at the mast");
     if (o.screws) {
       const through = sections.flatMap((s) => (s.next ? s.next.through : []));
-      const n = rods.filter((r) => !r.driven && !through.includes(r)).length + (driven && T.drivenScrews ? 2 : 0);
+      const n = rods.filter((r) => !r.split && !through.includes(r)).length + (T.drivenScrews ? 2 * rods.filter((r) => r.split).length : 0);
       L.push(`  ${n} M3 x 8 screws, steel or stainless, to hold the rods`);
     }
     (MOUNTS[o.mount].hardware || []).forEach((h) => L.push("  " + h));
@@ -11554,6 +11635,178 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   }
 
   YS.BIQUAD_PARTS = { armDesign, layout, marks, alterArm, spreader, tipPath, tunnelPath, build, notes, HEAD, WIN, HOLE, BAR, CLIP };
+})(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * Yagi Studio: the HB9CV (experimental: designed on the computer, not built or swept). The owner's ask, 2026-12-10/11.
+ *
+ * Two rods both fed, a short distance apart, the coax at the front one and a crossed line from there to the rear one (R.
+ * Baumgartner, HB9CV, 1960s): the crossing and the line's length put the rear rod's current about 135 to 225 degrees round
+ * from the front's, so the two add forward and cancel behind, as a Yagi's driven element and reflector do but with both fed.
+ * The beam points toward the front (fed) rod. The rear rod is the longer.
+ *
+ * Measured first (2026-12-11, nec2++ and then this app's solver): the line has to be low impedance, about 50 to 60 ohm. A
+ * two-wire line in air (200 to 300 ohm, as the classic drawings show) gave about 4 dBi and 6 dB F/B, a 50 ohm line about 6.5 dBi
+ * and 15 to 25 dB. So the line is a short piece of RG178 (the owner has it), crossed: its centre conductor to the front rod's
+ * upper half and the rear rod's LOWER half, its braid to the other two. Tuned so, the feed comes out near 50 ohm with no match.
+ *
+ * The model: crooked.js's phasing (design.phasing): each rod solved fed alone gives the antenna's 2 x 2 admittance matrix, and
+ * the line's equations (ideal coax, its loss included) join them. Checked against nec2++'s TL card on thin wire by
+ * tests/hb9cv.js. Not modelled: current on the line's braid outside, the coax's leads in the gaps, the boom's plastic.
+ *
+ * The owner's choices (2026-12-11): include it, though it gains no more than the Moxon; on the tested Yagi boom, both rods
+ * through it as a Yagi's driven element is (two halves into a solder window), the line inside the boom from window to window.
+ * The presets were tuned in this app's solver for the worst of four masts where the mount holds them (none, 25.4, 42, 48.3 mm
+ * steel), as the Moxon, corner reflector, loop Yagi and biquad were (tests/hb9cv_presets.js).
+ *
+ * Millimetres; forward +x along the boom from the rear rod, up +z. A rod's L is tip to tip, its gap in the middle.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const F_REF = 910.525;                        // MHz the presets were tuned at
+  const ROD = { d: 3.175, material: "brass", name: "1/8 in (3.175 mm) brass rod" };
+  const LINE = { name: "RG178", z0: 50, vf: 0.69, loss: 1.4, od: 1.8, lead: 3 };   // the phasing line: ohm, velocity factor, dB/m near 900 MHz, mm across, the most lead each end, mm
+  const GAP = 3;                                // mm: each rod's gap
+  const MAST = { top: 100, length: 1900 };      // mm: the mast's top above the boom, its length (as the Moxon's)
+  /* The rods' lengths, their spacing and the line's length gap to gap, mm, and what they give (written by tests/hb9cv_presets.js). */
+  const PRESETS = /*PRESETS*/{"std":{"Lr":189,"Lf":148.8,"s":35.8,"line":48.4,"gain":6.24,"fb":16,"swrBand":1.26,"swr15":[895,925],"noMast":{"gain":6.36,"fb":15.7,"swrBand":1.25},"worstGain":6.24,"worstFb":15.4,"worstSwr":1.39}}/*END*/;
+
+  const isHb9cv = (d) => !!d && d.kind === "hb9cv";
+
+  /** An HB9CV at the network's frequency, from the preset (scaled by F_REF / f0 if it's another, the rods and line kept). */
+  function make(o) {
+    const p = PRESETS.std, f0 = o.f0 || F_REF, k = F_REF / f0, r1 = (v) => Math.round(v * 10) / 10;
+    const d = {
+      kind: "hb9cv", name: o.name || `HB9CV, ${Math.round(f0)} MHz`, f0,
+      band: o.band || [Math.round(f0 * 0.992 * 1000) / 1000, Math.round(f0 * 1.008 * 1000) / 1000],
+      radio: o.radio, gap: GAP, z0: 50, material: ROD.material, polarization: "vertical", endCap: true, hairpin: null,
+      mast: { on: o.mastD !== 0, d: o.mastD || 42, behind: 0, length: MAST.length },
+      hb9cv: { line: r1(p.line * k), scaledFrom: k === 1 ? null : F_REF },
+      elements: [
+        { role: "rear", type: "reflector", split: true, name: "Rear", x: 0, L: r1(p.Lr * k), d: ROD.d, material: ROD.material },
+        { role: "driven", type: "driven", name: "Front", x: r1(p.s * k), L: r1(p.Lf * k), d: ROD.d, material: ROD.material },
+      ],
+    };
+    d.mast.behind = mastAt(d);
+    return d;
+  }
+
+  /** How far behind the rear rod the mast's middle is: where the mount's clamp holds the boom's tail, as a Yagi's. */
+  function mastAt(design) {
+    return Math.round((YS.mastBehind ? YS.mastBehind(design.mast.d) : 65.9 + (design.mast.d - 25.4) * 0.5) * 10) / 10;
+  }
+
+  /** The design as the solver sees it: two straight rods, the front fed, the line to the rear; the mast. */
+  function toSolver(design) {
+    const els = design.elements.slice().sort((a, b) => a.x - b.x);
+    const s = { f0: design.f0, feed: 1, gap: design.gap, z0: design.z0, material: design.material, endCap: design.endCap,
+      elements: els.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material || ROD.material })),
+      phasing: { to: 0, z0: LINE.z0, vf: LINE.vf, loss: LINE.loss, length: design.hb9cv.line, crossed: true },
+      feedWire: 0, coil: 0, hairpin: null, seriesC: 0, seriesStub: null, boomFace: 0 };
+    if (design.mast && design.mast.on && design.mast.d > 0) {
+      const len = design.mast.length || MAST.length;
+      s.extra = [{ x: els[0].x - design.mast.behind, y: 0, L: len, d: design.mast.d, material: "steel", crook: { shift: MAST.top - len / 2 } }];
+    }
+    return s;
+  }
+
+  /** For the 3D view: the four half rods, the line (crossed, above the middle), the boom and the mast. */
+  function shape(design) {
+    const els = design.elements.slice().sort((a, b) => a.x - b.x), g = design.gap / 2, wires = [];
+    for (const e of els) for (const sg of [1, -1]) wires.push({ pts: [[e.x, 0, sg * g], [e.x, 0, sg * e.L / 2]], d: e.d, driven: e.type === "driven" });
+    const [r, f] = els, up = 4.5;
+    wires.push({ pts: [[r.x, 0, -g], [r.x + 4, 0, up], [f.x - 4, 0, up], [f.x, 0, g]], d: LINE.od, line: true });
+    return { wires, bars: [[[-40, 0, 0], [f.x + 10, 0, 0]]], mast: design.mast && design.mast.on ? { x: r.x - design.mast.behind, y: 0, d: design.mast.d, length: design.mast.length || MAST.length } : null,
+      centre: [(r.x + f.x) / 2, 0] };
+  }
+
+  /** The cut list's rows: each rod's two halves, and the line. */
+  function cutRows(design) {
+    const els = design.elements.slice().sort((a, b) => a.x - b.x), half = (e) => Math.round((e.L - design.gap) / 2 * 10) / 10;
+    const ln = design.hb9cv.line, braid = Math.round((ln - 2 * LINE.lead) * 10) / 10;
+    return els.map((e, i) => ({ role: i ? "driven" : "rear", name: i ? "Front rod" : "Rear rod", count: 2, L: half(e), d: e.d, material: e.material,
+      note: `the two halves of the ${e.L} mm ${i ? "front (fed)" : "rear"} rod, ${design.gap} mm apart in its window` }))
+      .concat([{ role: "line", name: "Phasing line", count: 1, L: ln, d: LINE.od, material: LINE.name,
+        note: `${ln} mm from gap to gap: ${braid} mm of jacket and braid and no more than ${LINE.lead} mm of lead each end, crossed` }]);
+  }
+
+  YS.hb9cv = { F_REF, ROD, LINE, GAP, MAST, PRESETS, isHb9cv, make, mastAt, toSolver, shape, cutRows };
+  YS.kindModels = YS.kindModels || {};
+  YS.kindModels.hb9cv = { toSolver, shape };
+})(typeof self !== "undefined" ? self : globalThis);
+
+/*
+ * Yagi Studio: the HB9CV's printed parts (src/hb9cv.js). EXPERIMENTAL: designed on the computer, not printed.
+ *
+ * The boom is a Yagi Studio boom made by parts.js (the tested boom: its holes, screws, coax tunnel and tail, so every mount
+ * fits), with both rods split: each in two halves meeting in its own solder window, as a Yagi's driven element's do (parts.js
+ * `split`), each window with the standard cap. The coax comes up the tunnel into the front window, as on a Yagi. The phasing
+ * line, RG178, lies in a channel along the boom from window to window, above the tunnel's way in (the tunnel enters the front
+ * window level at its middle), and crosses over inside the rear window: its centre conductor goes to the front rod's upper
+ * half and the rear rod's lower half.
+ *
+ * Frame: the boom's, as parts.js builds it.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS || (root.YS = {});
+
+  const CHANNEL = { z: 4.5, y: 0.4, d: 2.6 };   // the line's channel: its height above the boom's middle, across (as the tunnel's), mm across (RG178 is 1.8)
+
+  /** The boom as parts.js wants it: a Yagi along x, both rods split, the mast where the design has it. */
+  function boomDesign(design) {
+    const els = design.elements.slice().sort((a, b) => a.x - b.x);
+    const d = YS.makeDesign({ name: design.name, f0: design.f0, band: design.band, gap: design.gap, polarization: "vertical", hairpin: null, screws: design.screws,
+      elements: els.map((e) => ({ type: e.type, x: e.x, L: e.L, d: e.d, material: e.material })), mast: Object.assign({}, design.mast, { on: true }) });
+    d.elements.forEach((e) => { if (e.type !== "driven") e.split = true; });
+    // nothing ahead of the front rod to taper over, so a level bar as tall as the tail, as a two-beam hub's: each half passes
+    // through about 12 mm of plastic and has room for its screws
+    d.levelHub = true;
+    d.boomText = "";
+    return d;
+  }
+
+  /** The line's channel, from inside the rear window to inside the front one, on the piece holding both. */
+  function alterBoom(K, solid, sec, plan) {
+    const rods = plan.rods.filter((r) => r.split);
+    if (rods.length < 2) return solid;
+    const [a, b] = rods.slice().sort((p, q) => p.x - q.x);
+    if (!(a.x >= sec.x0 && b.x <= sec.x1)) return solid;
+    return K.cut(solid, [K.cylX(a.x, CHANNEL.y, CHANNEL.z, CHANNEL.d, b.x - a.x)]);
+  }
+
+  /** The parts. opts: the 3D print tab's options. */
+  function build(wasm, design, opts) {
+    const boom = boomDesign(design), o0 = opts || {};
+    const o = Object.assign({}, o0, { gauge: false, notches: false });
+    o.alter = (K, solid, sec, plan) => alterBoom(K, solid, sec, plan);
+    const R = YS.buildParts(wasm, boom, o);
+    R.parts.forEach((p) => { if (p.id === "window_cap") { p.name = "Solder window cap (print two)"; p.print += " Print two: one for each rod's window."; } });
+    R.warnings = (R.plan.warnings || []).filter((w) => !/gauge|notches/.test(w));
+    R.warnings.push("The boom's plastic round the rods, the coax's leads in the gaps and any current on the line's braid aren't in the model; they move the tuning a little. Sweep it and trim the front rod's tips (see the notes).");
+    return R;
+  }
+
+  /** Notes to keep with the files. */
+  function notes(design, R) {
+    const H = YS.hb9cv, rows = H.cutRows(design), L = [], line = rows.find((r) => r.role === "line");
+    L.push(`${design.name}: an HB9CV. EXPERIMENTAL: NOT YET PRINTED, BUILT OR SWEPT.`, "");
+    L.push("Parts:");
+    R.parts.forEach((p) => L.push(`- ${p.name}: ${p.size ? p.size.map((v) => v.toFixed(0)).join(" x ") + " mm. " : ""}${p.print}`));
+    L.push("", "Cut:");
+    rows.forEach((r) => L.push(r.role === "line" ? `- ${r.name}: 1 x ${r.L.toFixed(1)} mm of ${H.LINE.name} (${r.note}).` : `- ${r.name}: 2 x ${r.L.toFixed(1)} mm of ${H.ROD.name} (${r.note}).`));
+    L.push("", "Assembly:",
+      `1. The rods: push each rod's upper half down into its window from the top and the lower half up from below, ${design.gap} mm apart in the window, as a Yagi's driven element. Tighten their screws.`,
+      `2. The phasing line: strip ${line ? (H.LINE.lead).toFixed(0) : 3} mm of lead at each end, no more. Lay it in the channel between the windows. At the FRONT window: centre conductor to the upper half, braid to the lower half. At the REAR window it crosses: centre conductor to the LOWER half, braid to the upper half. That crossing is what makes the beam point forward; uncrossed it points backward and much weaker.`,
+      "3. The feed: thread the coax up the tunnel into the front window, and solder it to the same two terminals as the line: centre to the upper half, braid to the lower half, with a ferrite choke on the coax where it leaves the boom. No match.",
+      "4. Sweep at the connector before sealing. Then seal both windows with their caps on neutral cure silicone.",
+      "", "Tuning: the front rod sets where the SWR valley falls. If it's low in frequency, trim the front rod's two tips equally, 0.5 mm at a time. The rear rod and the line set the front to back: leave them as cut unless the pattern is wrong. If the beam seems to point backward, the line isn't crossed.");
+    return L.join("\n");
+  }
+
+  YS.HB9CV_PARTS = { boomDesign, alterBoom, build, notes, CHANNEL };
 })(typeof self !== "undefined" ? self : globalThis);
 
 /*
@@ -19057,6 +19310,118 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         : "The arm runs from the same tail as every Yagi Studio boom, so the same mounts fit, through a post at the reflector's middle, to the feed at its tip. The posts hold the rails, which hold the reflector's rods; a spreader holds the diamonds' far tips."),
       build: (wasm, design, opts) => YS.BIQUAD_PARTS.build(wasm, design, opts),
       notes: (design, R) => YS.BIQUAD_PARTS.notes(design, R) },
+  });
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
+ * Yagi Studio app: the HB9CV's path through the tabs (src/hb9cv.js, src/hb9cv-parts.js). EXPERIMENTAL: designed and checked on
+ * the computer, not built or swept (the owner's ask, 2026-12-11: in the experimental zone until one is built). Its screens are
+ * made by src/app-kinds.js from what's here.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS, A = YS.app, S = A.S;
+  const { $, esc } = A;
+  const H = () => YS.hb9cv;
+  const fmt = (v, d) => (v == null || !isFinite(v) ? "–" : (+v).toFixed(d));
+
+  /** New design: the HB9CV at the chosen network's frequency. */
+  A.newHb9cv = (radio) => {
+    A.loadDesign(YS.makeDesign(H().make({ f0: radio.f, radio })), true);
+    A.go("design");
+  };
+  const V = A.addKind({ kind: "hb9cv", name: "HB9CV", what: "a two-rod beam, both rods fed, about 6.3 dBi", prefix: "hc", solve: { quality: "draft", points: 41 },
+    test: (d) => !!(YS.hb9cv && YS.hb9cv.isHb9cv(d)),
+    card: { title: "An HB9CV", text: "A small beam of two straight 1/8 in brass rods 36 mm apart on the tested boom, both fed: the coax at the front one and a short crossed piece of RG178 to the rear one. About 6.3 dBi with no match. It gains no more than the Moxon, but its rods are straight.", start: A.newHb9cv } });
+
+  function remake(change) {
+    const d = S.design, o = Object.assign({ f0: d.f0, band: d.band, radio: d.radio, mastD: d.mast.on ? d.mast.d : 0 }, change);
+    const made = YS.makeDesign(H().make(o));
+    made.tune = d.tune;
+    A.loadDesign(made, true);
+  }
+  const rear = () => S.design.elements.find((e) => e.type !== "driven"), front = () => S.design.elements.find((e) => e.type === "driven");
+  const SIZES = [["Lr", "Rear rod, tip to tip"], ["Lf", "Front rod, tip to tip"], ["s", "Rods apart"], ["line", "Line, gap to gap"]];
+  const getSize = (k) => (k === "Lr" ? rear().L : k === "Lf" ? front().L : k === "s" ? front().x - rear().x : S.design.hb9cv.line);
+  function setSize(k, v) {
+    const r = Math.round(v * 10) / 10;
+    if (k === "Lr") rear().L = r; else if (k === "Lf") front().L = r; else if (k === "s") front().x = rear().x + r; else S.design.hb9cv.line = r;
+    A.commit(); A.designChanged(true);
+  }
+  const tuned = () => YS.makeDesign(H().make({ f0: S.design.f0 }));
+
+  /* From the side: the boom, the two rods standing up through it, the line between their windows, the mast behind. */
+  function drawPlan(svg) {
+    const d = S.design, T = YS.tokens(), r = rear(), f = front(), mastX = d.mast.on ? r.x - d.mast.behind : null, pad = 24;
+    const x0 = Math.min(r.x - 50, mastX == null ? r.x - 50 : mastX - d.mast.d / 2) - pad, x1 = f.x + 70, top = r.L / 2 + 20;
+    svg.setAttribute("viewBox", `${x0} ${-top} ${x1 - x0} ${2 * top}`);
+    const fs = Math.max(8, (x1 - x0) / 30), lab = (txt, x, y, anchor) => `<text x="${x}" y="${y}" font-size="${fs.toFixed(1)}" fill="${T.ink2}" font-family="${T.sans}" text-anchor="${anchor || "middle"}">${txt}</text>`;
+    let out = "";
+    if (mastX != null) out += `<rect x="${mastX - d.mast.d / 2}" y="${-top}" width="${d.mast.d}" height="${2 * top}" fill="${T.pin}" opacity="0.35"><title>${fmt(d.mast.d, 1)} mm metal mast, ${fmt(d.mast.behind, 0)} mm behind the rear rod</title></rect>`;
+    out += `<rect x="${r.x - 50}" y="-8" width="${f.x - r.x + 60}" height="16" rx="2" fill="${T.axis}" opacity="0.45"><title>The boom, its tail on the left for the mount</title></rect>`;
+    [r, f].forEach((e) => {
+      const col = e.type === "driven" ? T.s2 : T.s1, g = d.gap / 2;
+      for (const sg of [1, -1]) out += `<line x1="${e.x}" y1="${-sg * g}" x2="${e.x}" y2="${-sg * e.L / 2}" stroke="${col}" stroke-width="${Math.max(e.d, 2.5)}"><title>${e.type === "driven" ? "Front rod (fed)" : "Rear rod"}: ${fmt(e.L, 1)} mm tip to tip, cut in two at its window</title></line>`;
+      out += lab(fmt(e.L, 1), e.x, -e.L / 2 - fs * 0.6);
+    });
+    out += `<path d="M ${r.x} 1.5 L ${r.x + 4} -4.5 L ${f.x - 4} -4.5 L ${f.x} -1.5" fill="none" stroke="${T.s3 || T.ink2}" stroke-width="1.8"><title>The RG178 phasing line, ${fmt(d.hb9cv.line, 1)} mm gap to gap, crossed at the rear rod</title></path>`;
+    out += lab(fmt(f.x - r.x, 1), (r.x + f.x) / 2, 8 + fs * 1.3);
+    out += lab("forward →", x1 - 4, top - 6, "end");
+    svg.innerHTML = out;
+    return `Two rods ${fmt(f.x - r.x, 1)} mm apart, the front one fed; a ${fmt(d.hb9cv.line, 1)} mm crossed RG178 line joins them.`;
+  }
+
+  function cutHtml() {
+    const d = S.design, rows = H().cutRows(d), line = rows.find((r) => r.role === "line");
+    return `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm.</span></div>
+      <table class="tbl"><thead><tr><th>Cut</th><th>Length</th><th>Of</th><th>For</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><td>${r.count} ×</td><td><b>${fmt(r.L, 1)} mm</b></td><td>${esc(r.role === "line" ? H().LINE.name + " coax" : H().ROD.name)}</td><td>${esc(r.name)}: ${esc(r.note)}</td></tr>`).join("")}
+      </tbody></table>
+      <p><b>The rods.</b> Each rod is two halves pushed into its own solder window, the upper from the top and the lower from below, ${fmt(d.gap, 0)} mm apart there, as a Yagi's driven element is.</p>
+      <p><b>The phasing line</b> is ${fmt(line.L, 1)} mm of RG178 from gap to gap, in the channel between the two windows. Strip no more than ${H().LINE.lead} mm of lead at each end. At the front window, its centre conductor to the upper half and its braid to the lower half. <b>At the rear window it crosses:</b> centre conductor to the lower half, braid to the upper. Uncrossed, the beam points backward and much weaker.</p>
+      <p><b>The feed.</b> The coax comes up the tunnel into the front window and goes to the same two terminals as the line: centre to the upper half, braid to the lower, with a ferrite choke where it leaves the boom. No match.</p>
+      <p class="note">Tuning: sweep it with the NanoVNA at the connector before sealing the windows. The front rod sets where the SWR valley falls: if it's low, trim the front rod's two tips equally, 0.5 mm at a time. The rear rod and the line set the front to back; leave them unless the pattern is wrong.</p>`;
+  }
+  function cutText() {
+    const d = S.design, rows = H().cutRows(d);
+    return [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `HB9CV, ${fmt(d.f0, 3)} MHz: two rods of ${H().ROD.name}, both cut in two, ${fmt(front().x - rear().x, 1)} mm apart.`, "",
+      ...rows.map((r) => `${r.name.padEnd(13)} ${r.count} x ${r.L.toFixed(1)} mm (${r.note})`), "",
+      "Line: front window, centre to the upper half; rear window CROSSED, centre to the lower half.",
+      "Feed: coax up the tunnel to the front window, centre to the upper half, with a ferrite choke. No match."].join("\n");
+  }
+
+  const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pole", "Painter pole"], ["tripod", "Camera tripod"], ["none", "None"]];
+  A.kindScreens(V, {
+    p: "hc", title: "HB9CV", noun: "an HB9CV", block: "hb9cv",
+    controls: () => `<label class="row">Mast <select id="hc-mast">${A.MAST_CHOICES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>`,
+    bind() {
+      $("#hc-mast").onchange = (e) => {
+        const v = +e.target.value;
+        if (!v) S.design.mast.on = false; else { S.design.mast.on = true; S.design.mast.d = v; S.design.mast.behind = H().mastAt(S.design); }
+        A.commit(); A.designChanged(true);
+      };
+    },
+    sync() { $("#hc-mast").value = String(S.design.mast.on ? S.design.mast.d : 0); },
+    what() {
+      const d = S.design, p = H().PRESETS.std;
+      return `Two straight rods of ${H().ROD.name} on the tested boom, both fed through a crossed RG178 line. Tuned at 910.525 MHz for the worst of no mast and 25, 42 and 48 mm steel masts behind it: about ${fmt(p.worstGain, 1)} dBi (${fmt(p.worstGain - 2.15, 1)} dBd), F/B ${fmt(p.worstFb, 0)} dB or more, SWR ${fmt(p.worstSwr, 2)} or better over the band and 4.6 MHz past each end, with no match.`
+        + (d.hb9cv.scaledFrom ? ` This one is scaled to ${fmt(d.f0, 3)} MHz from those sizes, which is close but not tuned.` : "");
+    },
+    plan: { id: "plan", title: "From the side", aria: "The antenna from the side: the boom, the two rods and the line between them", draw: drawPlan },
+    sizes: { note: "Mm. Change one to see what a build error does.",
+      list: SIZES.map(([k, n]) => [k, n, { min: k === "s" ? 10 : 20, max: 400, decimals: 1 }]), get: getSize, set: setSize, reset: () => remake({}),
+      off: () => { const t = tuned(), d = S.design, tr = t.elements.find((e) => e.type !== "driven"), tf = t.elements.find((e) => e.type === "driven");
+        return Math.abs(rear().L - tr.L) > 0.01 || Math.abs(front().L - tf.L) > 0.01 || Math.abs(front().x - rear().x - (tf.x - tr.x)) > 0.01 || Math.abs(d.hb9cv.line - t.hb9cv.line) > 0.01; } },
+    rods: () => "<thead><tr><th>Cut</th><th>Length</th><th>Of</th><th></th></tr></thead><tbody>" +
+      H().cutRows(S.design).map((r) => `<tr><td>${esc(r.name)}</td><td><b>${r.count} × ${fmt(r.L, 1)} mm</b></td><td>${esc(r.role === "line" ? H().LINE.name : H().ROD.name)}</td><td class="note">${esc(r.note)}</td></tr>`).join("") + "</tbody>",
+    feed: () => "The coax goes to the front rod's gap, centre to the upper half, with a ferrite choke where it leaves the boom. The RG178 line goes from there to the rear rod, crossed. No match: it feeds near 50 ohm.",
+    patternNote: "Forward at 0° (toward the fed rod), the rear rod's side at 180°.",
+    notYet: "This tab is written around a Yagi with one fed rod. The Design tab shows how the antenna does, and its sizes take what you measure. To tune one: sweep it with the NanoVNA at the connector; the front rod sets where the valley falls.",
+    cut: { title: "Cut list and assembly", html: cutHtml, text: cutText },
+    print: { mounts: MOUNTS, first: "Not printed yet. Print the hole test coupon first and check your rod in it.",
+      what: () => "A Yagi Studio boom with both rods split in their own solder windows, a channel between the windows for the RG178 line, the coax tunnel to the front window and the same tail as every boom, so the same mounts fit; and two window caps.",
+      build: (wasm, design, opts) => YS.HB9CV_PARTS.build(wasm, design, opts),
+      notes: (design, R) => YS.HB9CV_PARTS.notes(design, R) },
   });
 })(typeof globalThis !== "undefined" ? globalThis : this);
 

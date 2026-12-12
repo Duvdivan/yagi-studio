@@ -229,7 +229,9 @@
     const pin = design.hairpin && design.hairpin.length > 0 ? design.hairpin.length : 0;
     const stub = design.seriesStub && design.seriesStub.length > 0 ? design.seriesStub.length : 0;
     return sorted.map((e) => ({ x: e.x - x0, d: e.d, L: e.L, name: e.name, driven: e.type === "driven", hole: e.d + fit, material: e.material || design.material,
-      winBack: e.type === "driven" ? Math.max(WINDOW[0] / 2, pin ? pin + PIN_ROOM : 0, stub ? stub + STUB_ROOM : 0) : 0 }));
+      // split: in two halves meeting in a solder window, as the driven element is (an HB9CV's rear rod too, src/hb9cv.js)
+      split: e.type === "driven" || !!e.split,
+      winBack: e.type === "driven" ? Math.max(WINDOW[0] / 2, pin ? pin + PIN_ROOM : 0, stub ? stub + STUB_ROOM : 0) : e.split ? WINDOW[0] / 2 : 0 }));
   }
   /** A vertical dipole's arm: from a reflector's place to the dipole, so that it stands mast.behind from the mast's middle in the clamp. */
   function armOf(design) {
@@ -398,14 +400,15 @@
     // coax's tunnel, which open on that side, are. A point (x, z) of the boom's +y face is (flat(x), up(x, z)) there.
     const up = (x, z) => top - (taper.hz(x) + z), boxes0 = [];
     if (under) {
-      const d = rods.find((r) => r.driven);
-      if (d && d.x >= section.x0 && d.x <= section.x1) boxes0.push([flat(d.x - d.winBack - 2), flat(d.x + Math.max(WINDOW[0] / 2, 6) + 2), up(d.x, taper.win / 2 + 1), up(d.x, -taper.win / 2 - 1)]);
+      rods.filter((r) => r.split).forEach((d) => {
+        if (d.x >= section.x0 && d.x <= section.x1) boxes0.push([flat(d.x - d.winBack - 2), flat(d.x + Math.max(WINDOW[0] / 2, 6) + 2), up(d.x, taper.win / 2 + 1), up(d.x, -taper.win / 2 - 1)]);
+      });
     }
     if (screws && !under) {
       const through = section.next ? section.next.through : [];
       sectionRods(rods, section).forEach((r) => {
         if (through.includes(r)) return;
-        (r.driven ? (taper.drivenScrews ? [-taper.zs, taper.zs] : []) : [0]).forEach((zc) => heads.push([flat(r.x), top - (taper.hz(r.x) - zc)]));
+        (r.split ? (taper.drivenScrews ? [-taper.zs, taper.zs] : []) : [0]).forEach((zc) => heads.push([flat(r.x), top - (taper.hz(r.x) - zc)]));
       });
     }
     // and so are the rods' lengths, in the level layout too
@@ -479,16 +482,16 @@
       const a = sec.prev ? sec.prev.t + JOINT.down[1] + 1 : MOUTH + 1, b = sec.next ? sec.next.t - JOINT.flare[0] - 1 : sec.x1 - (roundEnd(sec, rods) ? END_R + 0.5 : 1);
       const hz = (x) => (sec.i === 0 && T.m ? T.hz(x) : sizes.h / 2);
       sectionRods(rods, sec).forEach((r) => {
-        const text = (r.driven ? (r.L + (allowance || 0) - (design.gap || 0)) / 2 : r.L).toFixed(1);
+        const text = (r.split ? (r.L + (r.driven ? allowance || 0 : 0) - (design.gap || 0)) / 2 : r.L).toFixed(1);
         // the driven element's labels sit between its screws, so they shrink if those are close to the middle
-        const room = r.driven ? (screws && T.drivenScrews && sec.i === 0 ? T.zs - under : hz(r.x) - 1.2) - 1.5 : hz(r.x) - 1.2 - under;
+        const room = r.split ? (screws && T.drivenScrews && sec.i === 0 ? T.zs - under : hz(r.x) - 1.2) - 1.5 : hz(r.x) - 1.2 - under;
         const k = Math.min(ROD_TEXT.k, room / 5), H = 5 * k, pitch = 4.4 * k, W = textWidth(text, k, pitch);
         // centred on the rod, or slid along to keep off a joint or the socket's mouth, as long as it still reaches the rod
         const x = Math.min(Math.max(r.x, a + W / 2), b - W / 2);
         if (k < 0.5 || b - a < W || Math.abs(x - r.x) > W / 2 - 1) return;
         if (keepOut(design, rods).some(([p, q]) => x + W / 2 > p - 1 && x - W / 2 < q + 1)) return;
-        const z0s = r.driven ? [1.5, -1.5 - H] : [-under - H];      // the halves' two well apart, so their points don't read as a colon
-        z0s.forEach((z0) => out.push({ sec: sec.i, rod: r.name, driven: r.driven, x, z0, text, k, pitch, W, H }));
+        const z0s = r.split ? [1.5, -1.5 - H] : [-under - H];      // the halves' two well apart, so their points don't read as a colon
+        z0s.forEach((z0) => out.push({ sec: sec.i, rod: r.name, driven: r.split, x, z0, text, k, pitch, W, H }));
       });
     });
     rods.forEach((r) => { if (!out.some((l) => l.rod === r.name)) missed.push(r.name); });
@@ -506,7 +509,7 @@
     // gripping its halves, and a notch would cut into it (the owner's catch, 2026-11-06). Rods are placed in the gauge's level
     // layout, as the notches are.
     const flat = (x) => gauge.end - (gauge.end - x) / Math.cos((gauge.ang || 0) * Math.PI / 180);
-    const keep = rods.map((r) => { const c = flat(r.x), half = r.driven ? WINDOW[0] / 2 + NOTCH_CLEAR_DRIVEN : r.hole / 2 + NOTCH_CLEAR; return [c - (r.driven ? r.winBack + NOTCH_CLEAR_DRIVEN : half), c + half]; });
+    const keep = rods.map((r) => { const c = flat(r.x), half = r.split ? WINDOW[0] / 2 + NOTCH_CLEAR_DRIVEN : r.hole / 2 + NOTCH_CLEAR; return [c - (r.split ? r.winBack + NOTCH_CLEAR_DRIVEN : half), c + half]; });
     const hit = (a, b) => keep.some(([c0, c1]) => a < c1 && b > c0);      // the gauge's names are on the side, out of their way
     // from and to are the inner walls, CAL_SPAN apart; each notch lies outside them
     const lo = gauge.stop + w, hi = gauge.end - CAL_SPAN - w - 2;
@@ -777,7 +780,7 @@
       cuts.push(K.prism(k > 0 ? pts : pts.slice().reverse(), -zz, zz));
     });
     const driven = rods.find((r) => r.driven);
-    if (driven && driven.x >= sec.x0 && driven.x <= sec.x1) cuts.push(K.box(driven.x - driven.winBack, driven.x + WINDOW[0] / 2, -2, y + 1, -T.win / 2, T.win / 2));
+    rods.filter((r) => r.split).forEach((r) => { if (r.x >= sec.x0 && r.x <= sec.x1) cuts.push(K.box(r.x - r.winBack, r.x + WINDOW[0] / 2, -2, y + 1, -T.win / 2, T.win / 2)); });
     // the coax: down through the tunnel from the window and out of the bottom face, on whichever piece holds the driven element;
     // where no tunnel fits, the old open groove back along the coax's face on every piece it reaches, outside at a joint
     if (sizes.tunnel) { if (driven && driven.x >= sec.x0 && driven.x <= b) cuts.push(coaxTunnel(K, sizes.tunnel, T)); }
@@ -796,7 +799,7 @@
       const through = sec.next ? sec.next.through : [];
       sectionRods(rods, sec).forEach((r) => {
         if (through.includes(r)) return;
-        const at = r.driven ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0];
+        const at = r.split ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0];
         const face = sec.prev && r.x > sec.prev.t && r.x < sec.prev.t + JOINT.down[1] ? outerY(J, sec.prev.t, r.x) : y;
         at.forEach((zc) => {
           cuts.push(...screwHole(K, r, zc, face, opts.pilot));
@@ -886,9 +889,9 @@
     (o.keepOut || []).forEach(([p, q]) => ["-1", 1].forEach((k) => blocks[k].push([p - 2, q + 2, -all, all])));
     if (o.screws) sectionRods(rods, sec).forEach((r) => {
       if (through.includes(r)) return;
-      (r.driven ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0]).forEach((zc) => blocks["-1"].push([r.x - c, r.x + c, zc - c, zc + c]));
+      (r.split ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0]).forEach((zc) => blocks["-1"].push([r.x - c, r.x + c, zc - c, zc + c]));
     });
-    if (driven && driven.x >= sec.x0 && driven.x <= sec.x1) ["-1", 1].forEach((k) => blocks[k].push([driven.x - driven.winBack - 2, driven.x + WINDOW[0] / 2 + 2, -all, all]));
+    rods.filter((r) => r.split).forEach((r) => { if (r.x >= sec.x0 && r.x <= sec.x1) ["-1", 1].forEach((k) => blocks[k].push([r.x - r.winBack - 2, r.x + WINDOW[0] / 2 + 2, -all, all])); });
     if (driven && sec.x0 < driven.x) blocks[1].push([sec.x0 - 1, driven.x, COAX.floor - 1, COAX.floor + COAX.inner + COAX.depth + 1]);
     const onBoom = (L, xf) => L.end - (L.end - xf) * Math.cos((L.ang || 0) * Math.PI / 180);
     if (sec.i === 0 && gauge) {
@@ -1635,7 +1638,7 @@
     }
     if (o.screws) {
       const through = sections.flatMap((s) => (s.next ? s.next.through : []));
-      const n = rods.filter((r) => !r.driven && !through.includes(r)).length + (driven && T.drivenScrews ? 2 : 0);
+      const n = rods.filter((r) => !r.split && !through.includes(r)).length + (T.drivenScrews ? 2 * rods.filter((r) => r.split).length : 0);
       L.push("", "SCREWS HOLDING THE RODS", `${n} holes in the boom's back, ${o.pilot} mm, under M3 so that the screw cuts its own thread. Check the size on the coupon first. A screw's tip reaches the rod about ${(plan.sizes.w / 2 - rods[0].hole / 2).toFixed(1)} mm in, so an M3 x 8 stands about 1.5 mm proud when it's tight. Turn it in only until it presses on the rod.`,
         "In the models, a screw at a rod's middle changes nothing, because it sits where the field across the rod is zero. The two on the driven element move the tuning by about 1 MHz. Fit them all before you trim on the VNA, and leave them in.");
     }
@@ -1668,7 +1671,7 @@
     if (dip) L.push("  A clip-on ferrite choke rated for UHF, for the coax at the mast");
     if (o.screws) {
       const through = sections.flatMap((s) => (s.next ? s.next.through : []));
-      const n = rods.filter((r) => !r.driven && !through.includes(r)).length + (driven && T.drivenScrews ? 2 : 0);
+      const n = rods.filter((r) => !r.split && !through.includes(r)).length + (T.drivenScrews ? 2 * rods.filter((r) => r.split).length : 0);
       L.push(`  ${n} M3 x 8 screws, steel or stainless, to hold the rods`);
     }
     (MOUNTS[o.mount].hardware || []).forEach((h) => L.push("  " + h));

@@ -170,7 +170,7 @@
     return list.map((e, i) => {
       const a = e.d / 2;
       const L0 = e.L + 2 * cap * a;                // flat-ended rods act longer than open tubes
-      const g = i === design.feed ? gap : 0;
+      const g = i === design.feed || (design.phasing && i === design.phasing.to) ? gap : 0;   // an HB9CV's rear rod is split and fed too (crooked.js)
       const m = o.counts && o.counts[i] ? o.counts[i] : meshCount(L0 / 2, a, lam0, g, q);
       const sigma = e.sigma !== undefined ? e.sigma : (MATERIALS[e.material] || MATERIALS[design.material] || MATERIALS.aluminium).sigma;
       const z = meshNodes(L0 / 2, a, lam0, g, m);
@@ -722,7 +722,7 @@
   /** Whether a design needs the general solver (crooked.js). */
   function isCrooked(design) {
     // a mast that stops near the boom instead of running as far above it as below (src/twobeam.js) is a shifted rod too
-    return design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
+    return !!design.phasing || design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
   }
 
   /** Runs a list of frequencies on a design. */

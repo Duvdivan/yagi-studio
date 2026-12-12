@@ -150,6 +150,9 @@ node tests/loopyagi_presets.js [2..8 ...]  # tune loop Yagi presets again (hours
 node tests/biquad.js         # the biquad: the solver against nec2++ with the real feed junction, its presets, its parts' fit
 node tests/biquad_tab.js chrome    # the biquad through the tabs
 node tests/biquad_presets.js [big-flat|big-upright|small-flat|small-upright]   # tune a biquad preset again, writing src/biquad.js
+node tests/hb9cv.js          # the HB9CV: its phasing line against nec2++'s TL card, its preset, its parts' fit
+node tests/hb9cv_tab.js chrome     # the HB9CV through the tabs
+node tests/hb9cv_presets.js        # tune the HB9CV's preset again, writing src/hb9cv.js
 MAST=42 node tests/twobeam_tune.js preset 90 bis+yel out.json   # tune a two-beam preset again; tests/twobeam_presets.js writes the figures
 node tests/web_app.js chrome # the installable web app; the file says how to serve it, and webkit is the other choice
 node tests/quick_tab.js      # Quick Build in the web app (served as for web_app.js): the welcome, both antennas, photos, files, phone size
@@ -181,6 +184,9 @@ python serve.py              # optional: adds a "Check with nec2++" button at ht
   reflector of 1/8 in rods, two sizes; each diamond a closed `fold.path` loop, both fed alike (`design.feeds`), their shared
   feed stub two touching thin wires (`fold.runA`). Two ways into the arm: flat (the arm's front turns flat and wider round the
   window) or down through its holes. The corner reflector's post and rails, laid flat (`CORNER_PARTS.layoutOf`), and a spreader.
+- `hb9cv.js`, `hb9cv-parts.js`, `app-hb9cv.js`: the HB9CV (experimental): two straight 1/8 in rods, both fed, the coax at the
+  front one and a crossed RG178 line to the rear one (`crooked.js`'s `design.phasing`: each rod solved fed alone, the line's
+  equations joining them). On the Yagi boom, level (`levelHub`), both rods split in their own windows (`parts.js` `split`).
 - `charts.js`, `view3d.js`, `layout2d.js`: drawing, with no libraries.
 - `app-*.js`, `body.html`, `style.css`: the interface.
 - `android-shim.js`: what a WebView lacks, in the Android app's page only. `../android/` is the app around it.

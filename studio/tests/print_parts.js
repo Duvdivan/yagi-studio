@@ -60,6 +60,11 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
 
   console.log("\n2. The DuvYagi's boom: the taper, the window, the tail, the gauge along the slope, the label and the screws");
   const PARTS = YS.PARTS, MOUTH = PARTS.MOUTH, REAR = PARTS.REAR;
+  // every preset the owner's bed takes whole keeps every gauge mark's name, screws or not: a mark over a screw's head steps round it
+  for (const k of ["duvyagi", "duvyagi8", "gcarc", "eu868", "ism915"]) for (const screws of [true, false]) {
+    const G = YS.planParts(YS.PRESETS[k](), { mount: "mast", bed: BED, screws }).gauge;
+    truth(`${k}, ${screws ? "with" : "no"} screws: every gauge mark has its name`, G.fits && !G.unlabelled.length, G.unlabelled.join(", ") || G.marks.map((m) => m.label + (m.elbow ? " (round a screw)" : "")).join(" "));
+  }
   const full = YS.buildParts(wasm, duv, { mount: "mast", bed: BED, screws: true }), rear = by(full, "boom_rear"), g = full.plan.gauge, n = full.plan.notches;
   // the same parts left where they sit on the antenna: x along the boom from the reflector, y across, z along the rods
   const here = YS.buildParts(wasm, duv, { mount: "mast", bed: BED, screws: true, inPlace: true });

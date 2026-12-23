@@ -64,6 +64,7 @@
   const GAUGE_LENGTHS = false;     // each gauge name's rod length under it: off, names only (the owner, 2026-11-30: too much text on the side)
   const LINE_GAP = 1.5;         // mm between a gauge name and its length under it
   const SHORT_COST = 40;           // what leaving a gauge name's length off costs its placement, as mm moved: names move up to that far in all to keep it
+  const ELBOW = 1.0;               // mm under the top's edge: where a gauge mark over a screw's head turns along to step round it
   const NAME_GAP = 4.5;            // mm between the gauge's names on the side, well over the 1.4 between letters, so that R and D1 don't read as RD1
   const PIN_NUT = { flats: 5.6, height: 3.6, top: 4.4, shoulder: 1.2, foot: 1 };   // the bulge for the pin's nut, mm: recess across flats, height, flat top's radius, and the rounding of its shoulder and foot
   const SOFT = { edge: 2.5, rim: 1, block: 4, blockRim: 1.5 };   // rounded outside edges, mm: a socket's long edges and open end, and a block's
@@ -170,6 +171,11 @@
       shear: (m, ax, ay) => keep(m.transform([1, 0, 0, 0, 0, 1, 0, 0, ax, ay, 1, 0, 0, 0, 0, 1])),
       /* Its separate solids. */
       pieces: (m) => m.decompose().map(keep),
+      /* Without the crumbs (under 2 mm3) a cut can leave loose, which a printer would drop: the 2 m starter's joints left two 0.3 mm3 ones. */
+      tidy: (m) => {
+        const q = m.decompose().map(keep), big = q.filter((a) => Math.abs(a.volume()) > 2);
+        return big.length === q.length || q.some((a) => a.volume() < 0) ? m : keep(Manifold.union(big));
+      },
       word: (...a) => wordOf(K, ...a),
       /* A box along x with its long edges rounded, and its far end's edge too, by the convex hull of its outline at each height. */
       rbox: (x0, x1, y0, y1, z0, z1, edge, rim) => {
@@ -210,7 +216,7 @@
       place: (m, turn, scale) => {
         const t = turn ? K.turn(m, turn) : m, b = t.boundingBox();
         const s = keep(keep(keep(t.translate([-b.min[0], -b.min[1], -b.min[2]])).scale([scale, scale, 1])).simplify(0.001));   // no slivers too thin for an STL's numbers
-        return s;
+        return K.tidy(s);
       },
       mesh: (m) => {
         const g = m.getMesh(), n = g.numProp, v = g.vertProperties, tv = g.triVerts, t = [];
@@ -429,7 +435,22 @@
     const lineClear = (x0, z0, x1, z1) => { if (!heads.length && !boxes.length) return true; const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.3) + 1; for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n; if (!clear(x - TICK, x + TICK, z - TICK, z + TICK)) return false; } return true; };
     // the far edge of the side, in the layout: the bottom face, or under the boom its top, which the names mustn't run off
     const edge = (x) => (under ? top - (taper.hz(x) + taper.zt(x)) : top - 2 * taper.hz(x));
-    const fitsAt = (m, lx, f) => inRange(f, lx) && rowTop - f.tall > Math.max(edge(lx - f.width / 2), edge(lx + f.width / 2)) + 1 && clear(lx - f.width / 2, lx + f.width / 2, rowTop - f.tall, rowTop) && lineClear(m.x, top, m.x, top - tick) && lineClear(m.x, top - tick, lx, rowTop + 0.8);
+    // Where a mark stands right over a screw's head, its line down the side would run into the head's hole. Then it stops short, just
+    // under the top's edge (ELBOW), runs along there past the head, and slants down to its name from there (2026-12-23: with the rods
+    // 10 mm further out, the DuvYagi's R mark came over its driven element's upper screw, and lost its name).
+    const elbowFor = (m, lx) => {
+      const z = top - ELBOW, over = heads.filter(([hx, hz]) => Math.abs(m.x - hx) < c + TICK && z - hz < c + TICK);
+      if (!over.length || lx === m.x) return null;
+      const sg = Math.sign(lx - m.x), ex = sg > 0 ? Math.max(...over.map(([hx]) => hx + c + TICK + 0.1)) : Math.min(...over.map(([hx]) => hx - c - TICK - 0.1));
+      // the plastic left between the run's lower edge and the head's hole, and nothing else in its way
+      if (over.some(([, hz]) => z - TICK / 2 - (hz + SCREW.head / 2) < 0.6) || (lx - ex) * sg < 0) return null;
+      const others = heads.filter((h) => !over.includes(h)), a = Math.min(m.x, ex), b = Math.max(m.x, ex);
+      if (others.some(([hx, hz]) => b > hx - c && a < hx + c && z < hz + c)) return null;
+      return { x: ex, z };
+    };
+    const straight = (m, lx) => lineClear(m.x, top, m.x, top - tick) && lineClear(m.x, top - tick, lx, rowTop + 0.8);
+    const reaches = (m, lx) => { if (straight(m, lx)) return true; const e = elbowFor(m, lx); return !!e && lineClear(e.x, e.z, lx, rowTop + 0.8); };
+    const fitsAt = (m, lx, f) => inRange(f, lx) && rowTop - f.tall > Math.max(edge(lx - f.width / 2), edge(lx + f.width / 2)) + 1 && clear(lx - f.width / 2, lx + f.width / 2, rowTop - f.tall, rowTop) && reaches(m, lx);
     // The names are placed together, in their marks' order, NAME_GAP apart, each where it and its leader miss the screws' heads, so
     // that they move least in all; a name with nowhere to go is left off, which costs as much as moving one 100 mm. Searched
     // over every place for each name, carrying the last name placed: few enough names that this is quick.
@@ -470,6 +491,7 @@
       if (!best || cost < best.cost - 1e-9) best = { cost, d };
     }
     setDrop(best.d); place();
+    marks.forEach((m) => { m.elbow = m.labelled && !straight(m, m.lx) ? elbowFor(m, m.lx) : null; });
     return { fits: true, stop, end, vFrom, top, ang: taper.ang, tail, zero, under, marks, inner, k, pitch, tick, drop, rowTop, H, unlabelled: marks.filter((m) => !m.labelled).map((m) => m.rod), missing };
   }
 
@@ -897,9 +919,10 @@
     const side = [], Z0 = w / 2 - DEEP, Z1 = w / 2 + 1;
     if (g) g.marks.forEach((m) => {
       out.push(K.box(m.x - TICK / 2, m.x + TICK / 2, -w / 2 - 1, g.inner, top - DEEP, top + 1));
-      side.push(K.bar(m.x, top + 1, m.x, top - g.tick, Z0, Z1, TICK));
+      side.push(K.bar(m.x, top + 1, m.x, m.elbow ? m.elbow.z : top - g.tick, Z0, Z1, TICK));
       if (!m.labelled) return;
-      side.push(K.bar(m.x, top - g.tick, m.lx, g.rowTop + 0.8, Z0, Z1, TICK));
+      if (m.elbow) side.push(K.bar(m.x, m.elbow.z, m.elbow.x, m.elbow.z, Z0, Z1, TICK), K.bar(m.elbow.x, m.elbow.z, m.lx, g.rowTop + 0.8, Z0, Z1, TICK));
+      else side.push(K.bar(m.x, top - g.tick, m.lx, g.rowTop + 0.8, Z0, Z1, TICK));
       const line = (t, z) => K.word(t, m.lx - textWidth(t, g.k, g.pitch) / 2, z, g.k, Z0, Z1, SIDE_TEXT.stroke, g.pitch);
       const word = line(m.label, g.rowTop - g.H).concat(m.sub ? line(m.sub, g.rowTop - 2 * g.H - LINE_GAP) : []);
       // under the boom, each name turned half round where it is, so that once the gauge is turned onto the bottom face it reads

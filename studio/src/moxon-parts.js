@@ -27,6 +27,7 @@
   const JIG = { plate: 4, wall: 5, post: 8, rail: 4, margin: 6, screw: 3.3, nut: 5.9, nutDeep: 2.6, play: 0.15, mark: 0.6 };   // mm: plate thick, wall and rails tall, post tall, rail wide, around, the M3's hole, nut across flats, its pocket deep, the rod's room, marks deep
   const GAUGE = { len: 44, w: 14 };            // mm: the gap gauge's length and width (its thickness is the gap)
   const CLIP = { reach: 7, wall: 1.8, snap: 0.15, spine: 2 };   // mm: how far each jaw runs along its tail, the walls round the rod, the mouth narrower than the rod, the back under the gap
+  const INTO = 3;                              // mm: how far each groove's room runs on into the wire's hole through the boom
   const HALF_W = 8;                            // mm: half the boom's width (parts.js BOOM_W 16)
 
   /** The boom as parts.js wants it: a two-rod Yagi along x, the mast where the design has it, level as a dipole's arm is. */
@@ -39,12 +40,27 @@
     return d;
   }
 
-  /* A groove or rail along a path in the xz plane, from y0 to y1: bars between points, a round post at each point so the corners close. */
-  function alongXZ(K, pts, y0, y1, w) {
-    const out = [], acr = (m) => K.at(K.turn(m, [90, 0, 0]), [0, y1, 0]);
-    for (let i = 0; i + 1 < pts.length; i++) out.push(acr(K.bar(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 0, y1 - y0, w)));
-    for (const p of pts) out.push(acr(K.cyl(p[0], p[1], 0, w, y1 - y0)));
-    return out;
+  /**
+   * A groove or rail along a path in the xz plane, from y0 to y1, w wide: one outline, its two sides offset from the path, so its
+   * corners follow the bends smoothly (bars with square ends, laid point by point, left them jagged and the mesh full of slivers).
+   * It runs on past the path's first point by from and past its last by to.
+   */
+  function alongXZ(K, path, y0, y1, w, from, to) {
+    // the path without the points that lie on a straight line between their neighbours
+    const pts = path.filter((p, i) => {
+      if (!i || i === path.length - 1) return true;
+      const a = path[i - 1], b = path[i + 1];
+      return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-6 * Math.hypot(b[0] - a[0], b[1] - a[1]);
+    });
+    const dirs = pts.slice(1).map((p, i) => { const n = Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]); return [(p[0] - pts[i][0]) / n, (p[1] - pts[i][1]) / n]; }), m = pts.length - 1;
+    const left = [], right = [];
+    pts.forEach((p, i) => {
+      const a = dirs[Math.max(0, i - 1)], b = dirs[Math.min(m - 1, i)], k = 1 + a[0] * b[0] + a[1] * b[1];      // a mitre between the two directions
+      const nx = -(a[1] + b[1]) / k, nz = (a[0] + b[0]) / k, along = i === 0 ? -from : i === m ? to : 0;
+      const q = [p[0] + along * b[0], p[1] + along * b[1]];
+      left.push([q[0] + nx * w / 2, q[1] + nz * w / 2]); right.push([q[0] - nx * w / 2, q[1] - nz * w / 2]);
+    });
+    return K.acrossY(right.concat(left.reverse()), y0, y1);
   }
 
   /** Each element's centreline in the boom's frame, as [x, z] points, in pieces either side of the boom (|z| past zt). */
@@ -73,11 +89,14 @@
     const xa = els[0].x - x0 - d / 2 - PLATE.margin, xb = Math.max(els[1].x - x0 + d / 2 + PLATE.margin, plan.rods[1].x + 6);
     const P = paths(design, x0, zt);
     const web = [K.box(xa, xb, yBack, yBack + PLATE.web, zt - 1, Z), K.box(xa, xb, yBack, yBack + PLATE.web, -Z, -zt + 1)];
-    const rails = P.flatMap((p) => alongXZ(K, p.pts, yBack, yTop, d + 2 * PLATE.rail));
+    // each path starts 0.5 mm inside the boom's side or less: the rails run just into it, never down the wire's holes there
+    const rails = P.map((p) => alongXZ(K, p.pts, yBack, yTop, d + 2 * PLATE.rail, 0, d / 2 + PLATE.rail));
     let s = K.fuse([solid, ...web, ...rails]);
-    // the groove: the wire's room down to its centre and past, its mouth a little narrower so the wire snaps in and stays
-    const grooves = P.flatMap((p) => alongXZ(K, p.pts, yw - d / 2 - PLATE.play / 2, yw + d / 2, d + PLATE.play))
-      .concat(P.flatMap((p) => alongXZ(K, p.pts, yw + d / 2 - 0.01, yTop + 1, d - PLATE.lip)));
+    // the groove: the wire's room down to its centre and past, its mouth a little narrower so the wire snaps in and stays. The room
+    // runs INTO past the boom's side, into the wire's hole there, so the wire goes straight through from groove to groove (until
+    // 2026-12-23 the rails closed the holes' ends: published, never built)
+    const grooves = P.map((p) => alongXZ(K, p.pts, yw - d / 2 - PLATE.play / 2, yw + d / 2, d + PLATE.play, INTO, d / 2))
+      .concat(P.map((p) => alongXZ(K, p.pts, yw + d / 2 - 0.01, yTop + 1, d - PLATE.lip, 0, d / 2)));
     s = K.cut(s, grooves);
     return s;
   }

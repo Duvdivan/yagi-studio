@@ -134,6 +134,24 @@ for (const form of Object.keys(MX.FORMS)) {
     const d = YS.makeDesign(MX.make({ form })), m = d.moxon, R = YS.MOXON_PARTS.build(wasm, d, { mount: "mast", bed: BED, clip: true }), P = YS.MOXON_PARTS.build(wasm, d, { mount: "mast", bed: BED, clip: true, inPlace: true });
     truth(`${form}: every part is one solid and fits the bed`, R.parts.every((p) => p.volume > 0 && p.place && p.place.fits), R.parts.map((p) => `${p.name} ${p.size.map((v) => v.toFixed(0)).join("x")}`).join("; "));
     const els = d.elements.slice().sort((a, b) => a.x - b.x), rod = els[0].d;
+    {
+      // every element's whole path as a wire a little thinner than it is, fed gap and all: nothing of the boom in its way. (The wire
+      // form's plate once closed its holes' ends at the boom's sides, and the checks of the groove alone passed.)
+      const B = solidOf(P.parts.find((p) => p.id === "boom")), xb = els[0].x - P.plan.sizes.room;
+      let worst = 0, at0 = "";
+      for (const e of els) {
+        const at = MX.pointAt(d, e), n = Math.ceil(e.L / 1.5), pts = [];
+        for (let i = 0; i <= n; i++) { const q = at(-e.L / 2 + 0.3 + (e.L - 0.6) * i / n); pts.push([q.x - xb, 0, q.z]); }
+        for (let i = 0; i < n; i++) {
+          const [p0, p1] = [pts[i], pts[i + 1]], len = Math.hypot(p1[0] - p0[0], p1[2] - p0[2]), ry = Math.atan2(p1[0] - p0[0], p1[2] - p0[2]) * 180 / Math.PI;
+          const c = Manifold.cylinder(len, rod / 2 - 0.05, rod / 2 - 0.05, 24).rotate([0, ry, 0]).translate(p0), v = B.intersect(c).volume();
+          if (v > worst) { worst = v; at0 = `${e.name || e.type} at x ${p0[0].toFixed(1)}, z ${p0[2].toFixed(1)}`; }
+        }
+      }
+      truth(`${form}: each ${form} goes all the way along its path, through the boom, with nothing in its way`, worst < 0.02, worst < 0.02 ? "clear" : `${worst.toFixed(2)} mm3 of plastic, ${at0}`);
+      truth(`${form}: the boom is one piece, with no closed hollows and no crumbs`, B.decompose().length === 1, `${B.decompose().length} piece(s)`);
+      B.delete();
+    }
     if (form === "wire") {
       const S = solidOf(P.parts.find((p) => p.id === "boom")), x0 = els[0].x - P.plan.sizes.room, zt = 19.15;      // the rods stand this much further from the mount
       let open = 0, shut = 0, mouth = 0, n = 0;

@@ -7427,6 +7427,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const GAUGE_LENGTHS = false;     // each gauge name's rod length under it: off, names only (the owner, 2026-11-30: too much text on the side)
   const LINE_GAP = 1.5;         // mm between a gauge name and its length under it
   const SHORT_COST = 40;           // what leaving a gauge name's length off costs its placement, as mm moved: names move up to that far in all to keep it
+  const ELBOW = 1.0;               // mm under the top's edge: where a gauge mark over a screw's head turns along to step round it
   const NAME_GAP = 4.5;            // mm between the gauge's names on the side, well over the 1.4 between letters, so that R and D1 don't read as RD1
   const PIN_NUT = { flats: 5.6, height: 3.6, top: 4.4, shoulder: 1.2, foot: 1 };   // the bulge for the pin's nut, mm: recess across flats, height, flat top's radius, and the rounding of its shoulder and foot
   const SOFT = { edge: 2.5, rim: 1, block: 4, blockRim: 1.5 };   // rounded outside edges, mm: a socket's long edges and open end, and a block's
@@ -7533,6 +7534,11 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       shear: (m, ax, ay) => keep(m.transform([1, 0, 0, 0, 0, 1, 0, 0, ax, ay, 1, 0, 0, 0, 0, 1])),
       /* Its separate solids. */
       pieces: (m) => m.decompose().map(keep),
+      /* Without the crumbs (under 2 mm3) a cut can leave loose, which a printer would drop: the 2 m starter's joints left two 0.3 mm3 ones. */
+      tidy: (m) => {
+        const q = m.decompose().map(keep), big = q.filter((a) => Math.abs(a.volume()) > 2);
+        return big.length === q.length || q.some((a) => a.volume() < 0) ? m : keep(Manifold.union(big));
+      },
       word: (...a) => wordOf(K, ...a),
       /* A box along x with its long edges rounded, and its far end's edge too, by the convex hull of its outline at each height. */
       rbox: (x0, x1, y0, y1, z0, z1, edge, rim) => {
@@ -7573,7 +7579,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       place: (m, turn, scale) => {
         const t = turn ? K.turn(m, turn) : m, b = t.boundingBox();
         const s = keep(keep(keep(t.translate([-b.min[0], -b.min[1], -b.min[2]])).scale([scale, scale, 1])).simplify(0.001));   // no slivers too thin for an STL's numbers
-        return s;
+        return K.tidy(s);
       },
       mesh: (m) => {
         const g = m.getMesh(), n = g.numProp, v = g.vertProperties, tv = g.triVerts, t = [];
@@ -7792,7 +7798,22 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const lineClear = (x0, z0, x1, z1) => { if (!heads.length && !boxes.length) return true; const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.3) + 1; for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * i / n; if (!clear(x - TICK, x + TICK, z - TICK, z + TICK)) return false; } return true; };
     // the far edge of the side, in the layout: the bottom face, or under the boom its top, which the names mustn't run off
     const edge = (x) => (under ? top - (taper.hz(x) + taper.zt(x)) : top - 2 * taper.hz(x));
-    const fitsAt = (m, lx, f) => inRange(f, lx) && rowTop - f.tall > Math.max(edge(lx - f.width / 2), edge(lx + f.width / 2)) + 1 && clear(lx - f.width / 2, lx + f.width / 2, rowTop - f.tall, rowTop) && lineClear(m.x, top, m.x, top - tick) && lineClear(m.x, top - tick, lx, rowTop + 0.8);
+    // Where a mark stands right over a screw's head, its line down the side would run into the head's hole. Then it stops short, just
+    // under the top's edge (ELBOW), runs along there past the head, and slants down to its name from there (2026-12-23: with the rods
+    // 10 mm further out, the DuvYagi's R mark came over its driven element's upper screw, and lost its name).
+    const elbowFor = (m, lx) => {
+      const z = top - ELBOW, over = heads.filter(([hx, hz]) => Math.abs(m.x - hx) < c + TICK && z - hz < c + TICK);
+      if (!over.length || lx === m.x) return null;
+      const sg = Math.sign(lx - m.x), ex = sg > 0 ? Math.max(...over.map(([hx]) => hx + c + TICK + 0.1)) : Math.min(...over.map(([hx]) => hx - c - TICK - 0.1));
+      // the plastic left between the run's lower edge and the head's hole, and nothing else in its way
+      if (over.some(([, hz]) => z - TICK / 2 - (hz + SCREW.head / 2) < 0.6) || (lx - ex) * sg < 0) return null;
+      const others = heads.filter((h) => !over.includes(h)), a = Math.min(m.x, ex), b = Math.max(m.x, ex);
+      if (others.some(([hx, hz]) => b > hx - c && a < hx + c && z < hz + c)) return null;
+      return { x: ex, z };
+    };
+    const straight = (m, lx) => lineClear(m.x, top, m.x, top - tick) && lineClear(m.x, top - tick, lx, rowTop + 0.8);
+    const reaches = (m, lx) => { if (straight(m, lx)) return true; const e = elbowFor(m, lx); return !!e && lineClear(e.x, e.z, lx, rowTop + 0.8); };
+    const fitsAt = (m, lx, f) => inRange(f, lx) && rowTop - f.tall > Math.max(edge(lx - f.width / 2), edge(lx + f.width / 2)) + 1 && clear(lx - f.width / 2, lx + f.width / 2, rowTop - f.tall, rowTop) && reaches(m, lx);
     // The names are placed together, in their marks' order, NAME_GAP apart, each where it and its leader miss the screws' heads, so
     // that they move least in all; a name with nowhere to go is left off, which costs as much as moving one 100 mm. Searched
     // over every place for each name, carrying the last name placed: few enough names that this is quick.
@@ -7833,6 +7854,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       if (!best || cost < best.cost - 1e-9) best = { cost, d };
     }
     setDrop(best.d); place();
+    marks.forEach((m) => { m.elbow = m.labelled && !straight(m, m.lx) ? elbowFor(m, m.lx) : null; });
     return { fits: true, stop, end, vFrom, top, ang: taper.ang, tail, zero, under, marks, inner, k, pitch, tick, drop, rowTop, H, unlabelled: marks.filter((m) => !m.labelled).map((m) => m.rod), missing };
   }
 
@@ -8260,9 +8282,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const side = [], Z0 = w / 2 - DEEP, Z1 = w / 2 + 1;
     if (g) g.marks.forEach((m) => {
       out.push(K.box(m.x - TICK / 2, m.x + TICK / 2, -w / 2 - 1, g.inner, top - DEEP, top + 1));
-      side.push(K.bar(m.x, top + 1, m.x, top - g.tick, Z0, Z1, TICK));
+      side.push(K.bar(m.x, top + 1, m.x, m.elbow ? m.elbow.z : top - g.tick, Z0, Z1, TICK));
       if (!m.labelled) return;
-      side.push(K.bar(m.x, top - g.tick, m.lx, g.rowTop + 0.8, Z0, Z1, TICK));
+      if (m.elbow) side.push(K.bar(m.x, m.elbow.z, m.elbow.x, m.elbow.z, Z0, Z1, TICK), K.bar(m.elbow.x, m.elbow.z, m.lx, g.rowTop + 0.8, Z0, Z1, TICK));
+      else side.push(K.bar(m.x, top - g.tick, m.lx, g.rowTop + 0.8, Z0, Z1, TICK));
       const line = (t, z) => K.word(t, m.lx - textWidth(t, g.k, g.pitch) / 2, z, g.k, Z0, Z1, SIDE_TEXT.stroke, g.pitch);
       const word = line(m.label, g.rowTop - g.H).concat(m.sub ? line(m.sub, g.rowTop - 2 * g.H - LINE_GAP) : []);
       // under the boom, each name turned half round where it is, so that once the gauge is turned onto the bottom face it reads
@@ -11161,6 +11184,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   const JIG = { plate: 4, wall: 5, post: 8, rail: 4, margin: 6, screw: 3.3, nut: 5.9, nutDeep: 2.6, play: 0.15, mark: 0.6 };   // mm: plate thick, wall and rails tall, post tall, rail wide, around, the M3's hole, nut across flats, its pocket deep, the rod's room, marks deep
   const GAUGE = { len: 44, w: 14 };            // mm: the gap gauge's length and width (its thickness is the gap)
   const CLIP = { reach: 7, wall: 1.8, snap: 0.15, spine: 2 };   // mm: how far each jaw runs along its tail, the walls round the rod, the mouth narrower than the rod, the back under the gap
+  const INTO = 3;                              // mm: how far each groove's room runs on into the wire's hole through the boom
   const HALF_W = 8;                            // mm: half the boom's width (parts.js BOOM_W 16)
 
   /** The boom as parts.js wants it: a two-rod Yagi along x, the mast where the design has it, level as a dipole's arm is. */
@@ -11173,12 +11197,27 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return d;
   }
 
-  /* A groove or rail along a path in the xz plane, from y0 to y1: bars between points, a round post at each point so the corners close. */
-  function alongXZ(K, pts, y0, y1, w) {
-    const out = [], acr = (m) => K.at(K.turn(m, [90, 0, 0]), [0, y1, 0]);
-    for (let i = 0; i + 1 < pts.length; i++) out.push(acr(K.bar(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 0, y1 - y0, w)));
-    for (const p of pts) out.push(acr(K.cyl(p[0], p[1], 0, w, y1 - y0)));
-    return out;
+  /**
+   * A groove or rail along a path in the xz plane, from y0 to y1, w wide: one outline, its two sides offset from the path, so its
+   * corners follow the bends smoothly (bars with square ends, laid point by point, left them jagged and the mesh full of slivers).
+   * It runs on past the path's first point by from and past its last by to.
+   */
+  function alongXZ(K, path, y0, y1, w, from, to) {
+    // the path without the points that lie on a straight line between their neighbours
+    const pts = path.filter((p, i) => {
+      if (!i || i === path.length - 1) return true;
+      const a = path[i - 1], b = path[i + 1];
+      return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-6 * Math.hypot(b[0] - a[0], b[1] - a[1]);
+    });
+    const dirs = pts.slice(1).map((p, i) => { const n = Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]); return [(p[0] - pts[i][0]) / n, (p[1] - pts[i][1]) / n]; }), m = pts.length - 1;
+    const left = [], right = [];
+    pts.forEach((p, i) => {
+      const a = dirs[Math.max(0, i - 1)], b = dirs[Math.min(m - 1, i)], k = 1 + a[0] * b[0] + a[1] * b[1];      // a mitre between the two directions
+      const nx = -(a[1] + b[1]) / k, nz = (a[0] + b[0]) / k, along = i === 0 ? -from : i === m ? to : 0;
+      const q = [p[0] + along * b[0], p[1] + along * b[1]];
+      left.push([q[0] + nx * w / 2, q[1] + nz * w / 2]); right.push([q[0] - nx * w / 2, q[1] - nz * w / 2]);
+    });
+    return K.acrossY(right.concat(left.reverse()), y0, y1);
   }
 
   /** Each element's centreline in the boom's frame, as [x, z] points, in pieces either side of the boom (|z| past zt). */
@@ -11207,11 +11246,14 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const xa = els[0].x - x0 - d / 2 - PLATE.margin, xb = Math.max(els[1].x - x0 + d / 2 + PLATE.margin, plan.rods[1].x + 6);
     const P = paths(design, x0, zt);
     const web = [K.box(xa, xb, yBack, yBack + PLATE.web, zt - 1, Z), K.box(xa, xb, yBack, yBack + PLATE.web, -Z, -zt + 1)];
-    const rails = P.flatMap((p) => alongXZ(K, p.pts, yBack, yTop, d + 2 * PLATE.rail));
+    // each path starts 0.5 mm inside the boom's side or less: the rails run just into it, never down the wire's holes there
+    const rails = P.map((p) => alongXZ(K, p.pts, yBack, yTop, d + 2 * PLATE.rail, 0, d / 2 + PLATE.rail));
     let s = K.fuse([solid, ...web, ...rails]);
-    // the groove: the wire's room down to its centre and past, its mouth a little narrower so the wire snaps in and stays
-    const grooves = P.flatMap((p) => alongXZ(K, p.pts, yw - d / 2 - PLATE.play / 2, yw + d / 2, d + PLATE.play))
-      .concat(P.flatMap((p) => alongXZ(K, p.pts, yw + d / 2 - 0.01, yTop + 1, d - PLATE.lip)));
+    // the groove: the wire's room down to its centre and past, its mouth a little narrower so the wire snaps in and stays. The room
+    // runs INTO past the boom's side, into the wire's hole there, so the wire goes straight through from groove to groove (until
+    // 2026-12-23 the rails closed the holes' ends: published, never built)
+    const grooves = P.map((p) => alongXZ(K, p.pts, yw - d / 2 - PLATE.play / 2, yw + d / 2, d + PLATE.play, INTO, d / 2))
+      .concat(P.map((p) => alongXZ(K, p.pts, yw + d / 2 - 0.01, yTop + 1, d - PLATE.lip, 0, d / 2)));
     s = K.cut(s, grooves);
     return s;
   }

@@ -314,20 +314,24 @@
    * the entered length is only a starting point; the rotation across a sweep gives the real one.
    */
   /**
-   * What a design's bends do to its feed impedance, on a grid and interpolated: the general solver is too
-   * slow to run thousands of times in a fit, and this difference barely moves with small changes in length.
+   * What a design's bends, its off-centre rods and its coax's outside (braid.js) do to its feed impedance, gain and F/B, on a
+   * grid and interpolated: the general solver is too slow to run thousands of times in a fit, and this difference moves little
+   * with small changes in length. about: the rods' offsets to work it out at; the coax's part does move with them, so the Tune
+   * tab fits, works it out again at the answer, and fits again.
    */
-  function bendCorrection(solver, lo, hi) {
+  const roleOf = (solver, i) => (i === solver.feed ? "driven" : i < solver.feed ? "reflector" : "directors");
+  function bendCorrection(solver, lo, hi, about) {
     if (!YS.isCrooked(solver)) return null;
-    const straight = Object.assign({}, solver, { elements: solver.elements.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material })) });
+    if (about) solver = Object.assign({}, solver, { elements: solver.elements.map((e, i) => Object.assign({}, e, { L: e.L + about[roleOf(solver, i)] })) });
+    const straight = Object.assign({}, solver, { braid: null, elements: solver.elements.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material })) });
     const n = 9, grid = [];
     for (let i = 0; i < n; i++) grid.push(lo + (hi - lo) * i / (n - 1));
     const counts = YS.buildWires(straight, { quality: "draft" }).map((w) => w.m);
     const a = YS.crooked.sweep(solver, grid, { counts }), b = YS.sweep(straight, grid, { counts });
-    const d = grid.map((_, i) => [a[i].z[0] - b[i].z[0], a[i].z[1] - b[i].z[1]]);
+    const d = grid.map((_, i) => [a[i].z[0] - b[i].z[0], a[i].z[1] - b[i].z[1], a[i].gainDbd - b[i].gainDbd, a[i].fb - b[i].fb]);
     return (f) => {
       const u = Math.max(0, Math.min(n - 1.000001, (f - lo) / (hi - lo) * (n - 1))), i = Math.floor(u), w = u - i;
-      return [d[i][0] * (1 - w) + d[i + 1][0] * w, d[i][1] * (1 - w) + d[i + 1][1] * w];
+      return d[i].map((v, j) => v * (1 - w) + d[i + 1][j] * w);
     };
   }
 
@@ -336,9 +340,9 @@
    * too long and one too short can fit the readings equally well, as SWR has no sign; fitting each side and comparing shows
    * whether the readings can tell them apart (the owner's antenna, 2026-11-08, where they couldn't).
    */
-  function fitReadings({ design, readings, cable, free, starts, weightPower, fitCable, drivenSide }) {
-    const solver = YS.toSolver(Object.assign({}, design, { asBuilt: null }));
-    const fs_ = readings.map((p) => p.f), bendFix = bendCorrection(solver, Math.min.apply(null, fs_), Math.max.apply(null, fs_) + 1e-6);
+  function fitReadings({ design, readings, cable, free, starts, weightPower, fitCable, drivenSide, about }) {
+    const whole = YS.toSolver(Object.assign({}, design, { asBuilt: null })), solver = Object.assign({}, whole, { braid: null });
+    const fs_ = readings.map((p) => p.f), bendFix = bendCorrection(whole, Math.min.apply(null, fs_), Math.max.apply(null, fs_) + 1e-6, about);
     const run = runner(solver, "draft");
     const roles = solver.elements.map((_, i) => (i === solver.feed ? "driven" : i < solver.feed ? "reflector" : "directors"));
     const groups = ["directors", "driven", "reflector"].filter((g) => free[g]);
@@ -413,12 +417,14 @@
   }
 
   function tunePlan({ design, offsets, target }) {
-    const base = YS.toSolver(Object.assign({}, design, { asBuilt: null }));
-    const plain = runner(base, "draft"), bendFix = bendCorrection(base, 0.94 * target, 1.06 * target);
+    const whole = YS.toSolver(Object.assign({}, design, { asBuilt: null })), base = Object.assign({}, whole, { braid: null });
+    const plain = runner(base, "draft"), bendFix = bendCorrection(whole, 0.94 * target, 1.06 * target, offsets);
     const adjust = (m, f) => {
       if (!bendFix) return m;
       const d = bendFix(f), z = [m.z[0] + d[0], m.z[1] + d[1]];
-      return Object.assign({}, m, { z, swr: YS.swrOf(z[0], z[1], base.z0 || 50) });
+      const out = Object.assign({}, m, { z, swr: YS.swrOf(z[0], z[1], base.z0 || 50) });
+      if (isFinite(m.gainDbd)) { out.gainDbd = m.gainDbd + d[2]; out.fb = m.fb + d[3]; }
+      return out;
     };
     const run = (s, f, level) => adjust(plain(s, f, level), f);
     run.fixed = (s) => { const at = plain.fixed(s); return (f, level) => adjust(at(f, level), f); };
@@ -504,7 +510,7 @@
       const d1 = drv + 1;
       if (roles[d1] !== "directors") return null;
       const face = base.boomFace === undefined ? 10 : base.boomFace;
-      const withTips = (dr, dd) => Object.assign({}, base, { elements: base.elements.map((e, i) => {
+      const withTips = (dr, dd) => Object.assign({}, whole, { elements: base.elements.map((e, i) => {
         const L = e.L + offsets[roles[i]], add = i === drv ? dr : i === d1 ? dd : 0, b = Object.assign({}, e.bend);
         if (add) { b.topF = (b.topF || 0) + add; b.botF = (b.botF || 0) + add; }
         const crook = YS.crookOf(b, L, face, i === drv);
@@ -736,6 +742,37 @@
     return { now: none, options };
   }
 
+  /**
+   * What the coax's outside does to the antenna as it's built, and what laying it another way or adding a ferrite would do
+   * (braid.js), at the target. Each way is also tried with the coax's loose end leaning and longer, as nobody lays it twice
+   * alike: lo and hi are the SWRs it runs between, and a way that keeps them close is one where the coax stops mattering.
+   * Returns rows, the last with no current on the coax at all, and what the driven element's unevenness does now.
+   */
+  const SWINGS = [[0, 0], [0.4, 0.5], [-0.3, 0.5], [0, -0.4]], STRETCH = [0, 45, 90, 135];      // mm: over half a wave, after which a coax's length starts to matter the same way again
+  function coaxCheck({ design, offsets, target, coax }) {
+    const s0 = YS.toSolver(Object.assign({}, design, { asBuilt: null, braid: null }));
+    const built = Object.assign({}, s0, { elements: s0.elements.map((e, i) => Object.assign({}, e, { L: e.L + offsets[roleOf(s0, i)] })) });
+    const counts = YS.buildWires(Object.assign({}, built, { braid: null }), { quality: "draft" }).map((w) => w.m);
+    const at = (s, c, swing, stretch) => YS.crooked.solve(YS.crooked.prepare(Object.assign({}, s, { braid: c ? YS.coax.braidFor(design, c, swing, stretch) : null }), { counts }), target);
+    // one ferrite, not two: a second at the mast changed little on any design tried, and laying the coax back does most of it
+    const has = coax.ferrites || {}, one = Object.assign({}, has, { boom: true }), list = [["now", coax]];
+    if (coax.route !== "under") {
+      if (!has.boom) list.push(["ferrite", Object.assign({}, coax, { ferrites: one })]);
+      list.push(["under", Object.assign({}, coax, { route: "under", ferrites: {} })]);
+    }
+    if (coax.route !== "under" || !has.boom) list.push(["best", Object.assign({}, coax, { route: "under", ferrites: one })]);
+    const rows = list.map(([id, c]) => {
+      const r = at(built, c), v = [];
+      for (const w of SWINGS) for (const l of STRETCH) v.push(w[0] || w[1] || l ? at(built, c, w, l).swr : r.swr);
+      return { id, route: c.route, ferrites: c.ferrites || {}, swr: r.swr, gain: r.gainDbd, fb: r.fb, lo: Math.min.apply(null, v), hi: Math.max.apply(null, v) };
+    });
+    const free = at(built, null);
+    rows.push({ id: "none", swr: free.swr, gain: free.gainDbd, fb: free.fb, lo: free.swr, hi: free.swr });
+    const e = built.elements[built.feed], shift = (e.bend && e.bend.shift) || 0;
+    const evened = (t) => Object.assign({}, built, { elements: built.elements.map((q, i) => (i !== built.feed ? q : { x: q.x, L: q.L, d: q.d, material: q.material, crook: YS.crookOf(Object.assign({}, q.bend, { shift: t }), q.L, s0.boomFace === undefined ? 10 : s0.boomFace, true) })) });
+    return { rows, uneven: { shift, even: shift ? at(evened(0), coax).swr : free && rows[0].swr, up: at(evened(shift + 3), coax).swr, down: at(evened(shift - 3), coax).swr } };
+  }
+
   /* ---------- dispatch ---------- */
   const handlers = {
     sweep: ({ solver, freqs, quality, level }) => YS.sweep(solver, freqs, { quality, level }),
@@ -751,6 +788,7 @@
     sensitivity,
     fitReadings,
     tunePlan,
+    coaxCheck,
     // a vertical dipole's rod and match, for one capacitor value (src/dipole.js); the page runs the values side by side
     dipoleSize: ({ design, cap }) => { const d = JSON.parse(JSON.stringify(design)); const r = YS.dipole.size(d, cap); return Object.assign({ design: d }, r); },
     ping: () => "pong",

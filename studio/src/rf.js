@@ -109,6 +109,7 @@
     });
     const s = { f0: design.f0, feed: feed < 0 ? 0 : feed, gap: design.gap, z0: design.z0, material: design.material, elements, feedWire: design.feedWire || 0, coil: design.coil || 0, hairpin: design.hairpin || null, seriesC: design.seriesC || 0, seriesStub: design.seriesStub || null, boomFace: design.boomFace === undefined ? 10 : design.boomFace };
     if (design.endCap === false) s.endCap = 0;
+    if (design.braid && design.braid.path) s.braid = design.braid;      // the coax's outside as a wire of the antenna (crooked.js)
     if (design.mast && design.mast.on && design.polarization === "vertical") {
       const first = Math.min.apply(null, design.elements.map((e) => e.x));
       s.extra = [{ x: first - design.mast.behind, y: 0, L: design.mast.length, d: design.mast.d, material: "steel" }];

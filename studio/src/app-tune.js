@@ -31,6 +31,12 @@
             <div class="scroll-x"><table class="rods" id="parts"></table></div>
             <div class="row"><button class="btn small" id="parts-reset">Back to the design's numbers</button></div>
             <div class="note" id="parts-note"></div>
+            <details id="sides-more" data-for="yagi"><summary>Rods off-center? Enter how far each side sticks out</summary>
+              <div class="stack" style="margin-top:6px">
+                <p class="note">Measure from the boom's faces to each tip, in mm: above is the side its up arrow points to. The driven element is the one that matters, and only through the coax: with the coax near the rods, a few mm more on one half can change the SWR a lot. The others hardly count.</p>
+                <div class="scroll-x"><table class="rods" id="sides"></table></div>
+              </div>
+            </details>
           </div>
         </section>
         <section class="card" aria-label="How you measured">
@@ -55,6 +61,19 @@
                   <p class="note" id="short-out"></p>
                 </div>
               </details>
+            </div>
+            <div id="coax-out" class="stack" data-for="yagi">
+              <div class="sep"></div>
+              <div class="field"><label for="coax-route">Where the coax runs while you measure ${A.help("coaxout")}</label><select class="sel" id="coax-route"></select></div>
+              <div id="coax-fields" class="stack">
+                <div class="field-grid">
+                  <div class="field"><label for="coax-len">Its whole length, mm</label><input class="num" id="coax-len" inputmode="decimal"></div>
+                  <div class="field"><label for="coax-end">On its end</label><select class="sel" id="coax-end"><option value="body">The NanoVNA or node</option><option value="more">Another cable</option><option value="none">Nothing</option></select></div>
+                </div>
+                <div class="field"><label for="coax-shield">Its shield is soldered to</label><select class="sel" id="coax-shield"><option value="lower">The lower half</option><option value="upper">The upper half</option></select></div>
+                <label class="check"><input type="checkbox" id="coax-f-boom"> A ferrite about 30 mm after it leaves the boom</label>
+                <label class="check"><input type="checkbox" id="coax-f-mast"> <span id="coax-f-mast-word">A ferrite where it turns down the mast</span></label>
+              </div>
             </div>
             <div class="sep"></div>
             <div class="note">Before you trust a reading:</div>
@@ -147,11 +166,21 @@
       if (isFinite(p.x)) e.x = p.x;
       if (isFinite(p.d)) e.d = p.d;
     }
+    // how far each side sticks out: half the difference is how far off center the rod sits (on the driven element, how uneven its halves are)
+    for (const e of d.elements) {
+      const q = (tune().sides || {})[e.id];
+      if (q && isFinite(q.up) && isFinite(q.low)) e.bend = Object.assign({}, e.bend, { shift: (q.up - q.low) / 2 });
+    }
+    const c = coaxOut();
+    d.braid = c ? YS.coax.braidFor(d, c) : null;
     d.elements.sort((a, b) => a.x - b.x);
     d.asBuilt = null;
     return d;
   }
   const targetF = () => S.design.tune.target || S.design.f0;
+  /** Where the coax runs, if the builder said (src/braid.js); only a Yagi's, and only where the boom is printed: at UHF. */
+  const coaxFits = () => !S.design.kind && S.design.f0 >= 400 && S.design.elements.some((e) => e.type === "driven");
+  const coaxOut = () => { const c = S.design.tune && S.design.tune.coax; return c && coaxFits() && YS.coax.ROUTES[c.route] ? c : null; };
 
   function renderParts() {
     const d = S.design, table = $("#parts");
@@ -176,6 +205,24 @@
       });
     });
     partsNote();
+    renderSides();
+  }
+  function renderSides() {
+    const table = $("#sides"), sides = tune().sides || (tune().sides = {});
+    const offText = (id) => { const q = sides[id]; if (!q || !isFinite(q.up) || !isFinite(q.low)) return "–"; const s = (q.up - q.low) / 2; return Math.abs(s) < 0.05 ? "centered" : `${fmt(Math.abs(s), 1)} ${s > 0 ? "up" : "down"}`; };
+    table.innerHTML = `<thead><tr><th>Rod</th><th>Above</th><th>Below</th><th>Off center</th></tr></thead><tbody>` + S.design.elements.slice().sort((a, b) => a.x - b.x).map((e) => `
+      <tr data-id="${e.id}"><td class="rod-name">${esc(e.name)}</td>${["up", "low"].map((k) => `<td><input class="num" data-f="${k}" inputmode="decimal" aria-label="${esc(e.name)}, ${k === "up" ? "above" : "below"} the boom, mm" value="${sides[e.id] && isFinite(sides[e.id][k]) ? sides[e.id][k] : ""}"></td>`).join("")}<td class="off" style="font:12.5px var(--mono);color:var(--muted);text-align:right">${offText(e.id)}</td></tr>`).join("") + "</tbody>";
+    if (Object.keys(sides).length) $("#sides-more").open = true;
+    $$("#sides input.num").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const tr = inp.closest("tr"), id = tr.dataset.id, v = inp.value.trim() === "" ? NaN : A.parseLen(inp.value), q = sides[id] || (sides[id] = {});
+        if (isFinite(v)) q[inp.dataset.f] = v; else delete q[inp.dataset.f];
+        if (!Object.keys(q).length) delete sides[id];
+        $(".off", tr).textContent = offText(id);
+        A.commit();
+        scheduleFit();
+      });
+    });
   }
   function partsNote() {
     const m = tune().measured, n = Object.values(m).filter((p) => isFinite(p.L) || isFinite(p.x)).length;
@@ -417,6 +464,7 @@
       const cable = S.design.cable.on ? S.design.cable : null;
       const useZ = !!cable && t.readings.some((p) => p.g);
       T.useZ = useZ;
+      const coax = coaxOut();
       const readings = fitSubset(usableReadings(t.readings).list).map((p) => (p.g && useZ ? { f: p.f, g: p.g } : { f: p.f, swr: swrOfReading(p) }));
       const rodStarts = [{ directors: 0, driven: 0, reflector: 0 }, { directors: -2 }, { directors: 2 }, { directors: -3, driven: -3 }, { directors: -2, driven: 3 }, { directors: 2, driven: -3 }];
       // the rotation repeats every half wavelength of cable: start from several lengths
@@ -433,13 +481,22 @@
         const L = best(longer), Sh = best(shorter), [win, other] = L.rms <= Sh.rms ? [L, Sh] : [Sh, L];
         if (other.rms <= Math.max(1.25 * win.rms, win.rms + 0.02)) fit.ambiguous = { longer: L.offsets.driven, shorter: Sh.offsets.driven };
       }
+      // the coax's part, and an off-center rod's, move with the rods' lengths: work them out again at the answer, and fit again from there
+      if (design.braid || design.elements.some((e) => e.bend && e.bend.shift)) for (let i = 0; i < 2; i++) {
+        const from = Object.assign({ cable: useZ ? fit.cableLength - cable.length : 0 }, fit.offsets);
+        const again = (weightPower, st) => A.pool.run("fitReadings", { design, readings, cable, free: t.free, starts: [st], weightPower, fitCable: useZ, about: fit.offsets });
+        const [a, b] = await Promise.all([again(3, from), again(0, Object.assign({}, from, fit.alternate))]);
+        if (seq !== fitSeq) return;
+        Object.assign(fit, a, { alternate: b.offsets });
+      }
       T.fit = fit;
       T.busy = false;
       renderDiag();
       const target = targetF();
-      const plan = await A.pool.run("tunePlan", { design, offsets: fit.offsets, target });
+      const [plan, check] = await Promise.all([A.pool.run("tunePlan", { design, offsets: fit.offsets, target }), coax ? A.pool.run("coaxCheck", { design, offsets: fit.offsets, target, coax }) : null]);
       if (seq !== fitSeq) return;
       T.plan = plan;
+      T.coax = check;
       // the fitted model across the readings' range
       const range = t.range, fs = [];
       for (let i = 0; i <= 80; i++) fs.push(range[0] + (range[1] - range[0]) * i / 80);
@@ -586,6 +643,32 @@
     return `<b>In series at the feed:</b> a <b>${fmt(a.pF, a.pF < 10 ? 1 : 0)} pF</b> capacitor between the coax's centre wire and its driven half: a C0G (NP0) chip, 0603 or 0805, with the shortest leads you can.`;
   }
 
+  /**
+   * The coax's part: what laying it another way would do, from the model fitted to the readings. Shown before any cutting, since
+   * moving a cable is free and a file isn't. Before a route is given, a line saying what giving it is for.
+   */
+  function coaxCard(design) {
+    if (!coaxFits()) return "";
+    const c = coaxOut();
+    if (!c) return `<p class="note"><b>Does the SWR change when you move the coax?</b> Then the coax is part of the antenna. Say where it runs, under How you measured, and this works out how much of the SWR is the coax's, and whether moving it beats cutting rods.</p>`;
+    if (!T.coax) return "";
+    const rows = T.coax.rows, by = (id) => rows.find((r) => r.id === id), now = rows[0], best = by("best");
+    const name = (r) => (r.id === "now" ? "As it runs now" : r.id === "none" ? "No current on the coax" : r.id === "ferrite" ? "As now, with a ferrite" : r.id === "under" ? "Taped back under the boom, then down the mast" : c.route === "under" ? "As now, with a ferrite" : "The same, with a ferrite");
+    const span = (r) => (r.hi - r.lo < 0.015 ? fmt(r.swr, 2) : `${fmt(r.lo, 2)}–${fmt(r.hi, 2)}`), swing = now.hi - now.lo;
+    const say = [];
+    if (swing > 0.08) say.push(`As the coax runs now, moving its loose end, or changing its length, can take the SWR from <b>${fmt(now.lo, 2)}</b> to <b>${fmt(now.hi, 2)}</b>. Trimming rods to a reading like that trims them to wherever the coax happened to lie.`);
+    else say.push(`As the coax runs now, moving its loose end or changing its length hardly changes the SWR (${span(now)}), so a reading is mostly the rods'.`);
+    if (best && swing > 0.08 && best.hi - best.lo < 0.6 * swing) say.push(`<b>Before cutting anything:</b> tape the coax back under the boom from where it comes out, crossing the reflector at a right angle, and take it to the mast and down. If you have a ferrite, clip it on about ${YS.coax.PAST_EXIT} mm after the coax leaves the boom, behind the reflector, not against it. Then sweep again, and set the route under How you measured to match.`);
+    const u = T.coax.uneven;
+    if (u && Math.abs(u.shift) >= 0.25) {
+      const d2 = now.swr - u.even;
+      say.push(`Your driven element's ${u.shift > 0 ? "upper" : "lower"} half sticks out ${fmt(2 * Math.abs(u.shift), 1)} mm more than the other. With the coax there, that ${Math.abs(d2) < 0.02 ? "makes no real difference" : `${d2 > 0 ? "raises" : "lowers"} the SWR from ${fmt(u.even, 2)} to ${fmt(now.swr, 2)}`}.`);
+    } else if (u && Math.max(u.up, u.down) - now.swr > 0.05) say.push(`Here the driven element's halves need to match: 6 mm more on the ${u.up > u.down ? "upper" : "lower"} half would take the SWR to ${fmt(Math.max(u.up, u.down), 2)}.`);
+    return `<div class="option" id="coax-card"><b>The coax's part in this</b>${say.map((q) => `<p style="margin:4px 0">${q}</p>`).join("")}
+      <div class="scroll-x"><table class="tbl wrap-first coax-ways"><thead><tr><th>The coax</th><th>SWR</th><th>If it moves</th><th>dBd</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${name(r)}</td><td>${fmt(r.swr, 2)}</td><td>${r.id === "none" ? "–" : span(r)}</td><td>${fmt(r.gain, 1)}</td></tr>`).join("")}</tbody></table></div>
+      <p class="note">An estimate, not yet checked on a real antenna: it takes a ferrite as ${YS.coax.FERRITE.z[0]} ohm, and leaves out the plastic and your hands. Trust it for which way is better, more than for the exact SWR.</p></div>`;
+  }
+
   function renderPlan() {
     const host = $("#plan");
     if (!host) return;
@@ -607,9 +690,10 @@
       // a clear first answer, as an option of its own: leave it (the owner, 2026-11-08)
       const lost = -10 * Math.log10(1 - Math.pow((atT - 1) / (atT + 1), 2));
       html += `<div class="option leave-it"><div class="row" style="justify-content:space-between"><b>Recommended: leave it as it is</b><span class="pill good">Already good</span></div>
-        <p style="margin:4px 0">At your target, ${fmt(targetF(), 3)} MHz, your readings show <b>SWR ${fmt(atT, 2)}</b>: ${fmt(lost, 2)} dB lost to the match, about ${fmt(100 * (1 - Math.pow(10, -lost / 10)), 0)}% of the power. Nothing below can win back more than that, and every cut or file is for keeps. Glue the rods and mount it.</p></div>
-        <p class="note" style="margin-top:6px"><b>Only if you want to try for a little more:</b></p>`;
+        <p style="margin:4px 0">At your target, ${fmt(targetF(), 3)} MHz, your readings show <b>SWR ${fmt(atT, 2)}</b>: ${fmt(lost, 2)} dB lost to the match, about ${fmt(100 * (1 - Math.pow(10, -lost / 10)), 0)}% of the power. Nothing below can win back more than that, and every cut or file is for keeps. Glue the rods and mount it.</p></div>`;
     }
+    html += coaxCard(design);      // after leaving it, before any cutting
+    if (good) html += `<p class="note" style="margin-top:6px"><b>Only if you want to try for a little more:</b></p>`;
     // a rough fit, or a driven element it can't pin down, can't be trusted with a cut: on the owner's antenna, filing what such a
     // fit called best took SWR at the target from 1.23 to 1.61 (2026-11-08)
     const fD = T.fit ? firmness(T.fit, "driven") : { firm: true }, rough = T.fit && T.fit.rms >= 0.16, either = T.fit && T.fit.ambiguous;
@@ -696,7 +780,16 @@
       scheduleFit();
       $("#short-out").textContent = `About ${out.length.toFixed(0)} mm of cable (each ${out.step.toFixed(0)} mm looks the same, so keep your rough length close), with ${lossDb.toFixed(2)} dB loss each way.`;
     };
-    $("#parts-reset").onclick = () => { tune().measured = {}; A.commit(); renderParts(); scheduleFit(); };
+    $("#coax-route").innerHTML = `<option value="">Not in the model</option>` + Object.entries(YS.coax.ROUTES).map(([k, r]) => `<option value="${k}">${esc(r.name)}</option>`).join("");
+    const coax = () => tune().coax || (tune().coax = { route: "", end: "body", shield: "lower", ferrites: {} });
+    const coaxSet = (fn) => { fn(coax()); A.commit(); syncForm(); scheduleFit(); };
+    $("#coax-route").onchange = (e) => coaxSet((q) => { q.route = e.target.value; });
+    $("#coax-end").onchange = (e) => coaxSet((q) => { q.end = e.target.value; });
+    $("#coax-shield").onchange = (e) => coaxSet((q) => { q.shield = e.target.value; });
+    $("#coax-f-boom").onchange = (e) => coaxSet((q) => { q.ferrites = Object.assign({}, q.ferrites, { boom: e.target.checked }); });
+    $("#coax-f-mast").onchange = (e) => coaxSet((q) => { q.ferrites = Object.assign({}, q.ferrites, { mast: e.target.checked }); });
+    A.bindNum($("#coax-len"), { get: () => c().length, min: 0, max: 100000, decimals: 0, set: (v, commit) => { c().length = v; if (commit) A.commit(); $("#cable-len")._refresh(); scheduleFit(); } });
+    $("#parts-reset").onclick = () => { tune().measured = {}; tune().sides = {}; A.commit(); renderParts(); scheduleFit(); };
     $$("#tune-mode button").forEach((b) => { b.onclick = () => setMode(b.dataset.m); });
     $("#readings-text").addEventListener("input", (e) => {
       const { out, bad } = textToReadings(e.target.value);
@@ -778,7 +871,14 @@
     $("#cable-on").checked = c.on;
     $("#cable-fields").hidden = !c.on;
     $("#cable-kind").value = c.kind;
-    ["#tune-target", "#draw-lo", "#draw-hi", "#cable-len"].forEach((q) => { const i = $(q); if (i && i._refresh) i._refresh(); });
+    const q = (tune().coax) || { route: "", end: "body", shield: "lower" }, f = q.ferrites || {};
+    $("#coax-out").hidden = !coaxFits();
+    $("#coax-route").value = YS.coax.ROUTES[q.route] ? q.route : "";
+    $("#coax-fields").hidden = !YS.coax.ROUTES[q.route];
+    $("#coax-end").value = q.end || "body"; $("#coax-shield").value = q.shield || "lower";
+    $("#coax-f-boom").checked = !!f.boom; $("#coax-f-mast").checked = !!f.mast;
+    $("#coax-f-mast-word").textContent = q.route === "under" ? "A ferrite where it turns down the mast" : "A second ferrite, 40 mm or so further on";
+    ["#tune-target", "#draw-lo", "#draw-hi", "#cable-len", "#coax-len"].forEach((q) => { const i = $(q); if (i && i._refresh) i._refresh(); });
   }
 
   A.views.tune = {

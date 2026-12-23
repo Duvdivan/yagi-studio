@@ -192,6 +192,8 @@ section.plan-side { display: block; }
 .plan-pick { justify-content: space-between; flex-wrap: wrap; gap: 8px; background: var(--sunken); border-radius: 7px; padding: 10px 12px; }
 .modal.wide { width: min(980px, 100%); }
 .tbl.wrap-first td:first-child, .tbl.wrap-first th:first-child { white-space: normal; text-align: left; min-width: 110px; }
+.tbl.coax-ways td:first-child, .tbl.coax-ways th:first-child { min-width: 84px; }
+.tbl.coax-ways td, .tbl.coax-ways th { padding-left: 4px; padding-right: 4px; }
 .option.leave-it { border: 2px solid var(--good); border-radius: 6px; padding: 8px 10px; }
 .cal-steps { margin: 4px 0 8px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--ink2); line-height: 1.45; }
 .modal .plan-h { margin: 12px 0 4px; }
@@ -1241,7 +1243,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
   /** Whether a design needs the general solver (crooked.js). */
   function isCrooked(design) {
     // a mast that stops near the boom instead of running as far above it as below (src/twobeam.js) is a shifted rod too
-    return !!design.phasing || design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
+    return !!design.phasing || !!design.braid || design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
   }
 
   /** Runs a list of frequencies on a design. */
@@ -1701,10 +1703,88 @@ input::placeholder { color: var(--muted); opacity: .75; }
     return [z0 * Math.sinh(x) / den, z0 * Math.sin(y) / den];
   }
 
+  /**
+   * The outside of the feed coax's braid, as a wire soldered to one half of the driven element at the gap's edge. Inside, a
+   * coax's two currents cancel; what the antenna leaves over runs back along the braid's outside, which so becomes one more
+   * rod of the antenna (its "common mode"). design.braid: { path: [[x, y, z], ...] mm, from just past the joint outward, its
+   * first run starting on the rod at the gap's edge; d (mm, the braid's outside); side (-1, the lower half, or 1);
+   * chokes: [{ at (mm along it from the joint, the ferrite's middle), length (mm), z: [R, X] ohm }]; body: { length, d }, mm,
+   * a thicker piece on the end for the NanoVNA or the node it's plugged into; material }. The far end is open. The jacket and
+   * the boom's plastic, which slow a wave on it by a few percent, are left out.
+   *
+   * The joint. A current must be free to turn from the rod into the braid, so the braid's first node has a tent that falls
+   * along the braid's first panel and, the other way, along the rod's panel beside the joint: Kirchhoff's law at the joint
+   * holds by construction (as NEC's and MININEC's overlapping junction functions do). r.joint = { rod, panel, node, sign }.
+   */
+  function buildBraid(b, rods, feed, gap, lam, q) {
+    const R = rods[feed], side = b.side === 1 ? 1 : -1;
+    let node = 1;
+    for (let j = 1; j < R.M; j++) if (Math.abs(R.s[j] - side * gap / 2) < Math.abs(R.s[node] - side * gap / 2)) node = j;
+    const start = [R.p[3 * node], R.p[3 * node + 1], R.p[3 * node + 2]], a = (b.d || 1.3) / 2;
+    const corners = [start].concat(b.path.map((c) => c.slice())), radii = b.path.map(() => a);
+    if (b.body && b.body.length > 0) {
+      const A = corners[corners.length - 2], B = corners[corners.length - 1], len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+      corners.push([0, 1, 2].map((i) => B[i] + (B[i] - A[i]) / len * b.body.length));
+      radii.push((b.body.d || b.d || 1.3) / 2);
+    }
+    // nodes at each ferrite's two ends, so that its load starts and stops where it does
+    const cuts = (b.chokes || []).flatMap((c) => [c.at - c.length / 2, c.at + c.length / 2]);
+    const P = [corners[0]], s = [0], ap = [];
+    let base = 0;
+    for (let i = 0; i + 1 < corners.length; i++) {
+      const A = corners[i], B = corners[i + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+      if (!(len > 1e-6)) continue;
+      const marks = [0].concat(cuts.map((c) => c - base).filter((c) => c > 0.5 && c < len - 0.5).sort((x, y) => x - y), [len]);
+      for (let m = 0; m + 1 < marks.length; m++) {
+        const run = gradedPiece(marks[m + 1] - marks[m], Math.min(radii[i], 2), lam, q);
+        for (let j = 1; j < run.length; j++) {
+          const u = (marks[m] + run[j]) / len;
+          P.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u]);
+          s.push(base + marks[m] + run[j]);
+          ap.push(radii[i]);
+        }
+      }
+      base += len;
+    }
+    const M = P.length - 1, p = new Float64Array(3 * (M + 1)), d = new Float64Array(M), tan = new Float64Array(3 * M);
+    P.forEach((v, i) => { p[3 * i] = v[0]; p[3 * i + 1] = v[1]; p[3 * i + 2] = v[2]; });
+    for (let j = 0; j < M; j++) {
+      const ex = p[3 * j + 3] - p[3 * j], ey = p[3 * j + 4] - p[3 * j + 1], ez = p[3 * j + 5] - p[3 * j + 2];
+      d[j] = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      tan[3 * j] = ex / d[j]; tan[3 * j + 1] = ey / d[j]; tan[3 * j + 2] = ez / d[j];
+    }
+    const pts = RULES.map((rule) => {
+      const Q = rule.x.length, out = new Float64Array(3 * M * Q);
+      for (let j = 0; j < M; j++) for (let k = 0; k < Q; k++) { const u = rule.x[k] * d[j], o = 3 * (j * Q + k); for (let c = 0; c < 3; c++) out[o + c] = p[3 * j + c] + tan[3 * j + c] * u; }
+      return out;
+    });
+    const material = YS.MATERIALS[b.material || "copper"] || YS.MATERIALS.copper;
+    // the half the braid is soldered to: its panel beside the joint, away from the gap. The current comes in along it and out
+    // along the braid, so on the lower half (panel node - 1, ending at the joint) the tent runs with the rod's direction
+    const joint = side < 0 ? { rod: feed, panel: node - 1, end: 1, sign: 1, node } : { rod: feed, panel: node, end: 0, sign: -1, node };
+    const zloads = (b.chokes || []).map((c) => ({ lo: c.at - c.length / 2, hi: c.at + c.length / 2, z: c.z }));
+    return { a, ap: Float64Array.from(ap), sigma: material.sigma, M, mid: 1, s: Float64Array.from(s), p, d, tan, pts, off: 0, joint, zloads, braid: true,
+      shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
+  }
+
   /** The unknown for a rod's node: on an open rod the tips carry none, and a loop's two ends are the same node. */
   function unknownOf(r, node) {
     if (r.closed) return r.off + (node % r.M);
+    if (r.joint) return node < r.M ? r.off + node : -1;         // a braid's first node carries current: into the joint
     return node >= 1 && node < r.M ? r.off + node - 1 : -1;
+  }
+
+  /**
+   * The tents a panel's end (0 its start, 1 its finish) belongs to, as [unknown, weight] pairs: its node's own, and on the
+   * rod's panel beside a braid's joint, the braid's first tent too.
+   */
+  function tentsAt(r, panel, end) {
+    if (r.extra && r.extra.panel === panel && r.extra.end === end) {
+      const u = unknownOf(r, panel + end);
+      return u < 0 ? [[r.extra.unknown, r.extra.sign]] : [[u, 1], [r.extra.unknown, r.extra.sign]];
+    }
+    const u = unknownOf(r, panel + end);
+    return u < 0 ? [] : [[u, 1]];
   }
 
   /** The design as rods in space. design: as solver.js, with an optional e.crook on any element, or e.fold on the driven one. */
@@ -1715,8 +1795,10 @@ input::placeholder { color: var(--muted); opacity: .75; }
     const list = design.elements.concat(design.extra || []);
     const gap = design.gap === undefined ? 3 : design.gap;
     const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
+    if (design.braid && design.braid.path && design.braid.path.length) rods.push(buildBraid(design.braid, rods, design.feed, gap, lam, q));
     let N = 0;
-    for (const r of rods) { r.off = N; N += r.closed ? r.M : r.M - 1; }
+    for (const r of rods) { r.off = N; N += r.closed || r.joint ? r.M : r.M - 1; }
+    for (const r of rods) if (r.joint) rods[r.joint.rod].extra = { panel: r.joint.panel, end: r.joint.end, sign: r.joint.sign, unknown: r.off };
     return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], phasing: design.phasing || null, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
@@ -1767,7 +1849,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
   }
 
   /** Two different panels. */
-  function panelPair(A, i, B, j, rule, k, same, apart) {
+  function panelPair(A, i, B, j, rule, k, same, apart, skin) {
     E.fill(0);
     const Q = RULES[rule].x.length, pa = A.pts[rule], pb = B.pts[rule], sa = A.shapes[rule], sb = B.shapes[rule], a = A.a;
     const c = A.tan[3 * i] * B.tan[3 * j] + A.tan[3 * i + 1] * B.tan[3 * j + 1] + A.tan[3 * i + 2] * B.tan[3 * j + 2];
@@ -1776,7 +1858,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
       const f0 = sa[fa], f1 = sa[fa + 1], g0 = sa[fa + 2], g1 = sa[fa + 3];
       for (let v = 0; v < Q; v++) {
         const ob = 3 * (j * Q + v), dx = ax - pb[ob], dy = ay - pb[ob + 1], dz = az - pb[ob + 2], fb = 4 * (j * Q + v);
-        const D = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        const D = Math.sqrt(dx * dx + dy * dy + dz * dz + (skin ? skin * skin : 0));
         if (same && !apart) { if (A.ap) tubeKernel2(D, A.ap[i], A.ap[j], k); else tubeKernel(D, a, k); }
         else { const kR = k * D; gr = Math.cos(kR) / D; gi = -Math.sin(kR) / D; }
         const f2 = sb[fb], f3 = sb[fb + 1], g2 = sb[fb + 2], g3 = sb[fb + 3];
@@ -1795,6 +1877,15 @@ input::placeholder { color: var(--muted); opacity: .75; }
     fillShapes(sys, k);
     // Z = j pre * E: put the pairings of panels i, j into the tents they belong to
     const add = (A, i, B, j, both) => {
+      if (A.extra || B.extra) {
+        // a rod with a braid soldered to it: a panel's end can belong to two tents
+        for (let a = 0; a < 2; a++) for (const [m, wm] of tentsAt(A, i, a)) for (let b = 0; b < 2; b++) for (const [n, wn] of tentsAt(B, j, b)) {
+          const o = 2 * (2 * a + b), w = wm * wn, vr = -pre * E[o + 1] * w, vi = pre * E[o] * w;
+          re[m * N + n] += vr; im[m * N + n] += vi;
+          if (both) { re[n * N + m] += vr; im[n * N + m] += vi; }
+        }
+        return;
+      }
       for (let a = 0; a < 2; a++) {
         const m = unknownOf(A, i + a);
         if (m < 0) continue;
@@ -1828,7 +1919,9 @@ input::placeholder { color: var(--muted); opacity: .75; }
               const ra = A.ap ? Math.max(A.ap[i], A.ap[j]) : A.a;
               apart = Math.abs(c) > 0.99 && Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along)) > 3 * ra;
             }
-            panelPair(A, i, B, j, rule, k, same, apart);
+            // a braid beside the rod it's soldered to: seen from the rod's surface, not its axis, so the two may touch
+            const skin = B.joint && B.joint.rod === ra ? A.a : 0;
+            panelPair(A, i, B, j, skin && gapTo < 0.5 * big ? END : rule, k, same, apart, skin);
             add(A, i, B, j, true);
           }
         }
@@ -1840,6 +1933,14 @@ input::placeholder { color: var(--muted); opacity: .75; }
           const zs = (A.sp ? Math.sqrt(omega * MU0 / (2 * A.sp[j])) : rs) / (2 * Math.PI * (A.ap ? A.ap[j] : A.a) * 1e-3) * 1e-3;
           const kd = k * A.d[j], s = Math.sin(kd), c = Math.cos(kd), s2 = s * s;
           const selfOv = (kd - s * c) / (2 * k * s2), nbrOv = (s - kd * c) / (2 * k * s2);
+          if (A.extra && A.extra.panel === j) {
+            const ends = [tentsAt(A, j, 0), tentsAt(A, j, 1)];
+            for (let a = 0; a < 2; a++) for (const [m, wm] of ends[a]) for (let b = 0; b < 2; b++) for (const [n, wn] of ends[b]) {
+              const v = zs * wm * wn * (a === b ? selfOv : nbrOv);
+              re[m * N + n] += v; im[m * N + n] += v;
+            }
+            continue;
+          }
           const m = unknownOf(A, j), n = unknownOf(A, j + 1);
           if (m >= 0) { re[m * N + m] += zs * selfOv; im[m * N + m] += zs * selfOv; }
           if (n >= 0) { re[n * N + n] += zs * selfOv; im[n * N + n] += zs * selfOv; }
@@ -1876,6 +1977,17 @@ input::placeholder { color: var(--muted); opacity: .75; }
    */
   function addLoads(sys, f, k) {
     for (const r of sys.rods) {
+      // a ferrite: its impedance shared evenly along the braid under it, as a surface impedance is (the tents' overlaps)
+      for (const c of r.zloads || []) {
+        const per = [c.z[0] / (c.hi - c.lo), c.z[1] / (c.hi - c.lo)];
+        for (let j = 0; j < r.M; j++) {
+          const mid = 0.5 * (r.s[j] + r.s[j + 1]);
+          if (mid < c.lo || mid > c.hi) continue;
+          const kd = k * r.d[j], s = Math.sin(kd), co = Math.cos(kd), s2 = s * s, self = (kd - s * co) / (2 * k * s2), nbr = (s - kd * co) / (2 * k * s2);
+          const m = unknownOf(r, j), n = unknownOf(r, j + 1), put = (a, b, w) => { if (a >= 0 && b >= 0) { sys.re[a * sys.N + b] += per[0] * w; sys.im[a * sys.N + b] += per[1] * w; } };
+          put(m, m, self); put(n, n, self); put(m, n, nbr); put(n, m, nbr);
+        }
+      }
       if (!r.loads) continue;
       for (const ld of r.loads) {
         const z = wireStubZ(ld.stub, f), w = gapWeights(r, ld.lo, ld.hi, k, ld.node);
@@ -1976,7 +2088,11 @@ input::placeholder { color: var(--muted); opacity: .75; }
       const pts = r.pts[FAR], sh = r.shapes[FAR];
       for (let j = 0; j < r.M; j++) {
         const m = unknownOf(r, j), n = unknownOf(r, j + 1);
-        const mr = m >= 0 ? sys.xr[m] : 0, mi = m >= 0 ? sys.xi[m] : 0, nr = n >= 0 ? sys.xr[n] : 0, ni = n >= 0 ? sys.xi[n] : 0;
+        let mr = m >= 0 ? sys.xr[m] : 0, mi = m >= 0 ? sys.xi[m] : 0, nr = n >= 0 ? sys.xr[n] : 0, ni = n >= 0 ? sys.xi[n] : 0;
+        if (r.extra && r.extra.panel === j) {
+          const u = r.extra.unknown, w = r.extra.sign;
+          if (r.extra.end) { nr += w * sys.xr[u]; ni += w * sys.xi[u]; } else { mr += w * sys.xr[u]; mi += w * sys.xi[u]; }
+        }
         let sr = 0, si = 0;
         for (let q = 0; q < Q; q++) {
           const o = 3 * (j * Q + q), f = 4 * (j * Q + q), ph = k * (ux * pts[o] + uy * pts[o + 1] + uz * pts[o + 2]);
@@ -2288,6 +2404,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
     });
     const s = { f0: design.f0, feed: feed < 0 ? 0 : feed, gap: design.gap, z0: design.z0, material: design.material, elements, feedWire: design.feedWire || 0, coil: design.coil || 0, hairpin: design.hairpin || null, seriesC: design.seriesC || 0, seriesStub: design.seriesStub || null, boomFace: design.boomFace === undefined ? 10 : design.boomFace };
     if (design.endCap === false) s.endCap = 0;
+    if (design.braid && design.braid.path) s.braid = design.braid;      // the coax's outside as a wire of the antenna (crooked.js)
     if (design.mast && design.mast.on && design.polarization === "vertical") {
       const first = Math.min.apply(null, design.elements.map((e) => e.x));
       s.extra = [{ x: first - design.mast.behind, y: 0, L: design.mast.length, d: design.mast.d, material: "steel" }];
@@ -2600,6 +2717,85 @@ input::placeholder { color: var(--muted); opacity: .75; }
   Object.assign(YS, { CABLES, makeDesign, renameElements, newId, toSolver, crookOf, boomLength, cx, gammaOf, zOfGamma, swrOfGamma, cablePath,
     gammaThroughCable, gammaRemoveCable, cableFromShort, parseTouchstone, toTouchstone, necDeck, yc6, importText, startingDesign,
     PRESETS, DUV_SWEEP });
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
+ * Where the feed coax runs once it leaves the boom, as the general solver's braid wire (crooked.js design.braid).
+ *
+ * The coax is soldered straight to a split driven element, its shield to one half, with nothing to stop current running back
+ * along the shield's outside. That outside is then one more rod of the antenna, so where it lies changes the SWR (the owner,
+ * 2026-12-11: "the SWR changes with the angle of the coax"), and a driven element that isn't centred, which alone does nothing,
+ * changes it a lot more. The Tune tab asks for the route, so its fit doesn't blame the rods for what the coax does.
+ *
+ * Millimetres. Solver axes: x along the boom, forward positive; z along the rods, up; the coax leaves the boom's bottom face
+ * (-z) just ahead of the reflector (parts.js tunnelPath). With the rods level, down in the world is across the boom, -y.
+ * An estimate: the boom's plastic, the coax's jacket, whoever holds the VNA and the ferrite's true impedance aren't known.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS;
+  const EXIT_AHEAD = 4;           // mm ahead of the reflector where the coax's tunnel comes out: 3 to 10 on every preset
+  const EXIT_BELOW = 19;          // mm from the rods' middle to the boom's bottom face there: half the tail's height
+  const MAST_BACK = 74;           // mm behind the reflector to a mast's middle in the boom's own clamp, when the design gives none
+  const MAST_D = 42;              // mm, the mast then
+  const BODY = { length: 90, d: 40 };   // mm: a NanoVNA-H, or a node in its box, on the coax's end
+  const MORE = 400;               // mm of another cable beyond the antenna's own
+  const FERRITE = { length: 14, z: [150, 50] };   // mm; ohm at 900 MHz: a guess at a small clip-on, 100 to 200 being usual. Not measured
+  const PAST_EXIT = 30;           // mm of coax from where it leaves the boom to the first ferrite: behind the reflector, where there's room. 25 to 45 work alike
+  const D = { rg178: 1.4, rg316: 2.0, rg174: 2.2, rg58: 3.6 };      // mm over the braid; other cables take RG316's
+
+  const ROUTES = {
+    down: { name: "Hangs straight down where it leaves the boom", short: "Hanging straight down" },
+    under: { name: "Taped back under the boom, then down the mast", short: "Taped back under the boom, then down the mast" },
+    level: { name: "Taped back under the boom, then straight on, level", short: "Taped back under the boom and on, level" },
+  };
+
+  const add = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  /**
+   * coax: { route, end: "body" | "more" | "none", shield: "lower" | "upper", ferrites: { boom, mast } }. The coax's length from
+   * the feed to its connector is design.cable.length. swing, optional: [back, aside], how far its loose end leans from the
+   * route, for asking what happens when it moves; stretch: mm more of it. Null when the coax isn't to be modelled.
+   */
+  function braidFor(design, coax, swing, stretch) {
+    if (!coax || !ROUTES[coax.route]) return null;
+    const drv = design.elements.find((e) => e.type === "driven");
+    if (!drv) return null;
+    const xd = drv.x, xr = Math.min.apply(null, design.elements.map((e) => e.x)), up = coax.shield === "upper";
+    const ex = xr < xd ? Math.min(xr + EXIT_AHEAD, xd - 12) : xd - 20, gap = design.gap === undefined ? 3 : design.gap;
+    const mast = design.mast && design.mast.on ? { back: design.mast.behind, d: design.mast.d } : { back: MAST_BACK, d: MAST_D };
+    const down = design.polarization === "horizontal" ? [0, -1, 0] : [0, 0, -1];
+    const start = [xd, 0, (up ? 1 : -1) * gap / 2], exit = [ex, -3.2, -EXIT_BELOW];
+    const pts = [[xd - Math.min(10, (xd - ex) / 2), -0.4, start[2]], exit];
+    let dir = down;
+    if (coax.route !== "down") {
+      pts.push([Math.min(xr, ex) - 9, -9, -EXIT_BELOW - 6]);
+      if (coax.route === "under") pts.push([xr - mast.back, -(mast.d / 2 + 5), -EXIT_BELOW - 6]);
+      else dir = [-1, 0, 0];
+    }
+    if (swing) {
+      const back = coax.route === "level" ? down : [-1, 0, 0], v = add(add(dir, back, swing[0]), [0, -1, 0], swing[1]), n = Math.hypot(v[0], v[1], v[2]);
+      dir = v.map((q) => q / n);
+    }
+    const total = Math.max(40, ((design.cable && design.cable.length) || 250)) + (coax.end === "more" ? MORE : 0) + (stretch || 0);
+    // follow the route until the coax runs out
+    const path = [];
+    let at = start, used = 0, turn = null;
+    for (const p of pts) {
+      const L = dist(at, p);
+      if (used + L >= total) { path.push(add(at, p.map((q, i) => (q - at[i]) / L), total - used)); used = total; break; }
+      path.push(p); used += L; at = p;
+      if (p === exit) turn = { exit: used };
+    }
+    if (used < total) { if (turn) turn.mast = used; path.push(add(at, dir, total - used)); }
+    const chokes = [], f = coax.ferrites || {}, put = (s) => { if (s + FERRITE.length / 2 < total) chokes.push({ at: s, length: FERRITE.length, z: FERRITE.z }); };
+    if (f.boom && turn) put(turn.exit + PAST_EXIT);
+    if (f.mast && turn && turn.mast) put(turn.mast + (coax.route === "under" ? 6 : 40) + FERRITE.length / 2);
+    return { path, d: D[design.cable && design.cable.kind] || D.rg316, side: up ? 1 : -1, chokes, body: coax.end === "body" || coax.end === undefined ? BODY : null };
+  }
+
+  YS.coax = { ROUTES, FERRITE, PAST_EXIT, braidFor };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
@@ -3269,20 +3465,24 @@ input::placeholder { color: var(--muted); opacity: .75; }
    * the entered length is only a starting point; the rotation across a sweep gives the real one.
    */
   /**
-   * What a design's bends do to its feed impedance, on a grid and interpolated: the general solver is too
-   * slow to run thousands of times in a fit, and this difference barely moves with small changes in length.
+   * What a design's bends, its off-centre rods and its coax's outside (braid.js) do to its feed impedance, gain and F/B, on a
+   * grid and interpolated: the general solver is too slow to run thousands of times in a fit, and this difference moves little
+   * with small changes in length. about: the rods' offsets to work it out at; the coax's part does move with them, so the Tune
+   * tab fits, works it out again at the answer, and fits again.
    */
-  function bendCorrection(solver, lo, hi) {
+  const roleOf = (solver, i) => (i === solver.feed ? "driven" : i < solver.feed ? "reflector" : "directors");
+  function bendCorrection(solver, lo, hi, about) {
     if (!YS.isCrooked(solver)) return null;
-    const straight = Object.assign({}, solver, { elements: solver.elements.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material })) });
+    if (about) solver = Object.assign({}, solver, { elements: solver.elements.map((e, i) => Object.assign({}, e, { L: e.L + about[roleOf(solver, i)] })) });
+    const straight = Object.assign({}, solver, { braid: null, elements: solver.elements.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material })) });
     const n = 9, grid = [];
     for (let i = 0; i < n; i++) grid.push(lo + (hi - lo) * i / (n - 1));
     const counts = YS.buildWires(straight, { quality: "draft" }).map((w) => w.m);
     const a = YS.crooked.sweep(solver, grid, { counts }), b = YS.sweep(straight, grid, { counts });
-    const d = grid.map((_, i) => [a[i].z[0] - b[i].z[0], a[i].z[1] - b[i].z[1]]);
+    const d = grid.map((_, i) => [a[i].z[0] - b[i].z[0], a[i].z[1] - b[i].z[1], a[i].gainDbd - b[i].gainDbd, a[i].fb - b[i].fb]);
     return (f) => {
       const u = Math.max(0, Math.min(n - 1.000001, (f - lo) / (hi - lo) * (n - 1))), i = Math.floor(u), w = u - i;
-      return [d[i][0] * (1 - w) + d[i + 1][0] * w, d[i][1] * (1 - w) + d[i + 1][1] * w];
+      return d[i].map((v, j) => v * (1 - w) + d[i + 1][j] * w);
     };
   }
 
@@ -3291,9 +3491,9 @@ input::placeholder { color: var(--muted); opacity: .75; }
    * too long and one too short can fit the readings equally well, as SWR has no sign; fitting each side and comparing shows
    * whether the readings can tell them apart (the owner's antenna, 2026-11-08, where they couldn't).
    */
-  function fitReadings({ design, readings, cable, free, starts, weightPower, fitCable, drivenSide }) {
-    const solver = YS.toSolver(Object.assign({}, design, { asBuilt: null }));
-    const fs_ = readings.map((p) => p.f), bendFix = bendCorrection(solver, Math.min.apply(null, fs_), Math.max.apply(null, fs_) + 1e-6);
+  function fitReadings({ design, readings, cable, free, starts, weightPower, fitCable, drivenSide, about }) {
+    const whole = YS.toSolver(Object.assign({}, design, { asBuilt: null })), solver = Object.assign({}, whole, { braid: null });
+    const fs_ = readings.map((p) => p.f), bendFix = bendCorrection(whole, Math.min.apply(null, fs_), Math.max.apply(null, fs_) + 1e-6, about);
     const run = runner(solver, "draft");
     const roles = solver.elements.map((_, i) => (i === solver.feed ? "driven" : i < solver.feed ? "reflector" : "directors"));
     const groups = ["directors", "driven", "reflector"].filter((g) => free[g]);
@@ -3368,12 +3568,14 @@ input::placeholder { color: var(--muted); opacity: .75; }
   }
 
   function tunePlan({ design, offsets, target }) {
-    const base = YS.toSolver(Object.assign({}, design, { asBuilt: null }));
-    const plain = runner(base, "draft"), bendFix = bendCorrection(base, 0.94 * target, 1.06 * target);
+    const whole = YS.toSolver(Object.assign({}, design, { asBuilt: null })), base = Object.assign({}, whole, { braid: null });
+    const plain = runner(base, "draft"), bendFix = bendCorrection(whole, 0.94 * target, 1.06 * target, offsets);
     const adjust = (m, f) => {
       if (!bendFix) return m;
       const d = bendFix(f), z = [m.z[0] + d[0], m.z[1] + d[1]];
-      return Object.assign({}, m, { z, swr: YS.swrOf(z[0], z[1], base.z0 || 50) });
+      const out = Object.assign({}, m, { z, swr: YS.swrOf(z[0], z[1], base.z0 || 50) });
+      if (isFinite(m.gainDbd)) { out.gainDbd = m.gainDbd + d[2]; out.fb = m.fb + d[3]; }
+      return out;
     };
     const run = (s, f, level) => adjust(plain(s, f, level), f);
     run.fixed = (s) => { const at = plain.fixed(s); return (f, level) => adjust(at(f, level), f); };
@@ -3459,7 +3661,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
       const d1 = drv + 1;
       if (roles[d1] !== "directors") return null;
       const face = base.boomFace === undefined ? 10 : base.boomFace;
-      const withTips = (dr, dd) => Object.assign({}, base, { elements: base.elements.map((e, i) => {
+      const withTips = (dr, dd) => Object.assign({}, whole, { elements: base.elements.map((e, i) => {
         const L = e.L + offsets[roles[i]], add = i === drv ? dr : i === d1 ? dd : 0, b = Object.assign({}, e.bend);
         if (add) { b.topF = (b.topF || 0) + add; b.botF = (b.botF || 0) + add; }
         const crook = YS.crookOf(b, L, face, i === drv);
@@ -3691,6 +3893,37 @@ input::placeholder { color: var(--muted); opacity: .75; }
     return { now: none, options };
   }
 
+  /**
+   * What the coax's outside does to the antenna as it's built, and what laying it another way or adding a ferrite would do
+   * (braid.js), at the target. Each way is also tried with the coax's loose end leaning and longer, as nobody lays it twice
+   * alike: lo and hi are the SWRs it runs between, and a way that keeps them close is one where the coax stops mattering.
+   * Returns rows, the last with no current on the coax at all, and what the driven element's unevenness does now.
+   */
+  const SWINGS = [[0, 0], [0.4, 0.5], [-0.3, 0.5], [0, -0.4]], STRETCH = [0, 45, 90, 135];      // mm: over half a wave, after which a coax's length starts to matter the same way again
+  function coaxCheck({ design, offsets, target, coax }) {
+    const s0 = YS.toSolver(Object.assign({}, design, { asBuilt: null, braid: null }));
+    const built = Object.assign({}, s0, { elements: s0.elements.map((e, i) => Object.assign({}, e, { L: e.L + offsets[roleOf(s0, i)] })) });
+    const counts = YS.buildWires(Object.assign({}, built, { braid: null }), { quality: "draft" }).map((w) => w.m);
+    const at = (s, c, swing, stretch) => YS.crooked.solve(YS.crooked.prepare(Object.assign({}, s, { braid: c ? YS.coax.braidFor(design, c, swing, stretch) : null }), { counts }), target);
+    // one ferrite, not two: a second at the mast changed little on any design tried, and laying the coax back does most of it
+    const has = coax.ferrites || {}, one = Object.assign({}, has, { boom: true }), list = [["now", coax]];
+    if (coax.route !== "under") {
+      if (!has.boom) list.push(["ferrite", Object.assign({}, coax, { ferrites: one })]);
+      list.push(["under", Object.assign({}, coax, { route: "under", ferrites: {} })]);
+    }
+    if (coax.route !== "under" || !has.boom) list.push(["best", Object.assign({}, coax, { route: "under", ferrites: one })]);
+    const rows = list.map(([id, c]) => {
+      const r = at(built, c), v = [];
+      for (const w of SWINGS) for (const l of STRETCH) v.push(w[0] || w[1] || l ? at(built, c, w, l).swr : r.swr);
+      return { id, route: c.route, ferrites: c.ferrites || {}, swr: r.swr, gain: r.gainDbd, fb: r.fb, lo: Math.min.apply(null, v), hi: Math.max.apply(null, v) };
+    });
+    const free = at(built, null);
+    rows.push({ id: "none", swr: free.swr, gain: free.gainDbd, fb: free.fb, lo: free.swr, hi: free.swr });
+    const e = built.elements[built.feed], shift = (e.bend && e.bend.shift) || 0;
+    const evened = (t) => Object.assign({}, built, { elements: built.elements.map((q, i) => (i !== built.feed ? q : { x: q.x, L: q.L, d: q.d, material: q.material, crook: YS.crookOf(Object.assign({}, q.bend, { shift: t }), q.L, s0.boomFace === undefined ? 10 : s0.boomFace, true) })) });
+    return { rows, uneven: { shift, even: shift ? at(evened(0), coax).swr : free && rows[0].swr, up: at(evened(shift + 3), coax).swr, down: at(evened(shift - 3), coax).swr } };
+  }
+
   /* ---------- dispatch ---------- */
   const handlers = {
     sweep: ({ solver, freqs, quality, level }) => YS.sweep(solver, freqs, { quality, level }),
@@ -3706,6 +3939,7 @@ input::placeholder { color: var(--muted); opacity: .75; }
     sensitivity,
     fitReadings,
     tunePlan,
+    coaxCheck,
     // a vertical dipole's rod and match, for one capacitor value (src/dipole.js); the page runs the values side by side
     dipoleSize: ({ design, cap }) => { const d = JSON.parse(JSON.stringify(design)); const r = YS.dipole.size(d, cap); return Object.assign({ design: d }, r); },
     ping: () => "pong",
@@ -4579,7 +4813,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   /** Whether a design needs the general solver (crooked.js). */
   function isCrooked(design) {
     // a mast that stops near the boom instead of running as far above it as below (src/twobeam.js) is a shifted rod too
-    return !!design.phasing || design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
+    return !!design.phasing || !!design.braid || design.elements.some((e) => e.crook || e.fold || e.colin) || (design.extra || []).some((e) => e.crook);
   }
 
   /** Runs a list of frequencies on a design. */
@@ -5039,10 +5273,88 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return [z0 * Math.sinh(x) / den, z0 * Math.sin(y) / den];
   }
 
+  /**
+   * The outside of the feed coax's braid, as a wire soldered to one half of the driven element at the gap's edge. Inside, a
+   * coax's two currents cancel; what the antenna leaves over runs back along the braid's outside, which so becomes one more
+   * rod of the antenna (its "common mode"). design.braid: { path: [[x, y, z], ...] mm, from just past the joint outward, its
+   * first run starting on the rod at the gap's edge; d (mm, the braid's outside); side (-1, the lower half, or 1);
+   * chokes: [{ at (mm along it from the joint, the ferrite's middle), length (mm), z: [R, X] ohm }]; body: { length, d }, mm,
+   * a thicker piece on the end for the NanoVNA or the node it's plugged into; material }. The far end is open. The jacket and
+   * the boom's plastic, which slow a wave on it by a few percent, are left out.
+   *
+   * The joint. A current must be free to turn from the rod into the braid, so the braid's first node has a tent that falls
+   * along the braid's first panel and, the other way, along the rod's panel beside the joint: Kirchhoff's law at the joint
+   * holds by construction (as NEC's and MININEC's overlapping junction functions do). r.joint = { rod, panel, node, sign }.
+   */
+  function buildBraid(b, rods, feed, gap, lam, q) {
+    const R = rods[feed], side = b.side === 1 ? 1 : -1;
+    let node = 1;
+    for (let j = 1; j < R.M; j++) if (Math.abs(R.s[j] - side * gap / 2) < Math.abs(R.s[node] - side * gap / 2)) node = j;
+    const start = [R.p[3 * node], R.p[3 * node + 1], R.p[3 * node + 2]], a = (b.d || 1.3) / 2;
+    const corners = [start].concat(b.path.map((c) => c.slice())), radii = b.path.map(() => a);
+    if (b.body && b.body.length > 0) {
+      const A = corners[corners.length - 2], B = corners[corners.length - 1], len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+      corners.push([0, 1, 2].map((i) => B[i] + (B[i] - A[i]) / len * b.body.length));
+      radii.push((b.body.d || b.d || 1.3) / 2);
+    }
+    // nodes at each ferrite's two ends, so that its load starts and stops where it does
+    const cuts = (b.chokes || []).flatMap((c) => [c.at - c.length / 2, c.at + c.length / 2]);
+    const P = [corners[0]], s = [0], ap = [];
+    let base = 0;
+    for (let i = 0; i + 1 < corners.length; i++) {
+      const A = corners[i], B = corners[i + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+      if (!(len > 1e-6)) continue;
+      const marks = [0].concat(cuts.map((c) => c - base).filter((c) => c > 0.5 && c < len - 0.5).sort((x, y) => x - y), [len]);
+      for (let m = 0; m + 1 < marks.length; m++) {
+        const run = gradedPiece(marks[m + 1] - marks[m], Math.min(radii[i], 2), lam, q);
+        for (let j = 1; j < run.length; j++) {
+          const u = (marks[m] + run[j]) / len;
+          P.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u]);
+          s.push(base + marks[m] + run[j]);
+          ap.push(radii[i]);
+        }
+      }
+      base += len;
+    }
+    const M = P.length - 1, p = new Float64Array(3 * (M + 1)), d = new Float64Array(M), tan = new Float64Array(3 * M);
+    P.forEach((v, i) => { p[3 * i] = v[0]; p[3 * i + 1] = v[1]; p[3 * i + 2] = v[2]; });
+    for (let j = 0; j < M; j++) {
+      const ex = p[3 * j + 3] - p[3 * j], ey = p[3 * j + 4] - p[3 * j + 1], ez = p[3 * j + 5] - p[3 * j + 2];
+      d[j] = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      tan[3 * j] = ex / d[j]; tan[3 * j + 1] = ey / d[j]; tan[3 * j + 2] = ez / d[j];
+    }
+    const pts = RULES.map((rule) => {
+      const Q = rule.x.length, out = new Float64Array(3 * M * Q);
+      for (let j = 0; j < M; j++) for (let k = 0; k < Q; k++) { const u = rule.x[k] * d[j], o = 3 * (j * Q + k); for (let c = 0; c < 3; c++) out[o + c] = p[3 * j + c] + tan[3 * j + c] * u; }
+      return out;
+    });
+    const material = YS.MATERIALS[b.material || "copper"] || YS.MATERIALS.copper;
+    // the half the braid is soldered to: its panel beside the joint, away from the gap. The current comes in along it and out
+    // along the braid, so on the lower half (panel node - 1, ending at the joint) the tent runs with the rod's direction
+    const joint = side < 0 ? { rod: feed, panel: node - 1, end: 1, sign: 1, node } : { rod: feed, panel: node, end: 0, sign: -1, node };
+    const zloads = (b.chokes || []).map((c) => ({ lo: c.at - c.length / 2, hi: c.at + c.length / 2, z: c.z }));
+    return { a, ap: Float64Array.from(ap), sigma: material.sigma, M, mid: 1, s: Float64Array.from(s), p, d, tan, pts, off: 0, joint, zloads, braid: true,
+      shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
+  }
+
   /** The unknown for a rod's node: on an open rod the tips carry none, and a loop's two ends are the same node. */
   function unknownOf(r, node) {
     if (r.closed) return r.off + (node % r.M);
+    if (r.joint) return node < r.M ? r.off + node : -1;         // a braid's first node carries current: into the joint
     return node >= 1 && node < r.M ? r.off + node - 1 : -1;
+  }
+
+  /**
+   * The tents a panel's end (0 its start, 1 its finish) belongs to, as [unknown, weight] pairs: its node's own, and on the
+   * rod's panel beside a braid's joint, the braid's first tent too.
+   */
+  function tentsAt(r, panel, end) {
+    if (r.extra && r.extra.panel === panel && r.extra.end === end) {
+      const u = unknownOf(r, panel + end);
+      return u < 0 ? [[r.extra.unknown, r.extra.sign]] : [[u, 1], [r.extra.unknown, r.extra.sign]];
+    }
+    const u = unknownOf(r, panel + end);
+    return u < 0 ? [] : [[u, 1]];
   }
 
   /** The design as rods in space. design: as solver.js, with an optional e.crook on any element, or e.fold on the driven one. */
@@ -5053,8 +5365,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     const list = design.elements.concat(design.extra || []);
     const gap = design.gap === undefined ? 3 : design.gap;
     const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
+    if (design.braid && design.braid.path && design.braid.path.length) rods.push(buildBraid(design.braid, rods, design.feed, gap, lam, q));
     let N = 0;
-    for (const r of rods) { r.off = N; N += r.closed ? r.M : r.M - 1; }
+    for (const r of rods) { r.off = N; N += r.closed || r.joint ? r.M : r.M - 1; }
+    for (const r of rods) if (r.joint) rods[r.joint.rod].extra = { panel: r.joint.panel, end: r.joint.end, sign: r.joint.sign, unknown: r.off };
     return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], phasing: design.phasing || null, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
@@ -5105,7 +5419,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   }
 
   /** Two different panels. */
-  function panelPair(A, i, B, j, rule, k, same, apart) {
+  function panelPair(A, i, B, j, rule, k, same, apart, skin) {
     E.fill(0);
     const Q = RULES[rule].x.length, pa = A.pts[rule], pb = B.pts[rule], sa = A.shapes[rule], sb = B.shapes[rule], a = A.a;
     const c = A.tan[3 * i] * B.tan[3 * j] + A.tan[3 * i + 1] * B.tan[3 * j + 1] + A.tan[3 * i + 2] * B.tan[3 * j + 2];
@@ -5114,7 +5428,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const f0 = sa[fa], f1 = sa[fa + 1], g0 = sa[fa + 2], g1 = sa[fa + 3];
       for (let v = 0; v < Q; v++) {
         const ob = 3 * (j * Q + v), dx = ax - pb[ob], dy = ay - pb[ob + 1], dz = az - pb[ob + 2], fb = 4 * (j * Q + v);
-        const D = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        const D = Math.sqrt(dx * dx + dy * dy + dz * dz + (skin ? skin * skin : 0));
         if (same && !apart) { if (A.ap) tubeKernel2(D, A.ap[i], A.ap[j], k); else tubeKernel(D, a, k); }
         else { const kR = k * D; gr = Math.cos(kR) / D; gi = -Math.sin(kR) / D; }
         const f2 = sb[fb], f3 = sb[fb + 1], g2 = sb[fb + 2], g3 = sb[fb + 3];
@@ -5133,6 +5447,15 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     fillShapes(sys, k);
     // Z = j pre * E: put the pairings of panels i, j into the tents they belong to
     const add = (A, i, B, j, both) => {
+      if (A.extra || B.extra) {
+        // a rod with a braid soldered to it: a panel's end can belong to two tents
+        for (let a = 0; a < 2; a++) for (const [m, wm] of tentsAt(A, i, a)) for (let b = 0; b < 2; b++) for (const [n, wn] of tentsAt(B, j, b)) {
+          const o = 2 * (2 * a + b), w = wm * wn, vr = -pre * E[o + 1] * w, vi = pre * E[o] * w;
+          re[m * N + n] += vr; im[m * N + n] += vi;
+          if (both) { re[n * N + m] += vr; im[n * N + m] += vi; }
+        }
+        return;
+      }
       for (let a = 0; a < 2; a++) {
         const m = unknownOf(A, i + a);
         if (m < 0) continue;
@@ -5166,7 +5489,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
               const ra = A.ap ? Math.max(A.ap[i], A.ap[j]) : A.a;
               apart = Math.abs(c) > 0.99 && Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along)) > 3 * ra;
             }
-            panelPair(A, i, B, j, rule, k, same, apart);
+            // a braid beside the rod it's soldered to: seen from the rod's surface, not its axis, so the two may touch
+            const skin = B.joint && B.joint.rod === ra ? A.a : 0;
+            panelPair(A, i, B, j, skin && gapTo < 0.5 * big ? END : rule, k, same, apart, skin);
             add(A, i, B, j, true);
           }
         }
@@ -5178,6 +5503,14 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
           const zs = (A.sp ? Math.sqrt(omega * MU0 / (2 * A.sp[j])) : rs) / (2 * Math.PI * (A.ap ? A.ap[j] : A.a) * 1e-3) * 1e-3;
           const kd = k * A.d[j], s = Math.sin(kd), c = Math.cos(kd), s2 = s * s;
           const selfOv = (kd - s * c) / (2 * k * s2), nbrOv = (s - kd * c) / (2 * k * s2);
+          if (A.extra && A.extra.panel === j) {
+            const ends = [tentsAt(A, j, 0), tentsAt(A, j, 1)];
+            for (let a = 0; a < 2; a++) for (const [m, wm] of ends[a]) for (let b = 0; b < 2; b++) for (const [n, wn] of ends[b]) {
+              const v = zs * wm * wn * (a === b ? selfOv : nbrOv);
+              re[m * N + n] += v; im[m * N + n] += v;
+            }
+            continue;
+          }
           const m = unknownOf(A, j), n = unknownOf(A, j + 1);
           if (m >= 0) { re[m * N + m] += zs * selfOv; im[m * N + m] += zs * selfOv; }
           if (n >= 0) { re[n * N + n] += zs * selfOv; im[n * N + n] += zs * selfOv; }
@@ -5214,6 +5547,17 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
    */
   function addLoads(sys, f, k) {
     for (const r of sys.rods) {
+      // a ferrite: its impedance shared evenly along the braid under it, as a surface impedance is (the tents' overlaps)
+      for (const c of r.zloads || []) {
+        const per = [c.z[0] / (c.hi - c.lo), c.z[1] / (c.hi - c.lo)];
+        for (let j = 0; j < r.M; j++) {
+          const mid = 0.5 * (r.s[j] + r.s[j + 1]);
+          if (mid < c.lo || mid > c.hi) continue;
+          const kd = k * r.d[j], s = Math.sin(kd), co = Math.cos(kd), s2 = s * s, self = (kd - s * co) / (2 * k * s2), nbr = (s - kd * co) / (2 * k * s2);
+          const m = unknownOf(r, j), n = unknownOf(r, j + 1), put = (a, b, w) => { if (a >= 0 && b >= 0) { sys.re[a * sys.N + b] += per[0] * w; sys.im[a * sys.N + b] += per[1] * w; } };
+          put(m, m, self); put(n, n, self); put(m, n, nbr); put(n, m, nbr);
+        }
+      }
       if (!r.loads) continue;
       for (const ld of r.loads) {
         const z = wireStubZ(ld.stub, f), w = gapWeights(r, ld.lo, ld.hi, k, ld.node);
@@ -5314,7 +5658,11 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const pts = r.pts[FAR], sh = r.shapes[FAR];
       for (let j = 0; j < r.M; j++) {
         const m = unknownOf(r, j), n = unknownOf(r, j + 1);
-        const mr = m >= 0 ? sys.xr[m] : 0, mi = m >= 0 ? sys.xi[m] : 0, nr = n >= 0 ? sys.xr[n] : 0, ni = n >= 0 ? sys.xi[n] : 0;
+        let mr = m >= 0 ? sys.xr[m] : 0, mi = m >= 0 ? sys.xi[m] : 0, nr = n >= 0 ? sys.xr[n] : 0, ni = n >= 0 ? sys.xi[n] : 0;
+        if (r.extra && r.extra.panel === j) {
+          const u = r.extra.unknown, w = r.extra.sign;
+          if (r.extra.end) { nr += w * sys.xr[u]; ni += w * sys.xi[u]; } else { mr += w * sys.xr[u]; mi += w * sys.xi[u]; }
+        }
         let sr = 0, si = 0;
         for (let q = 0; q < Q; q++) {
           const o = 3 * (j * Q + q), f = 4 * (j * Q + q), ph = k * (ux * pts[o] + uy * pts[o + 1] + uz * pts[o + 2]);
@@ -5626,6 +5974,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     });
     const s = { f0: design.f0, feed: feed < 0 ? 0 : feed, gap: design.gap, z0: design.z0, material: design.material, elements, feedWire: design.feedWire || 0, coil: design.coil || 0, hairpin: design.hairpin || null, seriesC: design.seriesC || 0, seriesStub: design.seriesStub || null, boomFace: design.boomFace === undefined ? 10 : design.boomFace };
     if (design.endCap === false) s.endCap = 0;
+    if (design.braid && design.braid.path) s.braid = design.braid;      // the coax's outside as a wire of the antenna (crooked.js)
     if (design.mast && design.mast.on && design.polarization === "vertical") {
       const first = Math.min.apply(null, design.elements.map((e) => e.x));
       s.extra = [{ x: first - design.mast.behind, y: 0, L: design.mast.length, d: design.mast.d, material: "steel" }];
@@ -5938,6 +6287,85 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   Object.assign(YS, { CABLES, makeDesign, renameElements, newId, toSolver, crookOf, boomLength, cx, gammaOf, zOfGamma, swrOfGamma, cablePath,
     gammaThroughCable, gammaRemoveCable, cableFromShort, parseTouchstone, toTouchstone, necDeck, yc6, importText, startingDesign,
     PRESETS, DUV_SWEEP });
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+/*
+ * Where the feed coax runs once it leaves the boom, as the general solver's braid wire (crooked.js design.braid).
+ *
+ * The coax is soldered straight to a split driven element, its shield to one half, with nothing to stop current running back
+ * along the shield's outside. That outside is then one more rod of the antenna, so where it lies changes the SWR (the owner,
+ * 2026-12-11: "the SWR changes with the angle of the coax"), and a driven element that isn't centred, which alone does nothing,
+ * changes it a lot more. The Tune tab asks for the route, so its fit doesn't blame the rods for what the coax does.
+ *
+ * Millimetres. Solver axes: x along the boom, forward positive; z along the rods, up; the coax leaves the boom's bottom face
+ * (-z) just ahead of the reflector (parts.js tunnelPath). With the rods level, down in the world is across the boom, -y.
+ * An estimate: the boom's plastic, the coax's jacket, whoever holds the VNA and the ferrite's true impedance aren't known.
+ */
+(function (root) {
+  "use strict";
+  const YS = root.YS;
+  const EXIT_AHEAD = 4;           // mm ahead of the reflector where the coax's tunnel comes out: 3 to 10 on every preset
+  const EXIT_BELOW = 19;          // mm from the rods' middle to the boom's bottom face there: half the tail's height
+  const MAST_BACK = 74;           // mm behind the reflector to a mast's middle in the boom's own clamp, when the design gives none
+  const MAST_D = 42;              // mm, the mast then
+  const BODY = { length: 90, d: 40 };   // mm: a NanoVNA-H, or a node in its box, on the coax's end
+  const MORE = 400;               // mm of another cable beyond the antenna's own
+  const FERRITE = { length: 14, z: [150, 50] };   // mm; ohm at 900 MHz: a guess at a small clip-on, 100 to 200 being usual. Not measured
+  const PAST_EXIT = 30;           // mm of coax from where it leaves the boom to the first ferrite: behind the reflector, where there's room. 25 to 45 work alike
+  const D = { rg178: 1.4, rg316: 2.0, rg174: 2.2, rg58: 3.6 };      // mm over the braid; other cables take RG316's
+
+  const ROUTES = {
+    down: { name: "Hangs straight down where it leaves the boom", short: "Hanging straight down" },
+    under: { name: "Taped back under the boom, then down the mast", short: "Taped back under the boom, then down the mast" },
+    level: { name: "Taped back under the boom, then straight on, level", short: "Taped back under the boom and on, level" },
+  };
+
+  const add = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  /**
+   * coax: { route, end: "body" | "more" | "none", shield: "lower" | "upper", ferrites: { boom, mast } }. The coax's length from
+   * the feed to its connector is design.cable.length. swing, optional: [back, aside], how far its loose end leans from the
+   * route, for asking what happens when it moves; stretch: mm more of it. Null when the coax isn't to be modelled.
+   */
+  function braidFor(design, coax, swing, stretch) {
+    if (!coax || !ROUTES[coax.route]) return null;
+    const drv = design.elements.find((e) => e.type === "driven");
+    if (!drv) return null;
+    const xd = drv.x, xr = Math.min.apply(null, design.elements.map((e) => e.x)), up = coax.shield === "upper";
+    const ex = xr < xd ? Math.min(xr + EXIT_AHEAD, xd - 12) : xd - 20, gap = design.gap === undefined ? 3 : design.gap;
+    const mast = design.mast && design.mast.on ? { back: design.mast.behind, d: design.mast.d } : { back: MAST_BACK, d: MAST_D };
+    const down = design.polarization === "horizontal" ? [0, -1, 0] : [0, 0, -1];
+    const start = [xd, 0, (up ? 1 : -1) * gap / 2], exit = [ex, -3.2, -EXIT_BELOW];
+    const pts = [[xd - Math.min(10, (xd - ex) / 2), -0.4, start[2]], exit];
+    let dir = down;
+    if (coax.route !== "down") {
+      pts.push([Math.min(xr, ex) - 9, -9, -EXIT_BELOW - 6]);
+      if (coax.route === "under") pts.push([xr - mast.back, -(mast.d / 2 + 5), -EXIT_BELOW - 6]);
+      else dir = [-1, 0, 0];
+    }
+    if (swing) {
+      const back = coax.route === "level" ? down : [-1, 0, 0], v = add(add(dir, back, swing[0]), [0, -1, 0], swing[1]), n = Math.hypot(v[0], v[1], v[2]);
+      dir = v.map((q) => q / n);
+    }
+    const total = Math.max(40, ((design.cable && design.cable.length) || 250)) + (coax.end === "more" ? MORE : 0) + (stretch || 0);
+    // follow the route until the coax runs out
+    const path = [];
+    let at = start, used = 0, turn = null;
+    for (const p of pts) {
+      const L = dist(at, p);
+      if (used + L >= total) { path.push(add(at, p.map((q, i) => (q - at[i]) / L), total - used)); used = total; break; }
+      path.push(p); used += L; at = p;
+      if (p === exit) turn = { exit: used };
+    }
+    if (used < total) { if (turn) turn.mast = used; path.push(add(at, dir, total - used)); }
+    const chokes = [], f = coax.ferrites || {}, put = (s) => { if (s + FERRITE.length / 2 < total) chokes.push({ at: s, length: FERRITE.length, z: FERRITE.z }); };
+    if (f.boom && turn) put(turn.exit + PAST_EXIT);
+    if (f.mast && turn && turn.mast) put(turn.mast + (coax.route === "under" ? 6 : 40) + FERRITE.length / 2);
+    return { path, d: D[design.cable && design.cable.kind] || D.rg316, side: up ? 1 : -1, chokes, body: coax.end === "body" || coax.end === undefined ? BODY : null };
+  }
+
+  YS.coax = { ROUTES, FERRITE, PAST_EXIT, braidFor };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 /*
@@ -12418,20 +12846,24 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
    * the entered length is only a starting point; the rotation across a sweep gives the real one.
    */
   /**
-   * What a design's bends do to its feed impedance, on a grid and interpolated: the general solver is too
-   * slow to run thousands of times in a fit, and this difference barely moves with small changes in length.
+   * What a design's bends, its off-centre rods and its coax's outside (braid.js) do to its feed impedance, gain and F/B, on a
+   * grid and interpolated: the general solver is too slow to run thousands of times in a fit, and this difference moves little
+   * with small changes in length. about: the rods' offsets to work it out at; the coax's part does move with them, so the Tune
+   * tab fits, works it out again at the answer, and fits again.
    */
-  function bendCorrection(solver, lo, hi) {
+  const roleOf = (solver, i) => (i === solver.feed ? "driven" : i < solver.feed ? "reflector" : "directors");
+  function bendCorrection(solver, lo, hi, about) {
     if (!YS.isCrooked(solver)) return null;
-    const straight = Object.assign({}, solver, { elements: solver.elements.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material })) });
+    if (about) solver = Object.assign({}, solver, { elements: solver.elements.map((e, i) => Object.assign({}, e, { L: e.L + about[roleOf(solver, i)] })) });
+    const straight = Object.assign({}, solver, { braid: null, elements: solver.elements.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material })) });
     const n = 9, grid = [];
     for (let i = 0; i < n; i++) grid.push(lo + (hi - lo) * i / (n - 1));
     const counts = YS.buildWires(straight, { quality: "draft" }).map((w) => w.m);
     const a = YS.crooked.sweep(solver, grid, { counts }), b = YS.sweep(straight, grid, { counts });
-    const d = grid.map((_, i) => [a[i].z[0] - b[i].z[0], a[i].z[1] - b[i].z[1]]);
+    const d = grid.map((_, i) => [a[i].z[0] - b[i].z[0], a[i].z[1] - b[i].z[1], a[i].gainDbd - b[i].gainDbd, a[i].fb - b[i].fb]);
     return (f) => {
       const u = Math.max(0, Math.min(n - 1.000001, (f - lo) / (hi - lo) * (n - 1))), i = Math.floor(u), w = u - i;
-      return [d[i][0] * (1 - w) + d[i + 1][0] * w, d[i][1] * (1 - w) + d[i + 1][1] * w];
+      return d[i].map((v, j) => v * (1 - w) + d[i + 1][j] * w);
     };
   }
 
@@ -12440,9 +12872,9 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
    * too long and one too short can fit the readings equally well, as SWR has no sign; fitting each side and comparing shows
    * whether the readings can tell them apart (the owner's antenna, 2026-11-08, where they couldn't).
    */
-  function fitReadings({ design, readings, cable, free, starts, weightPower, fitCable, drivenSide }) {
-    const solver = YS.toSolver(Object.assign({}, design, { asBuilt: null }));
-    const fs_ = readings.map((p) => p.f), bendFix = bendCorrection(solver, Math.min.apply(null, fs_), Math.max.apply(null, fs_) + 1e-6);
+  function fitReadings({ design, readings, cable, free, starts, weightPower, fitCable, drivenSide, about }) {
+    const whole = YS.toSolver(Object.assign({}, design, { asBuilt: null })), solver = Object.assign({}, whole, { braid: null });
+    const fs_ = readings.map((p) => p.f), bendFix = bendCorrection(whole, Math.min.apply(null, fs_), Math.max.apply(null, fs_) + 1e-6, about);
     const run = runner(solver, "draft");
     const roles = solver.elements.map((_, i) => (i === solver.feed ? "driven" : i < solver.feed ? "reflector" : "directors"));
     const groups = ["directors", "driven", "reflector"].filter((g) => free[g]);
@@ -12517,12 +12949,14 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
   }
 
   function tunePlan({ design, offsets, target }) {
-    const base = YS.toSolver(Object.assign({}, design, { asBuilt: null }));
-    const plain = runner(base, "draft"), bendFix = bendCorrection(base, 0.94 * target, 1.06 * target);
+    const whole = YS.toSolver(Object.assign({}, design, { asBuilt: null })), base = Object.assign({}, whole, { braid: null });
+    const plain = runner(base, "draft"), bendFix = bendCorrection(whole, 0.94 * target, 1.06 * target, offsets);
     const adjust = (m, f) => {
       if (!bendFix) return m;
       const d = bendFix(f), z = [m.z[0] + d[0], m.z[1] + d[1]];
-      return Object.assign({}, m, { z, swr: YS.swrOf(z[0], z[1], base.z0 || 50) });
+      const out = Object.assign({}, m, { z, swr: YS.swrOf(z[0], z[1], base.z0 || 50) });
+      if (isFinite(m.gainDbd)) { out.gainDbd = m.gainDbd + d[2]; out.fb = m.fb + d[3]; }
+      return out;
     };
     const run = (s, f, level) => adjust(plain(s, f, level), f);
     run.fixed = (s) => { const at = plain.fixed(s); return (f, level) => adjust(at(f, level), f); };
@@ -12608,7 +13042,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const d1 = drv + 1;
       if (roles[d1] !== "directors") return null;
       const face = base.boomFace === undefined ? 10 : base.boomFace;
-      const withTips = (dr, dd) => Object.assign({}, base, { elements: base.elements.map((e, i) => {
+      const withTips = (dr, dd) => Object.assign({}, whole, { elements: base.elements.map((e, i) => {
         const L = e.L + offsets[roles[i]], add = i === drv ? dr : i === d1 ? dd : 0, b = Object.assign({}, e.bend);
         if (add) { b.topF = (b.topF || 0) + add; b.botF = (b.botF || 0) + add; }
         const crook = YS.crookOf(b, L, face, i === drv);
@@ -12840,6 +13274,37 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return { now: none, options };
   }
 
+  /**
+   * What the coax's outside does to the antenna as it's built, and what laying it another way or adding a ferrite would do
+   * (braid.js), at the target. Each way is also tried with the coax's loose end leaning and longer, as nobody lays it twice
+   * alike: lo and hi are the SWRs it runs between, and a way that keeps them close is one where the coax stops mattering.
+   * Returns rows, the last with no current on the coax at all, and what the driven element's unevenness does now.
+   */
+  const SWINGS = [[0, 0], [0.4, 0.5], [-0.3, 0.5], [0, -0.4]], STRETCH = [0, 45, 90, 135];      // mm: over half a wave, after which a coax's length starts to matter the same way again
+  function coaxCheck({ design, offsets, target, coax }) {
+    const s0 = YS.toSolver(Object.assign({}, design, { asBuilt: null, braid: null }));
+    const built = Object.assign({}, s0, { elements: s0.elements.map((e, i) => Object.assign({}, e, { L: e.L + offsets[roleOf(s0, i)] })) });
+    const counts = YS.buildWires(Object.assign({}, built, { braid: null }), { quality: "draft" }).map((w) => w.m);
+    const at = (s, c, swing, stretch) => YS.crooked.solve(YS.crooked.prepare(Object.assign({}, s, { braid: c ? YS.coax.braidFor(design, c, swing, stretch) : null }), { counts }), target);
+    // one ferrite, not two: a second at the mast changed little on any design tried, and laying the coax back does most of it
+    const has = coax.ferrites || {}, one = Object.assign({}, has, { boom: true }), list = [["now", coax]];
+    if (coax.route !== "under") {
+      if (!has.boom) list.push(["ferrite", Object.assign({}, coax, { ferrites: one })]);
+      list.push(["under", Object.assign({}, coax, { route: "under", ferrites: {} })]);
+    }
+    if (coax.route !== "under" || !has.boom) list.push(["best", Object.assign({}, coax, { route: "under", ferrites: one })]);
+    const rows = list.map(([id, c]) => {
+      const r = at(built, c), v = [];
+      for (const w of SWINGS) for (const l of STRETCH) v.push(w[0] || w[1] || l ? at(built, c, w, l).swr : r.swr);
+      return { id, route: c.route, ferrites: c.ferrites || {}, swr: r.swr, gain: r.gainDbd, fb: r.fb, lo: Math.min.apply(null, v), hi: Math.max.apply(null, v) };
+    });
+    const free = at(built, null);
+    rows.push({ id: "none", swr: free.swr, gain: free.gainDbd, fb: free.fb, lo: free.swr, hi: free.swr });
+    const e = built.elements[built.feed], shift = (e.bend && e.bend.shift) || 0;
+    const evened = (t) => Object.assign({}, built, { elements: built.elements.map((q, i) => (i !== built.feed ? q : { x: q.x, L: q.L, d: q.d, material: q.material, crook: YS.crookOf(Object.assign({}, q.bend, { shift: t }), q.L, s0.boomFace === undefined ? 10 : s0.boomFace, true) })) });
+    return { rows, uneven: { shift, even: shift ? at(evened(0), coax).swr : free && rows[0].swr, up: at(evened(shift + 3), coax).swr, down: at(evened(shift - 3), coax).swr } };
+  }
+
   /* ---------- dispatch ---------- */
   const handlers = {
     sweep: ({ solver, freqs, quality, level }) => YS.sweep(solver, freqs, { quality, level }),
@@ -12855,6 +13320,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     sensitivity,
     fitReadings,
     tunePlan,
+    coaxCheck,
     // a vertical dipole's rod and match, for one capacitor value (src/dipole.js); the page runs the values side by side
     dipoleSize: ({ design, cap }) => { const d = JSON.parse(JSON.stringify(design)); const r = YS.dipole.size(d, cap); return Object.assign({ design: d }, r); },
     ping: () => "pong",
@@ -14336,13 +14802,14 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     metal: ["The rods' metal", "Any of these works. On the 10 dBd DuvYagi at 910 MHz, with every rod the same metal, the model gives 10.16 dBd in copper, 10.15 in aluminium, 10.12 in brass and 9.93 in stainless steel (10.20 if the metal had no loss), so copper, aluminium and brass are alike and stainless costs about 0.2 dB. Aluminium is light, cheap and easy to cut, but solder won't take to it without special flux, so the driven element is often brass, which solders easily. Copper conducts best and solders well, but it's soft and bends easily, and it darkens outdoors, which doesn't matter at these frequencies. Stainless steel is stiff and doesn't corrode, but it conducts poorly and is hard to solder. Stainless here means stainless steel; plain or galvanized steel conducts better, and isn't offered. Ideal is a metal with no loss at all, only for comparing."],
     cap: ["A capacitor in series at the feed", "Off unless you tick it: trimming the driven element does the same job, and a capacitor at 915 MHz is a fiddly part. A small capacitor between the coax's centre wire and its half of the driven element takes reactance off, as if the element were shorter: a driven element that's a little long can be put right without filing. With a coil or hairpin across the feed it makes an L network, which can match a resistance other than 50 ohm. Use a C0G (NP0) chip capacitor, 0603 or 0805, with the shortest leads you can: at these frequencies a lead's few millimetres matter. The Tune tab offers one for an antenna that's already built. It's modelled as an ideal capacitor. The NEC and YagiCAD files leave it out."],
     wire: ["The coax's leads in the gap", "The model treats each half of the driven element as full thickness right up to the gap. Really, the coax's thin centre wire and braid carry the current across those few millimetres, the centre wire to one half and the braid to the other, which adds a little inductance: about 9 ohm at 910 MHz for a 3 mm gap. Nothing connects the two halves; this is only about the thin leads that feed them. Tick it for a split driven element fed directly by coax, and set the size to your coax's centre wire (0.3 mm for RG178). It changes the match, so a real driven element finishes a little shorter than a model without it expects. Gain doesn't change. Keep the leads short: bare wire longer than the gap adds more, especially if it sticks out sideways. It comes from a model of the rod's real shape, not from a measurement."],
-    bends: ["Bent rods", "A rod bent along the boom changes its distance from its neighbors. That matters most for the driven element and the first director, which are closest. Bends sideways, rods a little off center, and uneven driven halves hardly matter. Gain is rarely hurt, but the match can be, so bending the driven element or D1 is also a free way to tune."],
+    bends: ["Bent rods", "A rod bent along the boom changes its distance from its neighbors. That matters most for the driven element and the first director, which are closest. Bends sideways and rods a little off center hardly matter, except the driven element's: if the coax hangs near the rods, one half longer than the other can change the SWR a lot. Tune my antenna can work that out. Gain is rarely hurt, but the match can be, so bending the driven element or D1 is also a free way to tune."],
     folded: ["Folded dipoles", "A folded dipole raises the feed resistance about four times, and needs a 4:1 balun to match it. On a LoRa Yagi it gains little: modeled on the 6-rod DuvYagi it had the same gain and the same SWR bandwidth as a split element, since the directors set that bandwidth and a LoRa signal is far narrower than it anyway. It also has no tips to trim. It can make more sense for other uses: a design with a very low feed resistance, near 12 ohm, or a DC path across the feed to drain static. It's not offered here yet, though tests/crooked.js can model one."],
     guide: ["Cutting guide", "A 3D-printed block that sets each rod's length. It's as accurate as your print, so calibrate first, and measure the guide and your first rod before trusting it. Rods need about ±0.3 mm."],
     radio: ["Radio settings", "Bandwidth, spreading factor and coding rate don't change the antenna, which only cares about the frequency. They decide the link: a higher spreading factor or a narrower bandwidth hears weaker signals, but each message stays on the air longer. Every node on a network has to use the same frequency, bandwidth and spreading factor."],
     endcap: ["Flat rod ends", "A solid rod with flat ends acts slightly longer than the open tube the math assumes: about 0.1 radii per end. This was measured with a separate full-surface model. Leave it on for solid rods."],
     mast: ["Metal mast", "A pole parallel to vertical rods couples to them. It's modeled as a centered metal pipe, so it's only used with vertical rods."],
     ground: ["Over ground", "The pattern with its reflection from real ground, which sets how high the beam points. It assumes the antenna is at least a wavelength up, so the ground doesn't change the feed impedance."],
+    coaxout: ["Where the coax runs", "The coax's shield is soldered to one half of the driven element, so current also runs back along the outside of the shield, and the coax becomes one more rod of the antenna. Where it hangs then changes the SWR. Tell the model where it runs while you measure, and the fit won't blame your rods for what the coax does. Set it again if you move the coax."],
     cable: ["Cable to the VNA", "A cable between the feed and the VNA changes the reading. Loss makes SWR look better than it is, and its length rotates R and X. If you measure through a pigtail soldered to the antenna, enter it here."],
     sigma: ["Typical error", "About 2 in 3 parts fall within this amount and nearly all within twice it. ±0.3 mm is careful work with calipers and a file."],
     trim: ["Trim on the VNA", "Each simulated build gets its driven element cut to cancel the reactance at the target, as you'd do with a VNA."],
@@ -15799,6 +16266,12 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
             <div class="scroll-x"><table class="rods" id="parts"></table></div>
             <div class="row"><button class="btn small" id="parts-reset">Back to the design's numbers</button></div>
             <div class="note" id="parts-note"></div>
+            <details id="sides-more" data-for="yagi"><summary>Rods off-center? Enter how far each side sticks out</summary>
+              <div class="stack" style="margin-top:6px">
+                <p class="note">Measure from the boom's faces to each tip, in mm: above is the side its up arrow points to. The driven element is the one that matters, and only through the coax: with the coax near the rods, a few mm more on one half can change the SWR a lot. The others hardly count.</p>
+                <div class="scroll-x"><table class="rods" id="sides"></table></div>
+              </div>
+            </details>
           </div>
         </section>
         <section class="card" aria-label="How you measured">
@@ -15823,6 +16296,19 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
                   <p class="note" id="short-out"></p>
                 </div>
               </details>
+            </div>
+            <div id="coax-out" class="stack" data-for="yagi">
+              <div class="sep"></div>
+              <div class="field"><label for="coax-route">Where the coax runs while you measure ${A.help("coaxout")}</label><select class="sel" id="coax-route"></select></div>
+              <div id="coax-fields" class="stack">
+                <div class="field-grid">
+                  <div class="field"><label for="coax-len">Its whole length, mm</label><input class="num" id="coax-len" inputmode="decimal"></div>
+                  <div class="field"><label for="coax-end">On its end</label><select class="sel" id="coax-end"><option value="body">The NanoVNA or node</option><option value="more">Another cable</option><option value="none">Nothing</option></select></div>
+                </div>
+                <div class="field"><label for="coax-shield">Its shield is soldered to</label><select class="sel" id="coax-shield"><option value="lower">The lower half</option><option value="upper">The upper half</option></select></div>
+                <label class="check"><input type="checkbox" id="coax-f-boom"> A ferrite about 30 mm after it leaves the boom</label>
+                <label class="check"><input type="checkbox" id="coax-f-mast"> <span id="coax-f-mast-word">A ferrite where it turns down the mast</span></label>
+              </div>
             </div>
             <div class="sep"></div>
             <div class="note">Before you trust a reading:</div>
@@ -15915,11 +16401,21 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       if (isFinite(p.x)) e.x = p.x;
       if (isFinite(p.d)) e.d = p.d;
     }
+    // how far each side sticks out: half the difference is how far off center the rod sits (on the driven element, how uneven its halves are)
+    for (const e of d.elements) {
+      const q = (tune().sides || {})[e.id];
+      if (q && isFinite(q.up) && isFinite(q.low)) e.bend = Object.assign({}, e.bend, { shift: (q.up - q.low) / 2 });
+    }
+    const c = coaxOut();
+    d.braid = c ? YS.coax.braidFor(d, c) : null;
     d.elements.sort((a, b) => a.x - b.x);
     d.asBuilt = null;
     return d;
   }
   const targetF = () => S.design.tune.target || S.design.f0;
+  /** Where the coax runs, if the builder said (src/braid.js); only a Yagi's, and only where the boom is printed: at UHF. */
+  const coaxFits = () => !S.design.kind && S.design.f0 >= 400 && S.design.elements.some((e) => e.type === "driven");
+  const coaxOut = () => { const c = S.design.tune && S.design.tune.coax; return c && coaxFits() && YS.coax.ROUTES[c.route] ? c : null; };
 
   function renderParts() {
     const d = S.design, table = $("#parts");
@@ -15944,6 +16440,24 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       });
     });
     partsNote();
+    renderSides();
+  }
+  function renderSides() {
+    const table = $("#sides"), sides = tune().sides || (tune().sides = {});
+    const offText = (id) => { const q = sides[id]; if (!q || !isFinite(q.up) || !isFinite(q.low)) return "–"; const s = (q.up - q.low) / 2; return Math.abs(s) < 0.05 ? "centered" : `${fmt(Math.abs(s), 1)} ${s > 0 ? "up" : "down"}`; };
+    table.innerHTML = `<thead><tr><th>Rod</th><th>Above</th><th>Below</th><th>Off center</th></tr></thead><tbody>` + S.design.elements.slice().sort((a, b) => a.x - b.x).map((e) => `
+      <tr data-id="${e.id}"><td class="rod-name">${esc(e.name)}</td>${["up", "low"].map((k) => `<td><input class="num" data-f="${k}" inputmode="decimal" aria-label="${esc(e.name)}, ${k === "up" ? "above" : "below"} the boom, mm" value="${sides[e.id] && isFinite(sides[e.id][k]) ? sides[e.id][k] : ""}"></td>`).join("")}<td class="off" style="font:12.5px var(--mono);color:var(--muted);text-align:right">${offText(e.id)}</td></tr>`).join("") + "</tbody>";
+    if (Object.keys(sides).length) $("#sides-more").open = true;
+    $$("#sides input.num").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const tr = inp.closest("tr"), id = tr.dataset.id, v = inp.value.trim() === "" ? NaN : A.parseLen(inp.value), q = sides[id] || (sides[id] = {});
+        if (isFinite(v)) q[inp.dataset.f] = v; else delete q[inp.dataset.f];
+        if (!Object.keys(q).length) delete sides[id];
+        $(".off", tr).textContent = offText(id);
+        A.commit();
+        scheduleFit();
+      });
+    });
   }
   function partsNote() {
     const m = tune().measured, n = Object.values(m).filter((p) => isFinite(p.L) || isFinite(p.x)).length;
@@ -16185,6 +16699,7 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       const cable = S.design.cable.on ? S.design.cable : null;
       const useZ = !!cable && t.readings.some((p) => p.g);
       T.useZ = useZ;
+      const coax = coaxOut();
       const readings = fitSubset(usableReadings(t.readings).list).map((p) => (p.g && useZ ? { f: p.f, g: p.g } : { f: p.f, swr: swrOfReading(p) }));
       const rodStarts = [{ directors: 0, driven: 0, reflector: 0 }, { directors: -2 }, { directors: 2 }, { directors: -3, driven: -3 }, { directors: -2, driven: 3 }, { directors: 2, driven: -3 }];
       // the rotation repeats every half wavelength of cable: start from several lengths
@@ -16201,13 +16716,22 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
         const L = best(longer), Sh = best(shorter), [win, other] = L.rms <= Sh.rms ? [L, Sh] : [Sh, L];
         if (other.rms <= Math.max(1.25 * win.rms, win.rms + 0.02)) fit.ambiguous = { longer: L.offsets.driven, shorter: Sh.offsets.driven };
       }
+      // the coax's part, and an off-center rod's, move with the rods' lengths: work them out again at the answer, and fit again from there
+      if (design.braid || design.elements.some((e) => e.bend && e.bend.shift)) for (let i = 0; i < 2; i++) {
+        const from = Object.assign({ cable: useZ ? fit.cableLength - cable.length : 0 }, fit.offsets);
+        const again = (weightPower, st) => A.pool.run("fitReadings", { design, readings, cable, free: t.free, starts: [st], weightPower, fitCable: useZ, about: fit.offsets });
+        const [a, b] = await Promise.all([again(3, from), again(0, Object.assign({}, from, fit.alternate))]);
+        if (seq !== fitSeq) return;
+        Object.assign(fit, a, { alternate: b.offsets });
+      }
       T.fit = fit;
       T.busy = false;
       renderDiag();
       const target = targetF();
-      const plan = await A.pool.run("tunePlan", { design, offsets: fit.offsets, target });
+      const [plan, check] = await Promise.all([A.pool.run("tunePlan", { design, offsets: fit.offsets, target }), coax ? A.pool.run("coaxCheck", { design, offsets: fit.offsets, target, coax }) : null]);
       if (seq !== fitSeq) return;
       T.plan = plan;
+      T.coax = check;
       // the fitted model across the readings' range
       const range = t.range, fs = [];
       for (let i = 0; i <= 80; i++) fs.push(range[0] + (range[1] - range[0]) * i / 80);
@@ -16354,6 +16878,32 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     return `<b>In series at the feed:</b> a <b>${fmt(a.pF, a.pF < 10 ? 1 : 0)} pF</b> capacitor between the coax's centre wire and its driven half: a C0G (NP0) chip, 0603 or 0805, with the shortest leads you can.`;
   }
 
+  /**
+   * The coax's part: what laying it another way would do, from the model fitted to the readings. Shown before any cutting, since
+   * moving a cable is free and a file isn't. Before a route is given, a line saying what giving it is for.
+   */
+  function coaxCard(design) {
+    if (!coaxFits()) return "";
+    const c = coaxOut();
+    if (!c) return `<p class="note"><b>Does the SWR change when you move the coax?</b> Then the coax is part of the antenna. Say where it runs, under How you measured, and this works out how much of the SWR is the coax's, and whether moving it beats cutting rods.</p>`;
+    if (!T.coax) return "";
+    const rows = T.coax.rows, by = (id) => rows.find((r) => r.id === id), now = rows[0], best = by("best");
+    const name = (r) => (r.id === "now" ? "As it runs now" : r.id === "none" ? "No current on the coax" : r.id === "ferrite" ? "As now, with a ferrite" : r.id === "under" ? "Taped back under the boom, then down the mast" : c.route === "under" ? "As now, with a ferrite" : "The same, with a ferrite");
+    const span = (r) => (r.hi - r.lo < 0.015 ? fmt(r.swr, 2) : `${fmt(r.lo, 2)}–${fmt(r.hi, 2)}`), swing = now.hi - now.lo;
+    const say = [];
+    if (swing > 0.08) say.push(`As the coax runs now, moving its loose end, or changing its length, can take the SWR from <b>${fmt(now.lo, 2)}</b> to <b>${fmt(now.hi, 2)}</b>. Trimming rods to a reading like that trims them to wherever the coax happened to lie.`);
+    else say.push(`As the coax runs now, moving its loose end or changing its length hardly changes the SWR (${span(now)}), so a reading is mostly the rods'.`);
+    if (best && swing > 0.08 && best.hi - best.lo < 0.6 * swing) say.push(`<b>Before cutting anything:</b> tape the coax back under the boom from where it comes out, crossing the reflector at a right angle, and take it to the mast and down. If you have a ferrite, clip it on about ${YS.coax.PAST_EXIT} mm after the coax leaves the boom, behind the reflector, not against it. Then sweep again, and set the route under How you measured to match.`);
+    const u = T.coax.uneven;
+    if (u && Math.abs(u.shift) >= 0.25) {
+      const d2 = now.swr - u.even;
+      say.push(`Your driven element's ${u.shift > 0 ? "upper" : "lower"} half sticks out ${fmt(2 * Math.abs(u.shift), 1)} mm more than the other. With the coax there, that ${Math.abs(d2) < 0.02 ? "makes no real difference" : `${d2 > 0 ? "raises" : "lowers"} the SWR from ${fmt(u.even, 2)} to ${fmt(now.swr, 2)}`}.`);
+    } else if (u && Math.max(u.up, u.down) - now.swr > 0.05) say.push(`Here the driven element's halves need to match: 6 mm more on the ${u.up > u.down ? "upper" : "lower"} half would take the SWR to ${fmt(Math.max(u.up, u.down), 2)}.`);
+    return `<div class="option" id="coax-card"><b>The coax's part in this</b>${say.map((q) => `<p style="margin:4px 0">${q}</p>`).join("")}
+      <div class="scroll-x"><table class="tbl wrap-first coax-ways"><thead><tr><th>The coax</th><th>SWR</th><th>If it moves</th><th>dBd</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${name(r)}</td><td>${fmt(r.swr, 2)}</td><td>${r.id === "none" ? "–" : span(r)}</td><td>${fmt(r.gain, 1)}</td></tr>`).join("")}</tbody></table></div>
+      <p class="note">An estimate, not yet checked on a real antenna: it takes a ferrite as ${YS.coax.FERRITE.z[0]} ohm, and leaves out the plastic and your hands. Trust it for which way is better, more than for the exact SWR.</p></div>`;
+  }
+
   function renderPlan() {
     const host = $("#plan");
     if (!host) return;
@@ -16375,9 +16925,10 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       // a clear first answer, as an option of its own: leave it (the owner, 2026-11-08)
       const lost = -10 * Math.log10(1 - Math.pow((atT - 1) / (atT + 1), 2));
       html += `<div class="option leave-it"><div class="row" style="justify-content:space-between"><b>Recommended: leave it as it is</b><span class="pill good">Already good</span></div>
-        <p style="margin:4px 0">At your target, ${fmt(targetF(), 3)} MHz, your readings show <b>SWR ${fmt(atT, 2)}</b>: ${fmt(lost, 2)} dB lost to the match, about ${fmt(100 * (1 - Math.pow(10, -lost / 10)), 0)}% of the power. Nothing below can win back more than that, and every cut or file is for keeps. Glue the rods and mount it.</p></div>
-        <p class="note" style="margin-top:6px"><b>Only if you want to try for a little more:</b></p>`;
+        <p style="margin:4px 0">At your target, ${fmt(targetF(), 3)} MHz, your readings show <b>SWR ${fmt(atT, 2)}</b>: ${fmt(lost, 2)} dB lost to the match, about ${fmt(100 * (1 - Math.pow(10, -lost / 10)), 0)}% of the power. Nothing below can win back more than that, and every cut or file is for keeps. Glue the rods and mount it.</p></div>`;
     }
+    html += coaxCard(design);      // after leaving it, before any cutting
+    if (good) html += `<p class="note" style="margin-top:6px"><b>Only if you want to try for a little more:</b></p>`;
     // a rough fit, or a driven element it can't pin down, can't be trusted with a cut: on the owner's antenna, filing what such a
     // fit called best took SWR at the target from 1.23 to 1.61 (2026-11-08)
     const fD = T.fit ? firmness(T.fit, "driven") : { firm: true }, rough = T.fit && T.fit.rms >= 0.16, either = T.fit && T.fit.ambiguous;
@@ -16464,7 +17015,16 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
       scheduleFit();
       $("#short-out").textContent = `About ${out.length.toFixed(0)} mm of cable (each ${out.step.toFixed(0)} mm looks the same, so keep your rough length close), with ${lossDb.toFixed(2)} dB loss each way.`;
     };
-    $("#parts-reset").onclick = () => { tune().measured = {}; A.commit(); renderParts(); scheduleFit(); };
+    $("#coax-route").innerHTML = `<option value="">Not in the model</option>` + Object.entries(YS.coax.ROUTES).map(([k, r]) => `<option value="${k}">${esc(r.name)}</option>`).join("");
+    const coax = () => tune().coax || (tune().coax = { route: "", end: "body", shield: "lower", ferrites: {} });
+    const coaxSet = (fn) => { fn(coax()); A.commit(); syncForm(); scheduleFit(); };
+    $("#coax-route").onchange = (e) => coaxSet((q) => { q.route = e.target.value; });
+    $("#coax-end").onchange = (e) => coaxSet((q) => { q.end = e.target.value; });
+    $("#coax-shield").onchange = (e) => coaxSet((q) => { q.shield = e.target.value; });
+    $("#coax-f-boom").onchange = (e) => coaxSet((q) => { q.ferrites = Object.assign({}, q.ferrites, { boom: e.target.checked }); });
+    $("#coax-f-mast").onchange = (e) => coaxSet((q) => { q.ferrites = Object.assign({}, q.ferrites, { mast: e.target.checked }); });
+    A.bindNum($("#coax-len"), { get: () => c().length, min: 0, max: 100000, decimals: 0, set: (v, commit) => { c().length = v; if (commit) A.commit(); $("#cable-len")._refresh(); scheduleFit(); } });
+    $("#parts-reset").onclick = () => { tune().measured = {}; tune().sides = {}; A.commit(); renderParts(); scheduleFit(); };
     $$("#tune-mode button").forEach((b) => { b.onclick = () => setMode(b.dataset.m); });
     $("#readings-text").addEventListener("input", (e) => {
       const { out, bad } = textToReadings(e.target.value);
@@ -16546,7 +17106,14 @@ async function Module(moduleArg={}){var moduleRtn;var Module=moduleArg;var ENVIR
     $("#cable-on").checked = c.on;
     $("#cable-fields").hidden = !c.on;
     $("#cable-kind").value = c.kind;
-    ["#tune-target", "#draw-lo", "#draw-hi", "#cable-len"].forEach((q) => { const i = $(q); if (i && i._refresh) i._refresh(); });
+    const q = (tune().coax) || { route: "", end: "body", shield: "lower" }, f = q.ferrites || {};
+    $("#coax-out").hidden = !coaxFits();
+    $("#coax-route").value = YS.coax.ROUTES[q.route] ? q.route : "";
+    $("#coax-fields").hidden = !YS.coax.ROUTES[q.route];
+    $("#coax-end").value = q.end || "body"; $("#coax-shield").value = q.shield || "lower";
+    $("#coax-f-boom").checked = !!f.boom; $("#coax-f-mast").checked = !!f.mast;
+    $("#coax-f-mast-word").textContent = q.route === "under" ? "A ferrite where it turns down the mast" : "A second ferrite, 40 mm or so further on";
+    ["#tune-target", "#draw-lo", "#draw-hi", "#cable-len", "#coax-len"].forEach((q) => { const i = $(q); if (i && i._refresh) i._refresh(); });
   }
 
   A.views.tune = {

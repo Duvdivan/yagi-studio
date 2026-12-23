@@ -105,6 +105,8 @@ The Design tab takes both:
 
 The main finding is that only bends along the boom near the feed matter much. Off-centre rods, sideways bends and unequal driven rods hardly register.
 
+That's without the coax. **The coax's outside** is one more wire of the antenna, as its shield is soldered to one half of the driven element, and the Tune tab can count it (December 2026; checked against nec2++, not yet on a real antenna): say where the coax runs, and how far each rod sticks out each side of the boom. With the coax hanging beside the reflector, unequal driven halves matter a lot, and the fit otherwise blames the rods for what the coax does. "The coax's part in this" compares ways to lay it. `src/braid.js` turns a route into the wire, `crooked.js` solves it, and `tests/braid.js` checks it.
+
 `tests/crooked.js --folded` also models a folded dipole as the driven element. On the DuvYagi it gives the same gain and the same SWR bandwidth as a split element, because the directors set that bandwidth, and it needs a 4:1 balun and loses the trim on the VNA. So the app explains that rather than offering one. It may make more sense for other uses, so it could be added later.
 
 ## What it leaves out
@@ -150,6 +152,8 @@ node tests/loopyagi_presets.js [2..8 ...]  # tune loop Yagi presets again (hours
 node tests/biquad.js         # the biquad: the solver against nec2++ with the real feed junction, its presets, its parts' fit
 node tests/biquad_tab.js chrome    # the biquad through the tabs
 node tests/biquad_presets.js [big-flat|big-upright|small-flat|small-upright]   # tune a biquad preset again, writing src/biquad.js
+node tests/braid.js          # the coax's outside as a wire of the antenna, against nec2++
+node tests/coax_tab.js chrome     # off-center rods and the coax's route in the Tune tab
 node tests/hb9cv.js          # the HB9CV: its phasing line against nec2++'s TL card, its preset, its parts' fit
 node tests/hb9cv_tab.js chrome     # the HB9CV through the tabs
 node tests/hb9cv_presets.js        # tune the HB9CV's preset again, writing src/hb9cv.js
@@ -184,6 +188,7 @@ python serve.py              # optional: adds a "Check with nec2++" button at ht
   reflector of 1/8 in rods, two sizes; each diamond a closed `fold.path` loop, both fed alike (`design.feeds`), their shared
   feed stub two touching thin wires (`fold.runA`). Two ways into the arm: flat (the arm's front turns flat and wider round the
   window) or down through its holes. The corner reflector's post and rails, laid flat (`CORNER_PARTS.layoutOf`), and a spreader.
+- `braid.js`: where the feed coax runs once it leaves the boom, as a wire for `crooked.js`, for the Tune tab.
 - `hb9cv.js`, `hb9cv-parts.js`, `app-hb9cv.js`: the HB9CV (experimental): two straight 1/8 in rods, both fed, the coax at the
   front one and a crossed RG178 line to the rear one (`crooked.js`'s `design.phasing`: each rod solved fed alone, the line's
   equations joining them). On the Yagi boom, level (`levelHub`), both rods split in their own windows (`parts.js` `split`).

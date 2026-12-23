@@ -419,10 +419,88 @@
     return [z0 * Math.sinh(x) / den, z0 * Math.sin(y) / den];
   }
 
+  /**
+   * The outside of the feed coax's braid, as a wire soldered to one half of the driven element at the gap's edge. Inside, a
+   * coax's two currents cancel; what the antenna leaves over runs back along the braid's outside, which so becomes one more
+   * rod of the antenna (its "common mode"). design.braid: { path: [[x, y, z], ...] mm, from just past the joint outward, its
+   * first run starting on the rod at the gap's edge; d (mm, the braid's outside); side (-1, the lower half, or 1);
+   * chokes: [{ at (mm along it from the joint, the ferrite's middle), length (mm), z: [R, X] ohm }]; body: { length, d }, mm,
+   * a thicker piece on the end for the NanoVNA or the node it's plugged into; material }. The far end is open. The jacket and
+   * the boom's plastic, which slow a wave on it by a few percent, are left out.
+   *
+   * The joint. A current must be free to turn from the rod into the braid, so the braid's first node has a tent that falls
+   * along the braid's first panel and, the other way, along the rod's panel beside the joint: Kirchhoff's law at the joint
+   * holds by construction (as NEC's and MININEC's overlapping junction functions do). r.joint = { rod, panel, node, sign }.
+   */
+  function buildBraid(b, rods, feed, gap, lam, q) {
+    const R = rods[feed], side = b.side === 1 ? 1 : -1;
+    let node = 1;
+    for (let j = 1; j < R.M; j++) if (Math.abs(R.s[j] - side * gap / 2) < Math.abs(R.s[node] - side * gap / 2)) node = j;
+    const start = [R.p[3 * node], R.p[3 * node + 1], R.p[3 * node + 2]], a = (b.d || 1.3) / 2;
+    const corners = [start].concat(b.path.map((c) => c.slice())), radii = b.path.map(() => a);
+    if (b.body && b.body.length > 0) {
+      const A = corners[corners.length - 2], B = corners[corners.length - 1], len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+      corners.push([0, 1, 2].map((i) => B[i] + (B[i] - A[i]) / len * b.body.length));
+      radii.push((b.body.d || b.d || 1.3) / 2);
+    }
+    // nodes at each ferrite's two ends, so that its load starts and stops where it does
+    const cuts = (b.chokes || []).flatMap((c) => [c.at - c.length / 2, c.at + c.length / 2]);
+    const P = [corners[0]], s = [0], ap = [];
+    let base = 0;
+    for (let i = 0; i + 1 < corners.length; i++) {
+      const A = corners[i], B = corners[i + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+      if (!(len > 1e-6)) continue;
+      const marks = [0].concat(cuts.map((c) => c - base).filter((c) => c > 0.5 && c < len - 0.5).sort((x, y) => x - y), [len]);
+      for (let m = 0; m + 1 < marks.length; m++) {
+        const run = gradedPiece(marks[m + 1] - marks[m], Math.min(radii[i], 2), lam, q);
+        for (let j = 1; j < run.length; j++) {
+          const u = (marks[m] + run[j]) / len;
+          P.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u]);
+          s.push(base + marks[m] + run[j]);
+          ap.push(radii[i]);
+        }
+      }
+      base += len;
+    }
+    const M = P.length - 1, p = new Float64Array(3 * (M + 1)), d = new Float64Array(M), tan = new Float64Array(3 * M);
+    P.forEach((v, i) => { p[3 * i] = v[0]; p[3 * i + 1] = v[1]; p[3 * i + 2] = v[2]; });
+    for (let j = 0; j < M; j++) {
+      const ex = p[3 * j + 3] - p[3 * j], ey = p[3 * j + 4] - p[3 * j + 1], ez = p[3 * j + 5] - p[3 * j + 2];
+      d[j] = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      tan[3 * j] = ex / d[j]; tan[3 * j + 1] = ey / d[j]; tan[3 * j + 2] = ez / d[j];
+    }
+    const pts = RULES.map((rule) => {
+      const Q = rule.x.length, out = new Float64Array(3 * M * Q);
+      for (let j = 0; j < M; j++) for (let k = 0; k < Q; k++) { const u = rule.x[k] * d[j], o = 3 * (j * Q + k); for (let c = 0; c < 3; c++) out[o + c] = p[3 * j + c] + tan[3 * j + c] * u; }
+      return out;
+    });
+    const material = YS.MATERIALS[b.material || "copper"] || YS.MATERIALS.copper;
+    // the half the braid is soldered to: its panel beside the joint, away from the gap. The current comes in along it and out
+    // along the braid, so on the lower half (panel node - 1, ending at the joint) the tent runs with the rod's direction
+    const joint = side < 0 ? { rod: feed, panel: node - 1, end: 1, sign: 1, node } : { rod: feed, panel: node, end: 0, sign: -1, node };
+    const zloads = (b.chokes || []).map((c) => ({ lo: c.at - c.length / 2, hi: c.at + c.length / 2, z: c.z }));
+    return { a, ap: Float64Array.from(ap), sigma: material.sigma, M, mid: 1, s: Float64Array.from(s), p, d, tan, pts, off: 0, joint, zloads, braid: true,
+      shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
+  }
+
   /** The unknown for a rod's node: on an open rod the tips carry none, and a loop's two ends are the same node. */
   function unknownOf(r, node) {
     if (r.closed) return r.off + (node % r.M);
+    if (r.joint) return node < r.M ? r.off + node : -1;         // a braid's first node carries current: into the joint
     return node >= 1 && node < r.M ? r.off + node - 1 : -1;
+  }
+
+  /**
+   * The tents a panel's end (0 its start, 1 its finish) belongs to, as [unknown, weight] pairs: its node's own, and on the
+   * rod's panel beside a braid's joint, the braid's first tent too.
+   */
+  function tentsAt(r, panel, end) {
+    if (r.extra && r.extra.panel === panel && r.extra.end === end) {
+      const u = unknownOf(r, panel + end);
+      return u < 0 ? [[r.extra.unknown, r.extra.sign]] : [[u, 1], [r.extra.unknown, r.extra.sign]];
+    }
+    const u = unknownOf(r, panel + end);
+    return u < 0 ? [] : [[u, 1]];
   }
 
   /** The design as rods in space. design: as solver.js, with an optional e.crook on any element, or e.fold on the driven one. */
@@ -433,8 +511,10 @@
     const list = design.elements.concat(design.extra || []);
     const gap = design.gap === undefined ? 3 : design.gap;
     const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
+    if (design.braid && design.braid.path && design.braid.path.length) rods.push(buildBraid(design.braid, rods, design.feed, gap, lam, q));
     let N = 0;
-    for (const r of rods) { r.off = N; N += r.closed ? r.M : r.M - 1; }
+    for (const r of rods) { r.off = N; N += r.closed || r.joint ? r.M : r.M - 1; }
+    for (const r of rods) if (r.joint) rods[r.joint.rod].extra = { panel: r.joint.panel, end: r.joint.end, sign: r.joint.sign, unknown: r.off };
     return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], phasing: design.phasing || null, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
@@ -485,7 +565,7 @@
   }
 
   /** Two different panels. */
-  function panelPair(A, i, B, j, rule, k, same, apart) {
+  function panelPair(A, i, B, j, rule, k, same, apart, skin) {
     E.fill(0);
     const Q = RULES[rule].x.length, pa = A.pts[rule], pb = B.pts[rule], sa = A.shapes[rule], sb = B.shapes[rule], a = A.a;
     const c = A.tan[3 * i] * B.tan[3 * j] + A.tan[3 * i + 1] * B.tan[3 * j + 1] + A.tan[3 * i + 2] * B.tan[3 * j + 2];
@@ -494,7 +574,7 @@
       const f0 = sa[fa], f1 = sa[fa + 1], g0 = sa[fa + 2], g1 = sa[fa + 3];
       for (let v = 0; v < Q; v++) {
         const ob = 3 * (j * Q + v), dx = ax - pb[ob], dy = ay - pb[ob + 1], dz = az - pb[ob + 2], fb = 4 * (j * Q + v);
-        const D = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        const D = Math.sqrt(dx * dx + dy * dy + dz * dz + (skin ? skin * skin : 0));
         if (same && !apart) { if (A.ap) tubeKernel2(D, A.ap[i], A.ap[j], k); else tubeKernel(D, a, k); }
         else { const kR = k * D; gr = Math.cos(kR) / D; gi = -Math.sin(kR) / D; }
         const f2 = sb[fb], f3 = sb[fb + 1], g2 = sb[fb + 2], g3 = sb[fb + 3];
@@ -513,6 +593,15 @@
     fillShapes(sys, k);
     // Z = j pre * E: put the pairings of panels i, j into the tents they belong to
     const add = (A, i, B, j, both) => {
+      if (A.extra || B.extra) {
+        // a rod with a braid soldered to it: a panel's end can belong to two tents
+        for (let a = 0; a < 2; a++) for (const [m, wm] of tentsAt(A, i, a)) for (let b = 0; b < 2; b++) for (const [n, wn] of tentsAt(B, j, b)) {
+          const o = 2 * (2 * a + b), w = wm * wn, vr = -pre * E[o + 1] * w, vi = pre * E[o] * w;
+          re[m * N + n] += vr; im[m * N + n] += vi;
+          if (both) { re[n * N + m] += vr; im[n * N + m] += vi; }
+        }
+        return;
+      }
       for (let a = 0; a < 2; a++) {
         const m = unknownOf(A, i + a);
         if (m < 0) continue;
@@ -546,7 +635,9 @@
               const ra = A.ap ? Math.max(A.ap[i], A.ap[j]) : A.a;
               apart = Math.abs(c) > 0.99 && Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along)) > 3 * ra;
             }
-            panelPair(A, i, B, j, rule, k, same, apart);
+            // a braid beside the rod it's soldered to: seen from the rod's surface, not its axis, so the two may touch
+            const skin = B.joint && B.joint.rod === ra ? A.a : 0;
+            panelPair(A, i, B, j, skin && gapTo < 0.5 * big ? END : rule, k, same, apart, skin);
             add(A, i, B, j, true);
           }
         }
@@ -558,6 +649,14 @@
           const zs = (A.sp ? Math.sqrt(omega * MU0 / (2 * A.sp[j])) : rs) / (2 * Math.PI * (A.ap ? A.ap[j] : A.a) * 1e-3) * 1e-3;
           const kd = k * A.d[j], s = Math.sin(kd), c = Math.cos(kd), s2 = s * s;
           const selfOv = (kd - s * c) / (2 * k * s2), nbrOv = (s - kd * c) / (2 * k * s2);
+          if (A.extra && A.extra.panel === j) {
+            const ends = [tentsAt(A, j, 0), tentsAt(A, j, 1)];
+            for (let a = 0; a < 2; a++) for (const [m, wm] of ends[a]) for (let b = 0; b < 2; b++) for (const [n, wn] of ends[b]) {
+              const v = zs * wm * wn * (a === b ? selfOv : nbrOv);
+              re[m * N + n] += v; im[m * N + n] += v;
+            }
+            continue;
+          }
           const m = unknownOf(A, j), n = unknownOf(A, j + 1);
           if (m >= 0) { re[m * N + m] += zs * selfOv; im[m * N + m] += zs * selfOv; }
           if (n >= 0) { re[n * N + n] += zs * selfOv; im[n * N + n] += zs * selfOv; }
@@ -594,6 +693,17 @@
    */
   function addLoads(sys, f, k) {
     for (const r of sys.rods) {
+      // a ferrite: its impedance shared evenly along the braid under it, as a surface impedance is (the tents' overlaps)
+      for (const c of r.zloads || []) {
+        const per = [c.z[0] / (c.hi - c.lo), c.z[1] / (c.hi - c.lo)];
+        for (let j = 0; j < r.M; j++) {
+          const mid = 0.5 * (r.s[j] + r.s[j + 1]);
+          if (mid < c.lo || mid > c.hi) continue;
+          const kd = k * r.d[j], s = Math.sin(kd), co = Math.cos(kd), s2 = s * s, self = (kd - s * co) / (2 * k * s2), nbr = (s - kd * co) / (2 * k * s2);
+          const m = unknownOf(r, j), n = unknownOf(r, j + 1), put = (a, b, w) => { if (a >= 0 && b >= 0) { sys.re[a * sys.N + b] += per[0] * w; sys.im[a * sys.N + b] += per[1] * w; } };
+          put(m, m, self); put(n, n, self); put(m, n, nbr); put(n, m, nbr);
+        }
+      }
       if (!r.loads) continue;
       for (const ld of r.loads) {
         const z = wireStubZ(ld.stub, f), w = gapWeights(r, ld.lo, ld.hi, k, ld.node);
@@ -694,7 +804,11 @@
       const pts = r.pts[FAR], sh = r.shapes[FAR];
       for (let j = 0; j < r.M; j++) {
         const m = unknownOf(r, j), n = unknownOf(r, j + 1);
-        const mr = m >= 0 ? sys.xr[m] : 0, mi = m >= 0 ? sys.xi[m] : 0, nr = n >= 0 ? sys.xr[n] : 0, ni = n >= 0 ? sys.xi[n] : 0;
+        let mr = m >= 0 ? sys.xr[m] : 0, mi = m >= 0 ? sys.xi[m] : 0, nr = n >= 0 ? sys.xr[n] : 0, ni = n >= 0 ? sys.xi[n] : 0;
+        if (r.extra && r.extra.panel === j) {
+          const u = r.extra.unknown, w = r.extra.sign;
+          if (r.extra.end) { nr += w * sys.xr[u]; ni += w * sys.xi[u]; } else { mr += w * sys.xr[u]; mi += w * sys.xi[u]; }
+        }
         let sr = 0, si = 0;
         for (let q = 0; q < Q; q++) {
           const o = 3 * (j * Q + q), f = 4 * (j * Q + q), ph = k * (ux * pts[o] + uy * pts[o + 1] + uz * pts[o + 2]);

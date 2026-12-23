@@ -139,6 +139,42 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
   })()`);
   ok("bent rods give the PC's answer", Math.abs(bent[0] - 1.78) < 0.02, `SWR ${bent[0].toFixed(3)}; a sweep of ${bent[1]} frequencies in ${bent[2].toFixed(0)} ms`);
 
+  /* ---- the coax's outside in the Tune tab (1.10): made-up readings with the coax hanging down, then its route given ---- */
+  const kept = await p.ev(`JSON.stringify(YS.app.S.design)`);
+  await p.ev(`(() => {
+    const A = YS.app; A.loadDesign(YS.PRESETS.duvyagi());
+    const d = JSON.parse(JSON.stringify(A.S.design)), fs = [];
+    d.braid = YS.coax.braidFor(d, { route: "down", end: "body", shield: "lower", ferrites: {} });
+    for (let f = 870; f <= 945; f += 5) fs.push(f);
+    A.S.design.tune.readings = YS.sweep(YS.toSolver(d), fs, { quality: "draft" }).map((r) => ({ f: r.f, g: YS.gammaThroughCable(YS.gammaOf(r.z, 50), d.cable, r.f) }));
+    A.S.design.tune.range = [870, 945]; A.S.design.cable.on = true; A.commit(); A.go("tune");
+    const q = document.querySelector("#coax-route"); q.value = "down"; q.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  const t0 = Date.now();
+  for (let i = 0; i < 180 && !(await p.ev(`!!document.querySelector("#coax-card")`)); i++) await sleep(500);
+  const card = await p.ev(`(document.querySelector("#coax-card") || {}).textContent || ""`);
+  ok("the Tune tab counts the coax, on the phone's threads", /Taped back under the boom/.test(card) && /No current on the coax/.test(card), `${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  ok("and it fits the phone's width", await p.ev("document.documentElement.scrollWidth <= innerWidth + 1"));
+  await p.ev(`document.querySelector("#coax-card") && document.querySelector("#coax-card").scrollIntoView()`);
+  await sleep(400);
+  shot("5-coax");
+
+  /* ---- the kinds added since 1.8, each opened and solved ---- */
+  for (const k of ["twobeam", "moxon", "corner", "loopyagi", "biquad", "hb9cv"]) {
+    const r = await p.ev(`(async () => { const M = YS[${JSON.stringify(k)}]; if (!M || !M.make) return null; YS.app.loadDesign(M.make({})); YS.app.go("design"); const q = (await YS.app.pool.sweep(YS.toSolver(YS.app.S.design), [YS.app.S.design.f0], "draft"))[0]; return [q.swr, q.gainDbd]; })()`);
+    ok(`a ${k} opens and solves`, !!r && r[0] < 2 && r[1] > 2, r ? `SWR ${r[0].toFixed(2)}, ${r[1].toFixed(1)} dBd` : "no maker");
+    await sleep(300);
+  }
+
+  /* ---- Quick Build, its photos from inside the APK ---- */
+  await p.ev(`YS.app.go("quick")`);
+  await sleep(1500);
+  const pics = await p.ev(`(async () => { const u = [...new Set(document.documentElement.innerHTML.match(/quick\\/[a-z0-9_]+\\.jpg/g) || [])]; let ok = 0; for (const s of u) { const i = new Image(); i.src = s; try { await i.decode(); ok++; } catch (e) { /* counted */ } } return [ok, u.length]; })()`);
+  ok("Quick Build opens, its photos from inside the APK", pics[1] > 3 && pics[0] === pics[1], pics.join(" of "));
+  shot("5-quick");
+  await p.ev(`(YS.app.loadDesign(JSON.parse(${JSON.stringify(kept)})), YS.app.go("design"))`);
+  await sleep(800);
+
   /* ---- saving, through Android's screen ---- */
   sh("rm -f /sdcard/Download/duv-test*");
   p.ev(`YS.app.download("duv-test.s1p", "! hello from the app\\n", "text/plain")`);

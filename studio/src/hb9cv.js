@@ -56,7 +56,7 @@
 
   /** How far behind the rear rod the mast's middle is: where the mount's clamp holds the boom's tail, as a Yagi's. */
   function mastAt(design) {
-    return Math.round((YS.mastBehind ? YS.mastBehind(design.mast.d) : 65.9 + (design.mast.d - 25.4) * 0.5) * 10) / 10;
+    return Math.round((YS.mastBehindRod ? YS.mastBehindRod(design.mast.d, 14) : 79.9 + (design.mast.d - 25.4) * 0.5) * 10) / 10;
   }
 
   /** The design as the solver sees it: two straight rods, the front fed, the line to the rear; the mast. */

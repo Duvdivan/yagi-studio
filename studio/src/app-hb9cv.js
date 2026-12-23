@@ -64,7 +64,7 @@
       </tbody></table>
       <p><b>The rods.</b> Each rod is two halves pushed into its own solder window, the upper from the top and the lower from below, ${fmt(d.gap, 0)} mm apart there, as a Yagi's driven element is.</p>
       <p><b>The phasing line</b> is ${fmt(line.L, 1)} mm of RG178 from gap to gap, in the channel between the two windows. Strip no more than ${H().LINE.lead} mm of lead at each end. At the front window, its centre conductor to the upper half and its braid to the lower half. <b>At the rear window it crosses:</b> centre conductor to the lower half, braid to the upper. Uncrossed, the beam points backward and much weaker.</p>
-      <p><b>The feed.</b> The coax comes up the tunnel into the front window and goes to the same two terminals as the line: centre to the upper half, braid to the lower, with a ferrite choke where it leaves the boom. No match.</p>
+      <p><b>The feed.</b> The coax comes in at the boom's side near its tail, across the rear window on the open side of its joint, into the front window, and goes to the same two terminals as the line: centre to the upper half, braid to the lower, with a ferrite choke where it leaves the boom. No match.</p>
       <p class="note">Tuning: sweep it with the NanoVNA at the connector before sealing the windows. The front rod sets where the SWR valley falls: if it's low, trim the front rod's two tips equally, 0.5 mm at a time. The rear rod and the line set the front to back; leave them unless the pattern is wrong.</p>`;
   }
   function cutText() {
@@ -72,7 +72,7 @@
     return [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `HB9CV, ${fmt(d.f0, 3)} MHz: two rods of ${H().ROD.name}, both cut in two, ${fmt(front().x - rear().x, 1)} mm apart.`, "",
       ...rows.map((r) => `${r.name.padEnd(13)} ${r.count} x ${r.L.toFixed(1)} mm (${r.note})`), "",
       "Line: front window, centre to the upper half; rear window CROSSED, centre to the lower half.",
-      "Feed: coax up the tunnel to the front window, centre to the upper half, with a ferrite choke. No match."].join("\n");
+      "Feed: coax in at the boom's side near its tail and through to the front window, centre to the upper half, with a ferrite choke. No match."].join("\n");
   }
 
   const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pole", "Painter pole"], ["tripod", "Camera tripod"], ["none", "None"]];

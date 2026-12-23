@@ -756,11 +756,19 @@
     const at = (s, c, swing, stretch) => YS.crooked.solve(YS.crooked.prepare(Object.assign({}, s, { braid: c ? YS.coax.braidFor(design, c, swing, stretch) : null }), { counts }), target);
     // one ferrite, not two: a second at the mast changed little on any design tried, and laying the coax back does most of it
     const has = coax.ferrites || {}, one = Object.assign({}, has, { boom: true }), list = [["now", coax]];
-    if (coax.route !== "under") {
+    const now = coax.route === "inside" || coax.route === "tied";      // a boom made since 2026-12-23
+    if (coax.route !== "under" && !now) {
       if (!has.boom) list.push(["ferrite", Object.assign({}, coax, { ferrites: one })]);
       list.push(["under", Object.assign({}, coax, { route: "under", ferrites: {} })]);
     }
-    if (coax.route !== "under" || !has.boom) list.push(["best", Object.assign({}, coax, { route: "under", ferrites: one })]);
+    if (now) {
+      if (coax.route === "inside") list.push(["tied", Object.assign({}, coax, { route: "tied", ferrites: {} })]);
+      if (!has.boom) list.push([coax.route === "tied" ? "ferrite" : "best", Object.assign({}, coax, { route: "tied", ferrites: one })]);
+    }
+    else {
+      if (coax.route !== "under" || !has.boom) list.push(["best", Object.assign({}, coax, { route: "under", ferrites: one })]);
+      list.push(["inside", Object.assign({}, coax, { route: "tied", ferrites: {} })]);      // what a boom printed now does
+    }
     const rows = list.map(([id, c]) => {
       const r = at(built, c), v = [];
       for (const w of SWINGS) for (const l of STRETCH) v.push(w[0] || w[1] || l ? at(built, c, w, l).swr : r.swr);

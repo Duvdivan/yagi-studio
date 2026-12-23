@@ -40,15 +40,26 @@ const SHOTS = process.env.SHOTS;
   const told = await driven(), plan = await text("#plan");
   ok("told the coax hangs down, it finds the rods as they are", Math.abs(told) <= 0.6 && Math.abs(told) < Math.abs(blind) / 2, `${told} mm`);
   ok("and the fit is closer", /Close fit/.test(await text("#diag")), (fit0.match(/(Close|Fair|Rough) fit/) || [""])[0] + " before");
-  ok("the coax's part is shown, with the ways to lay it", /The coax's part in this/.test(plan) && /Taped back under the boom, then down the mast/.test(plan) && /No current on the coax/.test(plan));
+  ok("the coax's part is shown, with the ways to lay it", /The coax's part in this/.test(plan) && /Taped tight back under the boom, then down the mast/.test(plan) && /In a boom printed now, inside it past the reflector, then tied along the mount/.test(plan) && /No current on the coax/.test(plan));
   ok("it says to move the coax before cutting", /Before cutting anything:/.test(plan));
   console.log("  " + (await text("#coax-card")).slice(0, 1300));
   if (SHOTS) { await p.screenshot({ path: SHOTS + "/coax_desk.png" }); await (await p.$("#coax-card")).screenshot({ path: SHOTS + "/coax_card.png" }); }
   // taped back with a ferrite: nothing left to say about moving it
   await p.selectOption("#coax-route", "under"); await p.check("#coax-f-boom"); await settled();
   ok("taped back with a ferrite, it says the coax hardly matters, and offers no more", /hardly changes the SWR/.test(await text("#coax-card")) && !/Before cutting/.test(await text("#coax-card")));
+  // a boom printed since 2026-12-23: the coax inside it past the reflector
+  await p.uncheck("#coax-f-boom"); await p.selectOption("#coax-route", "tied"); await settled();
+  ok("inside the boom past the reflector and tied along the mount, it says the coax hardly matters", /hardly changes the SWR/.test(await text("#coax-card")) && !/Before cutting/.test(await text("#coax-card")), ((await text("#coax-card")).match(/hardly changes the SWR \([^)]*\)/) || [""])[0]);
+  await p.selectOption("#coax-route", "loose"); await settled();
+  ok("run back loosely, it says to lay it tight", /Before cutting anything:.*tight against the boom's underside/.test(await text("#coax-card")) || /hardly changes/.test(await text("#coax-card")));
+  // every mount on the 3D print tab takes the same way out, the pod too
+  const ways = await p.evaluate(() => ["mast", "pole", "grip", "tripod", "pod", "none"].map((m) => { const t = YS.planParts(YS.app.S.design, Object.assign(YS.app.printShared.printOptions(), { mount: m })).sizes.tunnel; return !!(t && t.level); }));
+  ok("every mount on the 3D print tab takes the same way out", ways.every(Boolean), ways.join());
+  await p.evaluate(() => YS.app.go("print"));
+  if (SHOTS) await p.screenshot({ path: SHOTS + "/print_tab.png" });
+  await p.evaluate(() => YS.app.go("tune"));
   // an uneven driven element: 8 mm more above, the coax hanging down
-  await p.uncheck("#coax-f-boom"); await p.selectOption("#coax-route", "down");
+  await p.selectOption("#coax-route", "down");
   await measure(4); await settled();
   const unevenBlind = await driven();
   await p.evaluate(() => { document.querySelector("#sides-more").open = true; });

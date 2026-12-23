@@ -32,7 +32,7 @@ const ok = (name, pass, detail) => { if (!pass) bad++; console.log(`${pass ? "pa
     await p.click('.qb-pick[data-k="ten"]');
     const rows = await p.$$eval(".qb-table:not(.qb-filetable) tbody tr", (r) => r.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
     ok(`${tag}: 10 dBd cut list, the driven halves with the 4 mm allowance`, rows.length === 6 && /^DE, driven ?76\.5 mm/.test(rows[1]) && /^R ?160\.2 mm/.test(rows[0]) && /^D4 ?137\.1 mm/.test(rows[5]), rows.join(" | "));
-    ok(`${tag}: 10 dBd facts`, /423 mm/.test(await p.$eval('.qb-pick[data-k="ten"] .qb-facts', (e) => e.textContent)) && /2\s*pieces/.test(await p.$eval('.qb-pick[data-k="ten"] .qb-facts', (e) => e.textContent)));
+    ok(`${tag}: 10 dBd facts`, /433 mm/.test(await p.$eval('.qb-pick[data-k="ten"] .qb-facts', (e) => e.textContent)) && /2\s*pieces/.test(await p.$eval('.qb-pick[data-k="ten"] .qb-facts', (e) => e.textContent)));
     ok(`${tag}: figures drawn`, (await p.$$eval(".qb-fig svg line", (l) => l.length)) === 6 + 5 + 2);
     ok(`${tag}: brass note`, /One rod gives 3: one antenna's pair and a spare/.test(await p.$eval("#qb-steps", (e) => e.textContent)));
     for (let y = 0; y < 40000; y += 500) { await p.evaluate((y) => { scrollTo(0, y); const q = document.querySelector("#host-quick"); q.scrollTop = y; }, y); await p.waitForTimeout(25); }

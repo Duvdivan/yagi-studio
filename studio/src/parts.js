@@ -97,6 +97,11 @@
   // and a slot open to the side gets none of the slicer's hole compensation
   const NUT_SLOT = { across: 0.4, thick: 0.5, mouth: 0.5, in: 10 };
   const TUNNEL = { d: 3.2, slope: [25, 70], y: [0.4, -3.2], clear: 1.2, past: 2, straight: 3, bend: 10 };   // the coax's tunnel, for RG316: across; how steeply it runs down and back to the bottom face, degrees (the least that misses every rod); across the boom where it enters the window and where it comes out of the bottom face (the screws' side, clear of a gauge's V there); the plastic kept round a rod's hole; how far it's cut on past the bottom face; how far it runs level behind the window's back wall, so the coax comes in square to it; the radius of its bend down from level, mm (about RG316's least)
+  // the coax's way through the boom past the reflector (levelTunnel), mm and degrees: how steeply it falls from the window to the
+  // reflector, and the most that may lift it over the rods' middle at the window; the plastic left outside it at the boom's side; how
+  // far it runs straight ahead of a rod and behind it; the angle it leaves the side at, bending on TUNNEL.bend; the steepest it may
+  // slant across the boom; and the gap left between a 2.5 mm coax and the corner of the mount's wall
+  const COAX_RUN = { fall: 3, most: 2, wall: 1.1, past: 1.5, turn: 2, out: 45, slant: 35, miss: 0.3 };
 
   /* Letters on a 3 x 5 grid, as bars, so each is a groove a nozzle can follow. */
   const LETTERS = {
@@ -657,7 +662,55 @@
   const teardrop = (x, d) => [...arc(x, 0, d / 2, -225, 45, 32), [x, d / 2 * Math.SQRT2]];
   const hexUp = (x, flats) => { const r = flats / Math.sqrt(3); return [0, 1, 2, 3, 4, 5].map((k) => [x + r * Math.sin(k * Math.PI / 3), r * Math.cos(k * Math.PI / 3)]); };
 
-  /* The coax's tunnel. It enters the solder window through the middle of its back wall, level and square to the wall, pointing
+  /* The coax's way out, inside the boom past the reflector and out of its side ahead of the mount (the owner, 2026-12-23). The
+     tunnel before it came out of the bottom face just ahead of the reflector, so the coax hung beside the reflector's lower half:
+     parallel to it and 4 mm away, which can take the 8 dBd's SWR from 1.1 to nearly 3 in the model (src/braid.js), with no room there
+     for a ferrite. This one leaves the solder window through its back wall, slants across to the coax's side, and passes the
+     reflector level at its exact middle, where a rod's voltage is nothing and a wire square to it takes nothing from its current.
+     Then it bends out of the boom's side, in the open stretch rodRoom leaves between the reflector and the mount, leaving back and
+     outward so that the coax passes the mount's wall. No mount changes for it: a slot through the clamp's wall was tried first,
+     and with the boom pulled down that wall carried half as much stress again (the owner's worry, rightly; PLAN.md).
+     From the window to the reflector it falls COAX_RUN.fall degrees, so water runs away from the window. It clears each rod's hole by
+     TUNNEL.clear, past the widening its screw needs. On the coax's side, as the screws come in from the other. Null where it doesn't
+     fit: the driven element on a later piece, or too close to the mount. */
+  const beside = (rods) => { const hole = rods.length ? Math.max(...rods.map((q) => q.hole)) : 0; return Math.max(4.8, hole / 2 + SCREW_RELIEF + TUNNEL.clear + TUNNEL.d / 2); };
+  /* Where along the boom the coax starts to bend out, so that a 2.5 mm one passes the corner of the mount's wall. */
+  function coaxTurnAt(sizes, y1) {
+    const g = COAX_RUN.out * Math.PI / 180, R = TUNNEL.bend, corner = sizes.w / 2 + PLAY + WALL, y = y1 + R * (1 - Math.cos(g));
+    // its centre line passes (MOUTH, corner) at half a coax and COAX_RUN.miss
+    return MOUTH + R * Math.sin(g) + (corner - y) / Math.tan(g) + (1.25 + COAX_RUN.miss) / Math.sin(g);
+  }
+  /* How far ahead of its old place, MOUTH's own 5 mm from the mount, the rearmost rod stands, so that the coax can come out between them:
+     10 mm on the usual boom (the owner's idea, 2026-12-23), more on a thicker one, or where that rod has a window of its own. Not on
+     an arm with no rod at its rear. */
+  function rodRoom(rods, sizes) {
+    const last = rods[0], behind = rods.filter((q) => !q.driven && q.x < (rods.find((r) => r.driven) || { x: Infinity }).x);
+    return Math.ceil(2 * (coaxTurnAt(sizes, beside(behind)) + (last.split && !last.driven ? last.winBack + 0.5 : COAX_RUN.turn))) / 2;
+  }
+  function levelTunnel(driven, rods, T, sec, sizes) {
+    if (sec.i !== 0 || sec.prev) return null;
+    const r = TUNNEL.d / 2, xw = driven.x - driven.winBack, side = sizes.w / 2, behind = rods.filter((q) => q !== driven && q.x < driven.x), y1 = beside(behind);
+    const last = behind[0], turn = Math.min(coaxTurnAt(sizes, y1), last ? last.x - COAX_RUN.turn : xw - 1), g = COAX_RUN.out * Math.PI / 180, R = TUNNEL.bend;
+    if (y1 + r + COAX_RUN.wall > side || xw < turn + 0.5) return null;
+    // it slants from the middle of the window's back wall, pointing at the feed, to beside the frontmost rod behind; where there's
+    // no room to slant, it leaves the window already beside it
+    const front = behind.length ? Math.max(...behind.map((q) => q.x)) + COAX_RUN.past : turn, slants = xw - front > (y1 - TUNNEL.y[0]) / Math.tan(COAX_RUN.slant * Math.PI / 180), y0 = slants ? TUNNEL.y[0] : y1;
+    // level from the last rod's middle on; a split rod behind has a line along the boom just above the coax: no lift there
+    const x0 = last ? last.x : turn, lift = behind.some((q) => q.split) ? 0 : Math.min(COAX_RUN.most, (xw - x0) * Math.tan(COAX_RUN.fall * Math.PI / 180)), z = (x) => (x > x0 ? lift * (x - x0) / (xw - x0) : 0);
+    const pts = [[xw + 2, y0, z(xw)]];
+    if (slants) pts.push([xw - 1, y0, z(xw - 1)], [front, y1, z(front)]);
+    if (last && (!slants || front > x0 + 0.5)) pts.push([x0, y1, 0]);
+    if (pts[pts.length - 1][0] > turn + 0.3) pts.push([turn, y1, 0]);
+    // round the bend, and straight on out of the side
+    for (let i = 1; i <= 4; i++) { const q = g * i / 4; pts.push([turn - R * Math.sin(q), y1 + R * (1 - Math.cos(q)), 0]); }
+    const e = pts[pts.length - 1], on = side + TUNNEL.past - e[1], x1 = e[0] - (side - e[1]) / Math.tan(g);
+    pts.push([e[0] - on / Math.tan(g), side + TUNNEL.past, 0]);
+    const open = x1 - r / Math.sin(g);      // the back of its opening in the boom's side, which must stay ahead of the mount
+    if (open < MOUTH + 1) return null;
+    return { level: true, pts, r, xw, zw: z(xw), y0, y1, x1, z1: 0, out: COAX_RUN.out, side, open, rod: last ? last.x : null };
+  }
+
+  /* The older tunnel, down and out of the bottom face, where levelTunnel doesn't fit: a boom whose driven element is on a later piece. It enters the solder window through the middle of its back wall, level and square to the wall, pointing
      straight at the feed point where the driven element's halves meet (the owner, 2026-11-30: coming up through the window's lower
      wall it left the coax at an awkward angle to wire). Behind the wall it runs level for TUNNEL.straight, bends down on a
      TUNNEL.bend radius, then runs straight down and back out through the bottom face (2026-11-30, for water: at least 25 degrees, so
@@ -709,6 +762,15 @@
       const Q = [a[1] * P[2] - a[2] * P[1], a[2] * P[0] - a[0] * P[2], a[0] * P[1] - a[1] * P[0]];
       return tear.map(([u, v]) => [0, 1, 2].map((i) => c[i] + u * Q[i] + v * P[i]));
     };
+    if (p.level) {
+      // each run a straight teardrop bar, 0.5 mm past each corner at its own angle, so that two runs cross there and fill the corner's
+      // outside. (Ending both on one shared ring, a hair apart, OpenCascade lost the tunnel from the STEP file, 2026-12-23.)
+      const runs = p.pts.slice(1).map((b, i) => {
+        const a = p.pts[i], v = b.map((q, k) => q - a[k]), L = Math.hypot(...v), d = v.map((q) => q / L), on = (c, t) => c.map((q, k) => q + t * d[k]);
+        return K.hull([...ring(i ? on(a, -0.5) : a, d), ...ring(i + 2 < p.pts.length ? on(b, 0.5) : b, d)]);
+      });
+      return K.fuse(runs);
+    }
     const g = p.deg * Math.PI / 180, run = [p.x1 - p.x0, p.y1 - p.y0, p.z1 - p.z0], rl = Math.hypot(...run), ra = run.map((v) => v / rl);
     const pts = p.low ? [[[p.x0 - 2 * ra[0], p.y0 - 2 * ra[1], p.z0 - 2 * ra[2]], ra]] : [[[p.xw + 2, p.y0, p.zw], [-1, 0, 0]], [[p.xa, p.y0, p.zw], [-1, 0, 0]]];
     if (!p.low) for (let i = 1, n = Math.max(2, Math.ceil(p.deg / 7.5)); i <= n; i++) {
@@ -1054,7 +1116,9 @@
     const at = (x, up) => T.zb(x) + (up ? T.Ht + PLAY : -PLAY);
     const cavity = K.acrossY([[REAR, at(REAR, 0)], [front + 1, at(front + 1, 0)], [front + 1, at(front + 1, 1)], [REAR, at(REAR, 1)]], -y, y);
     const out = [cavity, K.cyl(REAR + 7, 0, -60, M3, 120)];
-    if (!noGroove) out.push(K.box(REAR, front + 1, w / 2 - 1, wideY + 1, -GROOVE / 2, GROOVE / 2));
+    // a slot for the coax only where it lies in the old open groove along the boom's side: elsewhere it leaves the boom ahead of the
+    // mount, and a cut there weakens the side walls, which hold the socket shut when the boom is pulled down (the owner, 2026-12-23)
+    if (!noGroove && !sizes.tunnel) out.push(K.box(REAR, front + 1, w / 2 - 1, wideY + 1, -GROOVE / 2, GROOVE / 2));
     return out;
   }
 
@@ -1081,8 +1145,9 @@
     return K.cut(K.fuse([solid, bulge]), [...socketCuts(K, rods, sizes, front, wideY), K.hex(px, 0, PIN_NUT.flats, -face - PIN_NUT.height - 1, -face)]);
   }
 
-  /* Round the boom's axis when the rods lie flat, so that a mount's mast or grip stays upright. */
-  const rollFor = (polar) => (polar === "horizontal" ? [90, 0, 0] : null);
+  /* Round the boom's axis when the rods lie flat, so that a mount's mast or grip stays upright: the coax's side down, so that rain
+     can't run in where the coax comes out (2026-12-23; it was turned the other way). */
+  const rollFor = (polar) => (polar === "horizontal" ? [-90, 0, 0] : null);
   const rolled = (K, m, roll) => (roll ? K.turn(m, roll) : m);
 
   /* The owner's v3 clamp (designed in Fusion from the mock-up, printed and tested on the DuvYagi, 2026-11-10). The socket runs straight
@@ -1340,12 +1405,26 @@
    * opts: { bed, fit, scale, allowance, gauge, notches, label, brand, lengths, customText, mount, screws, pilot }
    */
   function planParts(design, opts) {
+    // the rods stand further from the mount only where that lets the coax out past the reflector (rodRoom). Where the longer boom
+    // can't be split for the bed, or puts the driven element on a later piece, they stand where they did, and the coax goes out below
+    let far = null, why = null;
+    try { far = planAt(design, opts, true); } catch (e) { why = e; }
+    if (far && (!far.sizes.room || (far.sizes.tunnel && far.sizes.tunnel.level))) return far;
+    const near = planAt(design, opts, false), t = near.sizes.tunnel;
+    if (t && near.rods[0] && !near.rods[0].driven && t.x1 - near.rods[0].x < 100) near.warnings.push(`${why ? "On this bed the boom can't be made the 10 mm longer that takes the coax past the reflector inside it" : "The coax can't be taken past the reflector inside this boom"}, so it comes out underneath, ahead of the reflector. Tape it back tight against the boom's underside: left hanging or loose there, it changes the SWR.${why ? " A bigger bed, or allowing long pieces corner to corner, avoids it." : ""}`);
+    return near;
+  }
+  function planAt(design, opts, far) {
     if (YS.dipole && YS.dipole.isSleeve(design)) {
       const o = Object.assign({ bed: 256, scale: 1, mount: design.mount === "pod" ? "pod" : "mast" }, opts);
       return { o, sleeve: true, rods: [], sizes: { w: BOOM_W, h: TAIL_H }, sections: [], taper: { Ht: TAIL_H, m: 0, zb: () => -TAIL_H / 2 }, warnings: [], boom: 0, bed: YS.bedOf(o.bed), cornerPieces: null, onePiece: 0 };
     }
     const o = Object.assign({ bed: 256, fit: FIT, scale: 1, allowance: 0, gauge: true, notches: true, label: true, brand: true, lengths: true, customText: "", mount: "mast", screws: false, pilot: SCREW.pilot, nut: "hex" }, opts);
     const rods = rodsOf(design, o.fit), sizes = boomSizes(rods), warnings = [];
+    // room between the mount and the rearmost rod for the coax to come out
+    const room = far && !armOf(design) ? rodRoom(rods, sizes) : 0;
+    rods.forEach((r) => { r.x += room; });
+    sizes.room = room;
     sizes.front = design.front != null ? design.front : Math.max(FRONT, design.frontRoom || 0);      // design.front: exactly this far past the last rod (a two-beam hub ending where its stubs meet)
     sizes.capTop = !!design.capTop;      // a two-beam hub's top stops rising at the tail's height (planTaper)      // a two-beam hub ending at its driven element runs on past it, for its taper
     sizes.levelTop = !design.capTop;      // a Yagi's boom levels off at the tail's height too, but keeps its gauge on top where it can (planGauge)
@@ -1392,9 +1471,9 @@
     };
     const { sections, taper } = choose(bed);
     sizes.taper = taper; sizes.sockH = 2 * taper.half;
-    // the coax's tunnel, on the piece holding the driven element (it comes out of that piece's bottom face)
+    // the coax's tunnel, on the piece holding the driven element: past the reflector and out of the boom's side ahead of the mount, or out of the bottom face
     const dTun = rods.find((r) => r.driven), sTun = dTun && sections.find((s) => dTun.x >= s.x0 && dTun.x <= (s.next ? s.next.t - JOINT.flare[0] : s.x1));
-    sizes.tunnel = sTun && !design.noTunnel ? tunnelPath(dTun, rods, taper, sTun) : null;
+    sizes.tunnel = sTun && !design.noTunnel ? levelTunnel(dTun, rods, taper, sTun, sizes) || tunnelPath(dTun, rods, taper, sTun) : null;
     if (taper.peak > bed.z) throw new Error(`The boom's first piece stands ${Math.ceil(taper.peak)} mm tall as it prints, where it widens for the driven element, and your printer's height is ${bed.z} mm.`);
     sections.forEach((s) => { s.place = YS.placeOn(bed, (s.i === 0 ? leanLength(taper, s, sizes.h) : s.x1 - s.x0) * o.scale + BRIM, s.wide * o.scale + BRIM, s.i === 0 ? taper.peak : sizes.h); });
     sections.forEach((s) => {
@@ -1597,7 +1676,13 @@
   /** How far the mast's centre ends up behind the reflector in the clamp, for the design's mast setting. */
   const mastBehind = (d) => { const { px } = clampAt(), R = CRADLE.seat; return d <= 2 * R ? -(px + R - d / 2) : -px + (d / 2 - R) / Math.sin(CRADLE.half * Math.PI / 180); };
 
+  /** The same behind a boom's rearmost rod, which stands ahead of that place so that the coax can come out (rodRoom). room: 10 mm on the
+      usual boom, 14 where that rod is split. */
+  const ROD_ROOM = 10, mastBehindRod = (d, room) => mastBehind(d) + (room || ROD_ROOM);
+
   const fmt1 = (v) => (+v).toFixed(1);
+
+  const sizesRoom = (plan) => plan.sizes.room || 0;
 
   /** What to print and buy, as text to keep with the files. */
   function partsNotes(design, result) {
@@ -1606,8 +1691,8 @@
     const joints = sections.length - 1, driven = rods.find((r) => r.driven), dip = YS.dipole && YS.dipole.isDipole(design);
     const pin = design.hairpin && design.hairpin.length > 0 ? design.hairpin : null, cap = design.seriesC > 0 ? design.seriesC : 0;
     const stub = design.seriesStub && design.seriesStub.length > 0 ? design.seriesStub : null, cable = stub ? ((YS.CABLES || {})[stub.cable] || { name: stub.cable }).name : "";
-    if (dip) L.push(`${design.name}: printing and building`, "", "NOT YET BUILT: a vertical dipole from this tab hasn't been printed, built or swept. Its arm is the tested boom's tail, coax tunnel and solder window, and the mast clamp is the tested one; the hairpin and capacitor match, the longer window and the arm itself are new.", "");
-    L.push(...(dip ? [] : [`${design.name}: printing and building`, ""]), ...(dip ? [] : ["TESTED: a boom from this tab has been printed in ASA, built into a working antenna and tuned, with its joint, gauge, check notches and screw holes, and the mast clamp, with the boom's tail (its nut slots and coax tunnel; the nut slots were loosened on 2026-12-02 and not reprinted yet). NOT YET PRINTED: the other mounts, and the rod lengths written on the boom's side. Test-fit those before you rely on them.", ""]), "PRINTING", `The boom: 0.2 mm layers, 5 walls, 15% gyroid infill, in plain PETG or ASA, no supports.`, ...(o.mount === "mast" ? ["The mast clamp: ASA, 5 walls, 40-50% gyroid infill, a brim, lying on its keel as the file has it, no supports (below)."] : []), "Not carbon fiber filled filament: its fibers conduct, and around the rods they would detune the antenna and soak up power. Glass fiber filled should be fine for the antenna, but print a new coupon in it, as it shrinks differently.",
+    if (dip) L.push(`${design.name}: printing and building`, "", "NOT YET BUILT: a vertical dipole from this tab hasn't been printed, built or swept. Its arm is the tested boom's tail and solder window, and the mast clamp is the tested one; the hairpin and capacitor match, the longer window and the arm itself are new.", "");
+    L.push(...(dip ? [] : [`${design.name}: printing and building`, ""]), ...(dip ? [] : ["TESTED: a boom from this tab has been printed in ASA, built into a working antenna and tuned, with its joint, gauge, check notches and screw holes, and the mast clamp, with the boom's tail (its nut slots were loosened on 2026-12-02 and not reprinted yet). NOT YET PRINTED: the coax's way past the reflector and out of the boom's side, with the rods 10 mm further from the mount for it (2026-12-23), the other mounts, and the rod lengths written on the boom's side. Test-fit those before you rely on them.", ""]), "PRINTING", `The boom: 0.2 mm layers, 5 walls, 15% gyroid infill, in plain PETG or ASA, no supports.`, ...(o.mount === "mast" ? ["The mast clamp: ASA, 5 walls, 40-50% gyroid infill, a brim, lying on its keel as the file has it, no supports (below)."] : []), "Not carbon fiber filled filament: its fibers conduct, and around the rods they would detune the antenna and soak up power. Glass fiber filled should be fine for the antenna, but print a new coupon in it, as it shrinks differently.",
       `X-Y hole compensation ${HOLE_COMP} mm for the boom and coupon: their holes are modelled for it and come out too small without it. A mount's fine with or without it.`,
       o.scale === 1 ? "Set your filament's shrinkage in the slicer, or the lengths will be short. For SUNLU ASA it's estimated at 99.65%, from a printed boom. Other brands differ." : `These are scaled ${(100 * o.scale).toFixed(2)}% across the bed for your printer's shrinkage. Leave the slicer's shrinkage at 100%.`, "");
     parts.forEach((p) => L.push(`${p.file}: ${p.size.map((v) => v.toFixed(1)).join(" x ")} mm. ${p.print}${p.placing ? " " + p.placing : ""}`));
@@ -1649,14 +1734,18 @@
       if (cap) L.push(`  2. The capacitor: a ${cap} pF C0G (NP0) ceramic chip capacitor, 0805 or 0603, rated 50 V or more. It goes in series with the coax's centre conductor: centre conductor, capacitor, then the upper half (and the hairpin's leg on it). The coax's shield goes to the lower half (and the other leg). Keep every lead as short as it will go: at 900 MHz each extra millimetre counts.`);
       L.push(`  ${pin || cap || stub ? (pin && (cap || stub) ? 3 : 2) : 1}. The coax leaves the dipole's middle at right angles and must stay that way along the arm to the mast, or it becomes part of the antenna and skews the pattern. Clip a ferrite choke rated for UHF onto it where it leaves the arm, and run it down the mast from there.`);
       L.push("", "MOUNTING", `Push the arm's tail into the socket until it stops, and fit the pin. On a ${fmt1(design.mast.d)} mm mast the clamp holds the dipole ${Math.round(design.mast.behind)} mm from the mast's middle, as the design has it: ${design.mast.on ? "the mast is in the model, and its pattern is lopsided by it, as the Design tab shows" : "the design takes the pole to be wood, fiberglass or plastic; a metal one would make its pattern lopsided"}. A thicker mast sits further back in the clamp's V.`);
-    } else if (o.mount !== "none") L.push("", "MOUNTING", `Push the boom's tail into the socket until it stops, and fit the pin. The socket ends ${-MOUTH} mm behind the reflector, so the reflector stays in the boom, glued if you like.`);
+    } else if (o.mount !== "none") L.push("", "MOUNTING", `Push the boom's tail into the socket until it stops, and fit the pin. The socket ends ${fmt1(sizesRoom(plan) - MOUTH)} mm behind the reflector, so the reflector stays in the boom, glued if you like.`);
     const clamp = parts.find((p) => p.id === "mast_mount");
     if (clamp) L.push("", "THE MAST CLAMP", clamp.owners
       ? "This is the clamp that was printed and tested, every fillet, with its socket cut to this boom's tail so the boom sits level. Put the boom in with TOP up: upside down it sits a few degrees off level, and its screws may not line up."
       : `This design's boom doesn't take the printed clamp (${design.polarization === "horizontal" ? "its rods are horizontal" : "its boom's tail or width is a different size"}), so this one is made here in the same shape: the same V, strap slots, screws and keel, without the printed one's small edge rounds. It hasn't been printed itself.`);
     if (o.mount === "mast") L.push(MOUNTS.mast.print, `Before the boom goes in, push the three nuts (${(NUTS[o.nut] || NUTS.hex).name.toLowerCase()}) into the tail's slots from the screws' side, and run a screw through each to line it up. Then slide the tail in, and fit a short screw from the top and one from the bottom into the tail's nuts, or one long one straight through, and the back screw from the pole's seat into the nut in the tail's end. Strap it to the pole with two hose clamps through the curved slots, or through the extra exits into the V for a thin pole.`);
     const tun = plan.sizes.tunnel;
-    if (driven && tun) L.push("", "THE COAX", `It runs in a tunnel ${tun.low ? `from the solder window's lower wall (there's no room behind the window for one that enters level at its middle), down and back at ${tun.deg} degrees` : `that enters the solder window level through the middle of its back wall, pointing straight at the feed point between the driven element's halves, then bends down and back at ${tun.deg} degrees`} and out through the boom's bottom face ${fmt1(driven.x - tun.x1)} mm behind the driven element${joints && plan.sections.findIndex((s) => driven.x >= s.x0 && driven.x <= s.x1) > 0 ? ", on the piece that holds it" : ""}. Being downhill from the bend, rain can't run up it into the solder, but water in the window's lower half can't drain out through it, so fill the window with silicone or fit its cap. Thread the coax up through it from below before soldering${tun.low ? "" : ": it comes out square to the window's back wall, ready to split to the two halves"}. Take it back under the boom to the mast with a drip loop below the exit. ${TUNNEL.d} mm across: made for RG316 (2.5 mm) or thinner. Seal round the coax at the bottom with neutral cure silicone.`);
+    if (driven && tun && tun.level) {
+      const past = tun.rod !== null, ahead = fmt1(tun.x1 - MOUTH);
+      L.push("", "THE COAX", `It ${past ? "stays inside the boom past the reflector" : "runs inside the arm"}: from the back of the solder window, across to the coax's side${past ? ", past the reflector's exact middle," : ""} and out of the ${past ? "boom" : "arm"}'s side ${ahead} mm ahead of the mount. ${past ? "A rod has no voltage at its middle, and a wire square to it takes nothing from its current, so there the coax hardly counts, where hung beside the reflector or run back loosely across it, it changed the SWR a lot. " : ""}Push the coax's bare end in at that opening until it comes out in the window, before soldering. Outside, take it back along the mount's side and tie it there, then down the mast${past ? ": left to hang where it comes out, it still moves the SWR some" : ""}. Let it dip below the opening first, so that rain drips off it. ${past ? "The tunnel falls a little from the window to the reflector and is then level" : "The tunnel is nearly level"}, so it won't drain a wet window: fill the window with silicone or fit its cap, and seal round the coax at the opening. ${TUNNEL.d} mm across: made for RG316 (2.5 mm) or thinner. NOT YET PRINTED: this way out${past ? `, and the ${fmt1(sizesRoom(plan))} mm more boom between the reflector and the mount that it needs,` : ""} new on 2026-12-23. Try the coax in it before you solder. Every mount fits as before, ones already printed too.`);
+    }
+    else if (driven && tun) L.push("", "THE COAX", `It runs in a tunnel ${tun.low ? `from the solder window's lower wall (there's no room behind the window for one that enters level at its middle), down and back at ${tun.deg} degrees` : `that enters the solder window level through the middle of its back wall, pointing straight at the feed point between the driven element's halves, then bends down and back at ${tun.deg} degrees`} and out through the boom's bottom face ${fmt1(driven.x - tun.x1)} mm behind the driven element${joints && plan.sections.findIndex((s) => driven.x >= s.x0 && driven.x <= s.x1) > 0 ? ", on the piece that holds it" : ""}. Being downhill from the bend, rain can't run up it into the solder, but water in the window's lower half can't drain out through it, so fill the window with silicone or fit its cap. Thread the coax up through it from below before soldering${tun.low ? "" : ": it comes out square to the window's back wall, ready to split to the two halves"}. Keep it off the reflector: take it back tight against the boom's underside to the mast, not loosely, as where it crosses the reflector lower down it changes the SWR, with a drip loop at the mast. ${TUNNEL.d} mm across: made for RG316 (2.5 mm) or thinner. Seal round the coax at the bottom with neutral cure silicone.`);
     else if (driven && plan.sections[0].x1 >= driven.x) L.push("", "THE COAX", "There's no room for a tunnel down from the window, so it lies in the open groove along the boom's coax side, back to the rear end. Tape it in, and seal where it leaves the window with neutral cure silicone.");
     L.push("", "HARDWARE");
     rods.forEach((r) => L.push(`  ${r.driven ? `${r.name}: 2 rods` : `${r.name}: 1 rod`}, ${r.d} mm ${r.material === "aluminium" ? "aluminum" : r.material}`));
@@ -1707,7 +1796,7 @@
 
   Object.assign(YS, { PARTS: { MOUNTS, CAP, CAP_PRINT, windowCap, BRIM, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, NUT_SLOT, LETTERS, JOINT,
     // the fork-and-tongue joint's pieces, for another module's booms (src/twobeam-parts.js: a two-beam hub's arms)
-    joint: { y: jointY, tongue, tongueOutline, fork, teardrop, hexUp, outerY, prongTipR }, screwHole, SCREW_RELIEF, BRIM }, planParts, buildParts, partsNotes, forkPiece, mastBehind, loadManifold, partPlacing: placing });
+    joint: { y: jointY, tongue, tongueOutline, fork, teardrop, hexUp, outerY, prongTipR }, screwHole, SCREW_RELIEF, BRIM }, planParts, buildParts, partsNotes, forkPiece, mastBehind, mastBehindRod, loadManifold, partPlacing: placing });
   // a vertical dipole's arm: the closest it can stand to a 42 mm mast's middle in the clamp, and the arm for a design
   YS.ARM = { min: Math.ceil(mastBehind(42) + ARM_MIN), of: armOf };
   YS.PARTS.JOINT = JOINT;

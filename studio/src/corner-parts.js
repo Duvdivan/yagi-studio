@@ -16,6 +16,7 @@
   const YS = root.YS || (root.YS = {});
 
   const RAIL = { w: 10, h: 10, inner: 6, past: 8, top: 2 };   // mm: a rail's width and height, where it starts from the vertex, how far it runs past the last rod, and how far the rods stand past its outer face
+  const NOTCH = { to: 5, up: 2.4 };      // mm: how far ahead of the arm's start, and up from its middle, a saddle's back corner is cut away for the coax
   const POST = { w: 20, wall: 3, play: 0.2, bolts: [8, -8], bolt: 3.4 };   // the post: its square (20 mm: wind on the big reflectors, 37 N at 45 m/s, bends it across its layers at about 1.8 MPa), the saddle's walls, room round the arm, its two bolts' x from the vertex, their hole
   const SOCKET = { play: 0.2, depth: 16, wall: 3, screw: 3.4, pilot: 2.6, screwAt: 6 };   // a rail's socket in the block: room round the rail, how deep, the walls, an M3 screw down through it into the rail (pilot), that far into the socket
   const LAP = { past: 6 };         // mm a split rail's lap runs past each of its two rods' holes
@@ -74,9 +75,9 @@
     for (const s of [-1, 1]) parts.push(along(-POST.w / 2, RAIL.inner + SOCKET.depth - bw / 2, s, bw, L.zr - bh / 2, L.zr + bh / 2));
     let body = K.fuse(parts);
     const cuts = [K.box(x0 - 1, x1 + 1, -half, half, -1, L.arm + 0.01)];      // the arm's room in the saddle
-    // the coax, along the arm's face where its tunnel comes out (parts.js TUNNEL), under the lower post's roof: on both sides, as
-    // the lower post is the upper one turned over about the arm's line, which mirrors it
-    for (const sy of [-1, 1]) cuts.push(K.box(x0 - 1, x1 + 1, sy > 0 ? 1.0 : -5.4, sy > 0 ? 5.4 : -1.0, L.arm - 0.01, L.arm + 2.6));
+    // the coax comes out of the arm's side at its middle height, just at the saddle's back edge (parts.js levelTunnel): a notch in that
+    // corner of each wall, where the two saddles meet; on both sides, as the lower post is the upper one turned over
+    for (const sy of [-1, 1]) cuts.push(K.box(x0 - 1, NOTCH.to, sy > 0 ? half - 0.01 : -half - W - 1, sy > 0 ? half + W + 1 : -half + 0.01, 0, NOTCH.up));
     for (const bx of POST.bolts) cuts.push(K.cylY(vx + bx, -half - W - 1, L.arm / 2 - 1, POST.bolt, 2 * (half + W) + 2));
     for (const s of [-1, 1]) {
       // the socket: from the rail's inner end out through the block's end, the rail's size and a little room

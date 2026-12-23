@@ -123,11 +123,12 @@ for (const n of LY.COUNTS) {
   const BED = { x: 256, y: 256, z: 256 }, P = YS.LOOP_PARTS;
   for (const n of [2, 4, 8]) {
     if (!LY.PRESETS[n]) continue;
-    const d = YS.makeDesign(LY.make({ n })), els = d.elements, r = d.loop.radius, tags = LY.names(n);
+    const d = YS.makeDesign(LY.make({ n })), r = d.loop.radius, tags = LY.names(n);
     const R = P.build(wasm, d, { mount: "mast", bed: BED, nut: "hex" });
     truth(`${n} loops: every part is one solid and fits the bed`, R.parts.every((p) => p.volume > 0 && p.genus >= 0 && p.place && p.place.fits), R.parts.map((p) => `${p.name} ${p.size.map((v) => v.toFixed(0)).join("x")}`).join("; "));
     truth(`${n} loops: a former for every loop`, tags.every((t) => R.parts.some((p) => p.id === "former_" + t.toLowerCase())));
     const I = P.build(wasm, d, { mount: "none", bed: BED, inPlace: true });
+    const els = d.elements.map((e) => Object.assign({}, e, { x: e.x + I.plan.sizes.room }));      // in the boom's frame, the loops this much further from the mount
     const boomParts = I.parts.filter((p) => /boom/i.test(p.id)).map((p) => solidOf(p.mesh));
     const boom = boomParts.length > 1 ? Manifold.union(boomParts) : boomParts[0];
     // the wires where the model has them: closed loops (the fed one's gap left as wire too: the window is open there)

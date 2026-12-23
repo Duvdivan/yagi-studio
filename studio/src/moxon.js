@@ -34,7 +34,7 @@
     wire: { name: "Copper wire in a frame", d: 1.38, material: "copper", what: "Solid copper from 1.5 mm2 (about 15 AWG) house cable, stripped, pressed into a printed frame's groove. Light and cheap; the frame's plastic lowers its frequency a little, which the model leaves out." },
   };
   /* The tuned sizes, mm, on the centrelines, and what they give (written by tests/moxon_presets.js). */
-  const PRESETS = /*PRESETS*/{"rod":{"A":119.01,"B":13.38,"C":8.64,"D":21.14,"r":5,"gain":6.5,"fb":22,"swrBand":1.27,"swr15":[895,927],"noMast":{"gain":6.21,"fb":22.6,"swrBand":1.27},"worstGain":6.21,"worstSwr":1.38},"wire":{"A":118.75,"B":15.3,"C":7.52,"D":21.8,"r":2,"gain":6.45,"fb":21.6,"swrBand":1.27,"swr15":[896,927],"noMast":{"gain":6.2,"fb":22.9,"swrBand":1.27},"worstGain":6.2,"worstSwr":1.39}}/*END*/;
+  const PRESETS = /*PRESETS*/{"rod":{"A":119.01,"B":13.38,"C":8.64,"D":21.14,"r":5,"gain":6.51,"fb":24.1,"swrBand":1.27,"swr15":[895,927],"noMast":{"gain":6.21,"fb":22.6,"swrBand":1.27},"worstGain":6.21,"worstSwr":1.38},"wire":{"A":118.75,"B":15.3,"C":7.52,"D":21.8,"r":2,"gain":6.45,"fb":23.4,"swrBand":1.27,"swr15":[896,927],"noMast":{"gain":6.2,"fb":22.9,"swrBand":1.27},"worstGain":6.2,"worstSwr":1.39}}/*END*/;
 
   const isMoxon = (d) => !!d && d.kind === "moxon";
 
@@ -69,7 +69,7 @@
 
   /** How far behind the reflector the mast's middle is: where the boom's mast clamp holds it. */
   function mastAt(design) {
-    const off = YS.mastBehind ? YS.mastBehind(design.mast.d) : 65.9 + (design.mast.d - 25.4) * 0.5;
+    const off = YS.mastBehindRod ? YS.mastBehindRod(design.mast.d) : 75.9 + (design.mast.d - 25.4) * 0.5;
     return Math.round(off * 10) / 10;
   }
 

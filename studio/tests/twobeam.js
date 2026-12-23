@@ -148,7 +148,7 @@ function nec(rods, feed, f, azimuths, segs = 121) {
   }
 
   // the owner's catches, 2026-11-30, on every version: tails that didn't fit the clamp, a bar and fillets ahead of the driven
-  // element where nothing is, a coax tunnel sloping down into the window, and no fillet where the hub stands above the arms
+  // element where nothing is, a coax tunnel open all the way, and no fillet where the hub stands above the arms
   console.log("4. Every version's hub: its tail, its nose, the coax's tunnel, the fillet along its side");
   for (const T of TB.ANGLES) for (const version of Object.keys(TB.PRESETS[T])) {
     const d = YS.makeDesign(TB.make({ angle: T, version }));
@@ -178,9 +178,11 @@ function nec(rods, feed, f, azimuths, segs = 121) {
       const ab = P.parts.find((q) => q.id === "arm"), sz = ab.mesh.t.flat().reduce((m, v) => [Math.min(m[0], v[2]), Math.max(m[1], v[2])], [1e9, -1e9]);
       truth(`${T} ${version}: the arms are ${YS.TWOBEAM_PARTS.H} mm tall, as the tongues are`, Math.abs(sz[0] + YS.TWOBEAM_PARTS.H / 2) < 0.05 && sz[1] < YS.TWOBEAM_PARTS.H / 2 + 0.7, `z ${sz[0].toFixed(1)} to ${sz[1].toFixed(1)}`);
     }
-    const tn = P.plan.sizes.tunnel;
-    const open = tn && [0.15, 0.35, 0.55, 0.75, 0.95].every((u) => !solidAt(tn.x0 + (tn.x1 - tn.x0) * u, tn.y0 + (tn.y1 - tn.y0) * u, tn.z0 + (tn.z1 - tn.z0) * u, 0.6));
-    truth(`${T} ${version}: the coax's tunnel runs down from the window and out of the bottom face, open all the way`, tn && tn.deg >= 25 && tn.z1 < tp.zb(tn.x1) && open, tn ? `${tn.deg} degrees, out ${(A.xd - tn.x1).toFixed(1)} mm behind the driven element, ${tn.low ? "from the window's lower wall (no room behind it)" : "level into the middle of its back wall"}` : "none");
+    const tn = P.plan.sizes.tunnel, later = P.plan.sections.findIndex((q) => A.xd <= q.x1) > 0 || (!P.plan.sizes.room && d.elements.some((e) => e.role === "centre"));
+    const open = tn && tn.level && tn.pts.slice(1).every((q, i) => [0.1, 0.3, 0.5, 0.7, 0.9].every((u) => { const a = tn.pts[i]; return !solidAt(a[0] + (q[0] - a[0]) * u, a[1] + (q[1] - a[1]) * u, a[2] + (q[2] - a[2]) * u, 0.6); }));
+    // (a hub whose driven element is on its second piece keeps the older tunnel, out of that piece's bottom face)
+    if (later) truth(`${T} ${version}: the longer hub would put the driven element on a later piece, so the coax comes out of the bottom face`, tn && !tn.level && tn.deg >= 25 && tn.z1 < tp.zb(tn.x1));
+    else truth(`${T} ${version}: the coax's tunnel runs back from the window and out of the hub's side, ahead of the mount, open all the way`, open && tn.open > -4 && tn.x1 < 6, tn ? `out at ${tn.x1.toFixed(1)}` : "none");
     // where the hub stands well above the arm, a fillet along its wall onto arm B's stub, where the arm's middle line meets the wall
     // (with nothing ahead, just behind where the top starts curving down over the nose, as the fillet fades out along the curve)
     const H = YS.TWOBEAM_PARTS.H, xm = d.elements.some((e) => e.role === "yellow") ? A.xd + (w / 2) / Math.tan(A.h) : A.xd + 1;

@@ -69,7 +69,7 @@
 
   /** How far behind the reflector the mast's middle is: where the mount's clamp holds the boom's tail, as a Yagi's. */
   function mastAt(design) {
-    return Math.round((YS.mastBehind ? YS.mastBehind(design.mast.d) : 65.9 + (design.mast.d - 25.4) * 0.5) * 10) / 10;
+    return Math.round((YS.mastBehindRod ? YS.mastBehindRod(design.mast.d) : 75.9 + (design.mast.d - 25.4) * 0.5) * 10) / 10;
   }
 
   /** The design as the solver sees it: each loop closed, its near side on the boom's line, the fed loop fed there; the mast. */

@@ -653,12 +653,12 @@
     if (!c) return `<p class="note"><b>Does the SWR change when you move the coax?</b> Then the coax is part of the antenna. Say where it runs, under How you measured, and this works out how much of the SWR is the coax's, and whether moving it beats cutting rods.</p>`;
     if (!T.coax) return "";
     const rows = T.coax.rows, by = (id) => rows.find((r) => r.id === id), now = rows[0], best = by("best");
-    const name = (r) => (r.id === "now" ? "As it runs now" : r.id === "none" ? "No current on the coax" : r.id === "ferrite" ? "As now, with a ferrite" : r.id === "under" ? "Taped back under the boom, then down the mast" : c.route === "under" ? "As now, with a ferrite" : "The same, with a ferrite");
+    const name = (r) => (r.id === "now" ? "As it runs now" : r.id === "none" ? "No current on the coax" : r.id === "ferrite" ? "As now, with a ferrite" : r.id === "under" ? "Taped tight back under the boom, then down the mast" : r.id === "inside" ? "In a boom printed now, inside it past the reflector, then tied along the mount" : r.id === "tied" ? "Tied back along the mount, then down the mast" : c.route === "under" ? "As now, with a ferrite" : "The same, with a ferrite");
     const span = (r) => (r.hi - r.lo < 0.015 ? fmt(r.swr, 2) : `${fmt(r.lo, 2)}–${fmt(r.hi, 2)}`), swing = now.hi - now.lo;
     const say = [];
     if (swing > 0.08) say.push(`As the coax runs now, moving its loose end, or changing its length, can take the SWR from <b>${fmt(now.lo, 2)}</b> to <b>${fmt(now.hi, 2)}</b>. Trimming rods to a reading like that trims them to wherever the coax happened to lie.`);
     else say.push(`As the coax runs now, moving its loose end or changing its length hardly changes the SWR (${span(now)}), so a reading is mostly the rods'.`);
-    if (best && swing > 0.08 && best.hi - best.lo < 0.6 * swing) say.push(`<b>Before cutting anything:</b> tape the coax back under the boom from where it comes out, crossing the reflector at a right angle, and take it to the mast and down. If you have a ferrite, clip it on about ${YS.coax.PAST_EXIT} mm after the coax leaves the boom, behind the reflector, not against it. Then sweep again, and set the route under How you measured to match.`);
+    if (best && swing > 0.08 && best.hi - best.lo < 0.6 * swing) say.push(c.route === "inside" ? `<b>Before cutting anything:</b> tie the coax back along the mount's side from where it comes out, then take it down the mast. If you have a ferrite, clip it on about ${YS.coax.PAST_EXIT} mm after it comes out. Then sweep again, and set the route under How you measured to match.` : `<b>Before cutting anything:</b> tape the coax back <b>tight against the boom's underside</b> from where it comes out, and take it to the mast and down. Tight matters: where a loose coax crosses the reflector lower down, it does harm. One real antenna read SWR 1.41 with its coax run back across the reflector, and 1.20 with it drawn clear. If you have a ferrite, clip it on about ${YS.coax.PAST_EXIT} mm after the coax leaves the boom, behind the reflector, not against it. Then sweep again, and set the route under How you measured to match.`);
     const u = T.coax.uneven;
     if (u && Math.abs(u.shift) >= 0.25) {
       const d2 = now.swr - u.even;
@@ -877,7 +877,7 @@
     $("#coax-fields").hidden = !YS.coax.ROUTES[q.route];
     $("#coax-end").value = q.end || "body"; $("#coax-shield").value = q.shield || "lower";
     $("#coax-f-boom").checked = !!f.boom; $("#coax-f-mast").checked = !!f.mast;
-    $("#coax-f-mast-word").textContent = q.route === "under" ? "A ferrite where it turns down the mast" : "A second ferrite, 40 mm or so further on";
+    $("#coax-f-mast-word").textContent = q.route === "under" || q.route === "tied" ? "A ferrite where it turns down the mast" : "A second ferrite, 40 mm or so further on";
     ["#tune-target", "#draw-lo", "#draw-hi", "#cable-len", "#coax-len"].forEach((q) => { const i = $(q); if (i && i._refresh) i._refresh(); });
   }
 

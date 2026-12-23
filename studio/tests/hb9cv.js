@@ -12,7 +12,7 @@
  *    line's loss costs about what its length says; the cut list's halves are each rod less its gap, halved.
  * 4. The printed parts (src/hb9cv-parts.js): each one solid and on the owner's 256 mm bed; in place, every half rod clear of
  *    the boom (through its hole into its window), both windows open at the gaps, the line's way from window to window open,
- *    and the coax's tunnel open from the front window to the boom's underside, clear of the rear rod and its window.
+ *    and the coax's tunnel open from the front window, across the rear one beside its joint, and out of the boom's side.
  */
 const fs = require("fs"), os = require("os"), path = require("path"), cp = require("child_process");
 for (const f of ["solver", "crooked", "rf", "dipole", "guide", "pole-socket", "mast-clamp", "pod-bee", "pod", "parts", "hb9cv", "hb9cv-parts"]) require(path.join(__dirname, "..", "src", f + ".js"));
@@ -126,20 +126,19 @@ console.log("3. The network's sense");
     truth(`${md ? md + " mm mast" : "no mast"}: every part is one solid and fits the bed`, R.parts.every((q) => q.volume > 0 && q.genus >= 0 && q.place && q.place.fits), R.parts.map((q) => `${q.name} ${q.size.map((v) => v.toFixed(0)).join("x")}`).join("; "));
     truth(`${md ? md + " mm mast" : "no mast"}: a window cap for each rod, and screws for each rod's halves`, R.parts.some((q) => q.id === "window_cap" && /print two/.test(q.name)) && R.plan.taper.drivenScrews && R.plan.rods.every((r) => r.split));
     const I = P.build(wasm, d, { mount: "none", bed: BED, inPlace: true, screws: true }), boom = solidOf(I.parts.find((q) => q.id === "boom").mesh);
-    const els = d.elements.slice().sort((a, b) => a.x - b.x), g = d.gap / 2, rodR = H.ROD.d / 2 - 0.03, T = I.plan.taper;
+    const els = d.elements.slice().sort((a, b) => a.x - b.x).map((e) => Object.assign({}, e, { x: e.x + I.plan.sizes.room })), g = d.gap / 2, rodR = H.ROD.d / 2 - 0.03, T = I.plan.taper;
     const halves = Manifold.union(els.flatMap((e) => [line([e.x, 0, g], [e.x, 0, e.L / 2], rodR), line([e.x, 0, -e.L / 2], [e.x, 0, -g], rodR)]));
     truth(`${md ? md + " mm mast" : "no mast"}: every half rod clear of the boom, through its hole into its window`, !meets(halves, boom), meets(halves, boom) ? `${halves.intersect(boom).volume().toFixed(2)} mm3 in the plastic` : "");
     const gaps = Manifold.union(els.map((e) => Manifold.cube([6, 4, 4], true).translate([e.x, 0, 0])));
     truth(`${md ? md + " mm mast" : "no mast"}: both windows open at the gaps`, !meets(gaps, boom));
     const C = P.CHANNEL, lead = Manifold.union([tube([[els[0].x, C.y, 0], [els[0].x + 3, C.y, C.z], [els[1].x - 3, C.y, C.z], [els[1].x, C.y, 0]], 0.9)]);
     truth(`${md ? md + " mm mast" : "no mast"}: the line's way open from window to window`, !meets(lead, boom), meets(lead, boom) ? `${lead.intersect(boom).volume().toFixed(2)} mm3 blocked` : "");
-    const Tn = I.plan.sizes.tunnel, run = [[Tn.xw + 2, Tn.y0, Tn.zw], [Tn.xa, Tn.y0, Tn.zw]];
-    for (let i = 1; i <= 6; i++) { const t = Tn.deg * Math.PI / 180 * i / 6; run.push([Tn.xa - Tn.R * Math.sin(t), Tn.y0, Tn.zw - Tn.R + Tn.R * Math.cos(t)]); }
-    run.push([Tn.x1, Tn.y1, Tn.z1]);
-    const coax = tube(run.slice(1), 1.45);
-    const rearWin = Manifold.cube([12, 30, T.win], true).translate([els[0].x, 0, 0]);
-    truth(`${md ? md + " mm mast" : "no mast"}: the coax's tunnel open from the front window to the underside, clear of the rear rod and its window`,
-      !meets(coax, boom) && !meets(coax, halves) && !meets(coax, rearWin), `${Tn.deg} degrees, out ${(Tn.x1 - els[0].x).toFixed(1)} mm ahead of the rear rod`);
+    // the coax goes back past the rear rod's middle through its window, on the open side of its joint: RG178, 1.8 mm, with 1.5 mm of air
+    // between it and the rod, clear of the phasing line above it, and under the cap's plug
+    const Tn = I.plan.sizes.tunnel, coax = tube(Tn.pts.slice(1), 0.95), near = Manifold.union(els.slice(0, 1).flatMap((e) => [line([e.x, 0, -20], [e.x, 0, 20], rodR + 1.5)]));
+    const plug = Manifold.cube([12, 2.2, T.win]).translate([els[0].x - 6, I.plan.sizes.w / 2 - 2.2, -T.win / 2]);
+    truth(`${md ? md + " mm mast" : "no mast"}: the coax's tunnel open from the front window out of the boom's side, clear of the rear joint, the line and the cap`,
+      coax.volume() > 50 && Tn.level && !meets(coax, boom) && !meets(coax, near) && !meets(coax, lead) && !meets(coax, plug), `out ${(els[0].x - Tn.x1).toFixed(1)} mm behind the rear rod`);
   }
   console.log(bad ? `${bad} FAILED` : "all passed");
   process.exit(bad ? 1 : 0);

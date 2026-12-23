@@ -76,8 +76,10 @@
     return K.fuse(pts.slice(1).map((p, i) => K.hull([...at(pts[i]), ...at(p)])));
   }
 
-  /** The coax's tunnel as parts.js cuts it (sizes.tunnel): level from inside the window, round its bend, down past the bottom. */
+  /** The coax's tunnel as parts.js cuts it (sizes.tunnel), from inside this window: back through the arm and out of its side inside
+      the mount, or the older one, level, round its bend and down past the bottom. */
   function tunnelPath(T, w0) {
+    if (T.level) return [[w0 + 2, T.y0, T.zw], ...T.pts.slice(1)];
     const pts = [[w0 + 2, T.y0, T.zw], [T.xa, T.y0, T.zw]], a = T.deg * Math.PI / 180;
     for (let i = 1; i <= 6; i++) { const t = a * i / 6; pts.push([T.xa - T.R * Math.sin(t), T.y0, T.zw - T.R + T.R * Math.cos(t)]); }
     const far = 6, ux = -Math.cos(a), uz = -Math.sin(a), [x0, z0] = [T.x0, T.z0];

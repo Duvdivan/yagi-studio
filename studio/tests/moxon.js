@@ -135,7 +135,7 @@ for (const form of Object.keys(MX.FORMS)) {
     truth(`${form}: every part is one solid and fits the bed`, R.parts.every((p) => p.volume > 0 && p.place && p.place.fits), R.parts.map((p) => `${p.name} ${p.size.map((v) => v.toFixed(0)).join("x")}`).join("; "));
     const els = d.elements.slice().sort((a, b) => a.x - b.x), rod = els[0].d;
     if (form === "wire") {
-      const S = solidOf(P.parts.find((p) => p.id === "boom")), x0 = els[0].x, zt = 19.15;
+      const S = solidOf(P.parts.find((p) => p.id === "boom")), x0 = els[0].x - P.plan.sizes.room, zt = 19.15;      // the rods stand this much further from the mount
       let open = 0, shut = 0, mouth = 0, n = 0;
       for (const e of els) {
         const at = MX.pointAt(d, e);

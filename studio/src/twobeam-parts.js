@@ -14,8 +14,9 @@
  *   - the two arms, the same part twice: the joint's fork at the root, then the three directors. The joint comes in as close to
  *     the hub as its fork clears it, unless the arm would then be too long for the bed (jointFor).
  * With no rod ahead of the driven element, the hub is a level bar as tall as the tail and ends where the stubs' front faces meet.
- * Where the hub stands above the arms, a fillet runs along its wall onto their tops. The coax comes down from the window through
- * parts.js's tunnel and out of the hub's bottom face.
+ * Where the hub stands above the arms, a fillet runs along its wall onto their tops. The coax runs from the window back through
+ * parts.js's tunnel, past the centre reflector, and out of the hub's side ahead of the mount (or, where the driven element is on the
+ * hub's second piece, down and out of its bottom face).
  * Frame: the hub's, as parts.js builds it: x along the bisector from its rear (the first rod at its own x), y toward arm B,
  * z up the rods.
  */
@@ -470,7 +471,7 @@
         : " The driven element's halves have none (no room for them here), so the silicone in the window holds them."));
     }
     L.push("", "Assembly:",
-      `1. Thread the coax up through the tunnel in the hub's bottom face into the window, then solder it and the hairpin (if any) to the driven element's halves; reach in through the slot at the back. Sweep and trim, then press the window's cap${R.caps && R.caps.length > 1 ? "s" : ""} in on neutral cure silicone and seal round the coax at the bottom.`,
+      `1. Thread the coax ${R.plan && R.plan.sizes.tunnel && R.plan.sizes.tunnel.level ? "in at the opening in the hub's side near its tail and through" : "up through the tunnel in the hub's bottom face"} into the window, then solder it and the hairpin (if any) to the driven element's halves; reach in through the slot at the back. Sweep and trim, then press the window's cap${R.caps && R.caps.length > 1 ? "s" : ""} in on neutral cure silicone and seal round the coax where it comes out.`,
       `2. Slide each arm's fork onto its tongue on the hub until the V seats, and bolt it. The arms point ${T} degrees apart.`,
       "3. Push the rods through and centre them, as on the DuvYagi. Arm A's and arm B's rods are cut to the same lengths.",
       "4. Mount the hub's tail as any Yagi Studio boom's: the mast clamp holds the mast where the model has it.");

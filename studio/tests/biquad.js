@@ -12,7 +12,7 @@
  * 4. The printed parts (src/biquad-parts.js), for each feed: each one solid and on the owner's 256 mm bed; in place, the wire
  *    clear of the arm (through its holes, into the window), the spreader's clips holding the far tips and the spreader clear
  *    of the arm and the wire, the post clear of the arm and of the reflector's rods, the rods through the rails, the window's
- *    cap in its window, and the coax's tunnel open from the window to the arm's underside.
+ *    cap in its window, and the coax's tunnel open from the window out of the arm's side, ahead of the mount.
  */
 const fs = require("fs"), os = require("os"), path = require("path"), cp = require("child_process");
 for (const f of ["solver", "crooked", "rf", "dipole", "guide", "pole-socket", "mast-clamp", "pod-bee", "pod", "parts", "corner", "corner-parts", "biquad", "biquad-parts"]) require(path.join(__dirname, "..", "src", f + ".js"));
@@ -165,7 +165,9 @@ for (const [size, feed] of KEYS) {
     const T = (I.plan || R.plan).sizes.tunnel, M = P.marks(d, I.plan || R.plan);
     const run = P.tunnelPath(T, M.w0).slice(1);
     const coax = tube(run, 1.45);
-    truth(`${size}, ${feed}: the coax's tunnel open from the window to the arm's underside`, !meets(coax, arm), meets(coax, arm) ? `${coax.intersect(arm).volume().toFixed(2)} mm3 blocked` : "");
+    // (a path that isn't numbers makes no solid, and an empty one meets nothing: this passed with no tunnel at all, 2026-12-23)
+    truth(`${size}, ${feed}: and the coax clear of the posts as it comes out`, !meets(tube(run, 1.25), post) && !meets(tube(run, 1.25), post2));
+    truth(`${size}, ${feed}: the coax's tunnel open from the window out of the arm's side, ahead of the mount`, coax.volume() > 100 && T.level && T.open > -4 && !meets(coax, arm), meets(coax, arm) ? `${coax.intersect(arm).volume().toFixed(2)} mm3 blocked` : "");
   }
   console.log(bad ? `${bad} FAILED` : "all passed");
   process.exit(bad ? 1 : 0);

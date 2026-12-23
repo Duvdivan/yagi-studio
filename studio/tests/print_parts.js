@@ -75,9 +75,10 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     return Math.min(...low) < 1 && Math.max(...low) > rear.size[0] - 2;
   })(), rear.size.map((v) => v.toFixed(1)).join(" x "));
   truth("and fits the bed corner to corner, with its lean counted", full.plan.sections[0].place.fits && full.plan.sections[0].place.how === "corner" && rear.place.fits);
-  const xd = duv.elements[1].x;
+  const RM = full.plan.sizes.room, xd = duv.elements[1].x + RM;      // the rods stand this much further from the mount than the design's own zero, for the coax to come out
+  truth("the rods stand 10 mm further from the mount", RM === 10);
   truth("the window is open at the driven element, 15 mm along the rods", !inR(xd + 4, 4, 0) && !inR(xd + 4, 4, 7.2) && !inR(xd + 4, 4, -7.2) && inR(xd + 4, 4, 7.8) && inR(xd + 4, 4, -7.8));
-  truth("the boom's faces are where the taper says, at the driven element and at D2", [xd + 4, 166].every((x) => inR(x, 4, T.hz(x) - 0.2) && !inR(x, 4, T.hz(x) + 0.2) && inR(x, 4, -T.hz(x) + 0.2) && !inR(x, 4, -T.hz(x) - 0.2)));
+  truth("the boom's faces are where the taper says, at the driven element and at D2", [xd + 4, 166 + RM].every((x) => inR(x, 4, T.hz(x) - 0.2) && !inR(x, 4, T.hz(x) + 0.2) && inR(x, 4, -T.hz(x) + 0.2) && !inR(x, 4, -T.hz(x) - 0.2)));
   truth("the driven element's holes run its full height", !inR(xd, 0, T.hzD - 1) && !inR(xd, 0, -T.hzD + 1));
   const xt = -20;
   truth("the tail's faces are parallel, carrying on the bottom face", inR(xt, 0.5, T.zb(xt) + 0.2) && !inR(xt, 0.5, T.zb(xt) - 0.2) && inR(xt, 0.5, T.zb(xt) + T.Ht - 0.2) && !inR(xt, 0.5, T.zb(xt) + T.Ht + 0.2) && inR(REAR + 1, 0.5, T.zb(REAR + 1) + T.Ht - 0.3));
@@ -99,25 +100,22 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
   truth("the V ends in a wall square to it", inR(g.end + 1, S.chY, T.hz(g.end) - 1) && !inR(g.end - 1, S.chY, T.hz(g.end) - 1));
   // the V carries on along the tail's top to the rear end, so that its only end is the wall (the owner's catch, 2026-11-07)
   [MOUTH - 3, MOUTH - 14, REAR + 1.5].forEach((x) => {
-    const tt = T.zb(x) + T.Ht, floor = tt - S.chHalf / cos;
+    // (where the top levels off a little ahead of the mouth, the V stays straight to the mouth and turns down there, so it's shallower)
+    const tt = T.zt(x), floor = T.hz(MOUTH) - S.chHalf / cos - T.m * (MOUTH - x);
     truth(`the V runs on along the tail, at x ${x.toFixed(1)}`, !inR(x, S.chY, floor + 0.25) && inR(x, S.chY, floor - 0.25) && inR(x, S.chY + S.chHalf + 1.5, tt - 0.3));
   });
   truth("the gauge has a 0 just past its wall, on the V's line", (() => {
     const z0 = g.zero, xm = z0.x + 1.5 * z0.k, ym = z0.y + 2.5 * z0.k, xb = g.end + (z0.x - g.end) * cos, zt = (x) => T.hz(g.end) + (g.end - x) * Math.tan(T.ang * Math.PI / 180);
     return !inR(xb, ym, zt(xb) - 0.3) && inR(xm, ym, zt(xm) - 0.3) && !inR(xm, z0.y, zt(xm) - 0.3);
   })());
-  // the coax's tunnel (the owner, 2026-11-30, for water): straight from the window's lower wall, down and back, out through the
-  // bottom face, so it's downhill from the window however the boom is mounted; open along its line and solid round it
+  // the coax's tunnel: back from the window past the reflector and out of the side inside the mount (tests/coax_route.js threads a
+  // cable through it); here, that it's open along its line, and solid round it
   {
-    const tn = full.plan.sizes.tunnel, at = (u, dy = 0, dz = 0) => [tn.x0 + (tn.x1 - tn.x0) * u, tn.y0 + (tn.y1 - tn.y0) * u + dy, tn.z0 + (tn.z1 - tn.z0) * u + dz];
-    truth("the coax's tunnel runs down from the window at 25 degrees or more, steeper than the 5 degree taper", tn && tn.deg >= 25 && tn.z1 < tn.z0, tn ? `${tn.deg} degrees, from z ${tn.z0.toFixed(1)} to ${tn.z1.toFixed(1)}` : "none");
-    truth("it's open along its line, and solid either side of it", [0.2, 0.4, 0.6, 0.8].every((u) => !inR(...at(u))) && [0.3, 0.5, 0.7].every((u) => inR(...at(u, tn.r + 0.8)) && inR(...at(u, -tn.r - 0.8))));
-    truth("it comes out of the bottom face, behind the window and in front of the socket's mouth", tn.z1 < T.zb(tn.x1) && tn.x1 > MOUTH + 3 && tn.x0 < duv.elements[1].x - 3, `${(duv.elements[1].x - tn.x1).toFixed(1)} mm behind the driven element`);
-    // it enters the window level through the middle of its back wall, square to it (the owner, 2026-11-30, for easier wiring)
-    truth("it enters the window level through the middle of its back wall, solid above and below", tn.zw === 0 && [tn.xw - 0.5, tn.xw - 2.5].every((x) => !inR(x, tn.y0, 0) && inR(x, tn.y0, tn.r + 0.8) && inR(x, tn.y0, -tn.r - 0.8)) && !inR(tn.xw + 1, tn.y0, 0),
-      `back wall at ${(duv.elements[1].x - tn.xw).toFixed(1)} mm behind the driven element, level for ${(tn.xw - tn.xa).toFixed(1)} mm, then a ${tn.R} mm bend`);
-    truth("and is open round its bend", [0.3, 0.6, 0.9].every((f) => { const q = tn.deg * Math.PI / 180 * f; return !inR(tn.xa - tn.R * Math.sin(q), tn.y0, -tn.R * (1 - Math.cos(q))); }));
-    truth("the coax's face has no opening where the old tunnel came out", inR(10, S.w / 2 - 0.3, 0) && inR(3, S.w / 2 - 0.3, 0));
+    const tn = full.plan.sizes.tunnel, y = S.w / 2;
+    const line = tn.pts.slice(1).flatMap((q, i) => [0.2, 0.5, 0.8].map((u) => tn.pts[i].map((v, k) => v + (q[k] - v) * u))).filter((p) => p[0] < tn.xw && p[1] < y);
+    truth("the coax's tunnel is open along its line, and solid above and below it", tn.level && line.length >= 9 && line.every((p) => !inR(...p)) && line.filter((p) => p[1] < y - 1).every((p) => inR(p[0], p[1], p[2] + 3.2) && inR(p[0], p[1], p[2] - 2.6)), `${line.length} points`);
+    truth("beside the reflector it's solid toward the rod and outside", inR(RM, tn.y1 - tn.r - 0.8, 0) && inR(RM, y - 0.7, 0));
+    truth("it enters the window through the middle of its back wall, solid above and below", tn.zw >= 0 && tn.zw <= 2 && !inR(tn.xw - 0.5, tn.y0, tn.zw) && inR(tn.xw - 0.5, tn.y0, tn.zw + 3.2) && inR(tn.xw - 0.5, tn.y0, tn.zw - 2.6) && !inR(tn.xw + 1, tn.y0, tn.zw));
   }
   // the rear piece with no mount, so no clamp moves its tail's lock, and without screw holes
   const noScrews = by(YS.buildParts(wasm, duv, { mount: "none", bed: BED, inPlace: true, coupon: false }), "boom_rear").mesh;
@@ -142,7 +140,7 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     const y = S.w / 2 - 0.5, z = (x) => T.hz(x) - 1;
     const a = onBoom(n.from), b = onBoom(n.to);
     truth("  each inner wall is where it says, in the solid, with the notches outside them", !inR(a - 0.1, y, z(a)) && inR(a + 0.1, y, z(a)) && inR(b - 0.1, y, z(b)) && !inR(b + 0.1, y, z(b)));
-    const drivenAt = duv.elements.find((e) => e.type === "driven").x;
+    const drivenAt = xd;
     truth("  and both notches stay 10 mm clear of the driven element's window", [n.from - 4, n.from, n.to, n.to + 4].every((x) => Math.abs(onBoom(x) - drivenAt) >= YS.PARTS.WINDOW[0] / 2 + 10 - 0.5), `${n.from.toFixed(1)}, ${n.to.toFixed(1)}`);
   }
   {
@@ -158,16 +156,16 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     const none = only({ gauge: false, notches: false });
     truth("both off: a plain top", !none.plan.gauge && !none.plan.notches && inside(by(none, "boom_rear").mesh, g.end - 1, S.chY, T.hz(g.end) - 1));
   }
-  duv.elements.slice(0, 4).forEach((e) => truth(`the hole for ${e.name} is open and walled`, !inR(e.x, 0, 0.5 + (e.type === "driven" ? 9 : 0)) && inR(e.x, e.d / 2 + 0.5, 9.5)));
+  duv.elements.slice(0, 4).forEach((e) => truth(`the hole for ${e.name} is open and walled`, !inR(e.x + RM, 0, 0.5 + (e.type === "driven" ? 9 : 0)) && inR(e.x + RM, e.d / 2 + 0.5, 9.5)));
   // screws: from the back (-y), at each rod's middle, and the driven element's either side of its window
-  [0, 73.5, 163.8].forEach((x) => truth(`a screw hole at x ${x}'s middle, from the back to the rod, with plastic round it`, !inR(x, -S.w / 2 + 0.3, 0) && !inR(x, -3, 0) && inR(x, -5, 2.6) && inR(x, -5, -2.6) && inR(x, 5, 0)));
+  [0, 73.5, 163.8].map((x) => x + RM).forEach((x) => truth(`a screw hole at x ${x}'s middle, from the back to the rod, with plastic round it`, !inR(x, -S.w / 2 + 0.3, 0) && !inR(x, -3, 0) && inR(x, -5, 2.6) && inR(x, -5, -2.6) && inR(x, x > RM ? 5 : 2.6, 0)));      // the coax's tunnel is at y 4.8 beside the reflector
   truth(`the driven element's two, at z +-${T.zs}`, [-1, 1].every((k) => !inR(xd, -S.w / 2 + 0.3, k * T.zs) && !inR(xd, -3, k * T.zs) && inR(xd, -3, k * (T.zs + 2.6)) && inR(xd, -3, k * (T.zs - 2.6))));
-  truth("the holes are under M3, with a wider lead-in", inR(73.5, -4, -1.45) && !inR(73.5, -S.w / 2 + 0.2, -1.45));     // below the middle: above it, the hole comes to a point
+  truth("the holes are under M3, with a wider lead-in", inR(73.5 + RM, -4, -1.45) && !inR(73.5 + RM, -S.w / 2 + 0.2, -1.45));     // below the middle: above it, the hole comes to a point
   const F0 = by(here, "boom_front").mesh;
-  [272.4, 378.6].forEach((x) => truth(`the front piece's rod at ${x} has one too`, !inside(F0, x, -4, 0) && inside(F0, x, -4, 2.6)));
-  truth("and none without the option", inside(noScrews, 73.5, -5, 0) && inside(noScrews, xd, -5, T.zs));
+  [272.4, 378.6].map((x) => x + RM).forEach((x) => truth(`the front piece's rod at ${x} has one too`, !inside(F0, x, -4, 0) && inside(F0, x, -4, 2.6)));
+  truth("and none without the option", inside(noScrews, 73.5 + RM, -5, 0) && inside(noScrews, xd, -5, T.zs));
   // the rod's hole is 0.15 mm wider each side where a screw's hole meets it, as the slicer leaves out hole compensation there
-  truth("each rod's hole is wider where its screw's hole meets it, and only there", [0, 73.5, 163.8].every((x) => !inR(x, 1.525 + 0.09, 0) && inR(x, 1.525 + 0.09, 6) && inR(x, 1.525 + 0.25, 0)) &&
+  truth("each rod's hole is wider where its screw's hole meets it, and only there", [0, 73.5, 163.8].map((x) => x + RM).every((x) => !inR(x, 1.525 + 0.09, 0) && inR(x, 1.525 + 0.09, 6) && inR(x, 1.525 + 0.25, 0)) &&
     [-1, 1].every((k) => !inR(xd, 1.5875 + 0.09, k * T.zs) && inR(xd, 1.5875 + 0.09, k * (T.zs + 4.5))));
   // the gauge's names are on the -y side, below the V, each with a mark running over the edge and a leader to it
   {
@@ -184,7 +182,7 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     truth("the top keeps no names: between the V and the edge it's whole", g.marks.every((m) => [2, 4, 6].every((y) => { const [x, z] = turned(m.lx, g.top - 0.3); return (y >= 4 && inNotch(m.lx)) || inR(x, y, z); })));
   }
   // nothing written covers a screw's head, on either piece
-  truth("nothing written covers a screw's head", [[R0, [0, 73.5, 163.8]], [by(here, "boom_front").mesh, [272.4, 378.6]]].every(([M, xs]) => xs.every((x) => [-3.4, 0, 3.4].every((dx) => [-3, 0, 3].every((z) => Math.abs(dx) < 1 && Math.abs(z) < 1.4 || inside(M, x + dx, -S.w / 2 + 0.3, z))))) &&
+  truth("nothing written covers a screw's head", [[R0, [0, 73.5, 163.8]], [by(here, "boom_front").mesh, [272.4, 378.6]]].every(([M, xs]) => xs.map((x) => x + RM).every((x) => [-3.4, 0, 3.4].every((dx) => [-3, 0, 3].every((z) => Math.abs(dx) < 1 && Math.abs(z) < 1.4 || inside(M, x + dx, -S.w / 2 + 0.3, z))))) &&
     [-1, 1].every((k) => [-3.4, 3.4].every((dx) => [-3, 0, 3].every((dz) => inR(xd + dx, -S.w / 2 + 0.3, k * T.zs + dz)))));
   // each rod's length beside its hole on the screws' side, the driven element's halves each their own (the owner, 2026-11-08)
   {
@@ -194,7 +192,7 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     // raised (the owner, 2026-11-29): plastic just outside the screws' side, where each length is written
     const yOut = -S.w / 2 - 0.15, cut = (l) => { const M = l.sec === 0 ? R0 : FM; let n = 0; for (let x = l.x - l.W / 2; x <= l.x + l.W / 2; x += 0.2) for (let z = l.z0; z <= l.z0 + l.H; z += 0.25) if (inside(M, x, yOut, z)) n++; return n; };
     truth("each stands out of the side, below its screw's head, and the driven element's between its screws", L.every((l) => cut(l) > 25 && (l.driven ? l.z0 + l.H < T.zs - 3 && l.z0 > -T.zs + 3 : l.z0 + l.H <= -3.8 + 1e-9)), L.map((l) => `${l.rod} ${cut(l)}`).join(", "));
-    truth("the reflector's slides clear of the socket's mouth, still reaching the rod", (() => { const l = L.find((q) => q.rod === "Reflector"); return l.x - l.W / 2 >= MOUTH && l.x - l.W / 2 < 0; })());
+    truth("the reflector's slides clear of the socket's mouth, still reaching the rod", (() => { const l = L.find((q) => q.rod === "Reflector"); return l.x - l.W / 2 >= MOUTH && l.x - l.W / 2 < RM; })());
     const off = YS.planParts(duv, { bed: BED, screws: true, lengths: false });
     truth("they can be left off, and then D3 isn't mentioned", !off.lengths && off.warnings.length === 0, off.warnings.join(" | "));
     // the driven element's are the length to cut each half, with the trimming allowance, as the gauge's DE mark: it's trimmed by the VNA, not to a length
@@ -214,7 +212,7 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     truth("and stands out of that side", cut > 200, `${cut} probes in plastic, ${P.side > 0 ? "+y" : "-y"} of piece ${P.section}, at x ${P.x.toFixed(1)}`);
     // on the coax's side: clear of the driven element's window, the coax's groove behind it, and the joint. Rods' holes run
     // through the middle, 6.5 mm in from a side, so text can pass them; the screws' heads are on the other side.
-    const dx = duv.elements.find((e) => e.type === "driven").x, x0 = P.x - P.W / 2, x1 = P.x + P.W / 2;
+    const dx = xd, x0 = P.x - P.W / 2, x1 = P.x + P.W / 2;
     truth("clear of the window, the coax's groove and the joint", (P.side < 0 || (x0 > dx + YS.PARTS.WINDOW[0] / 2 + 2)) && withText.plan.sections.every((sec) => !sec.next || x1 < sec.next.t - YS.PARTS.JOINT.flare[0]), `${x0.toFixed(1)} to ${x1.toFixed(1)}`);
     truth("the notes say where it is", /YOUR TEXT\n"KD9XYZ DAN \(555\) 012-3456", on the/.test(YS.partsNotes(duv, withText)));
     truth("and none without it", YS.planParts(duv, { bed: BED }).custom === null);
@@ -500,25 +498,29 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     truth("the tongue is solid between the bolts, and the prongs are either side of it", inR(mid, 0, 5) && inF(mid, 6, 5) && inF(mid, -6, 5) && !inF(mid, 0, 5) && !inR(mid, 6, 5));
     truth("the head's recess and the nut's are open to the outside", !inF(b0, 11, 2.5) && !inF(b1, -11, 2.5) && inF(b0, -11, 3.5));
     truth("the bolt holes line up", [b0, b1].every((x) => !inR(x, 0, 0) && !inF(x, 7, 0) && !inF(x, -7, 0)));
-    truth("the rear piece's rods, and the front's", !inR(163.8, 0, 0) && !inF(272.4, 0, 0) && !inF(378.6, 0, 0));
+    truth("the rear piece's rods, and the front's", !inR(163.8 + RM, 0, 0) && !inF(272.4 + RM, 0, 0) && !inF(378.6 + RM, 0, 0));
     truth("the notes give the longer bolts", /4 M3 x 20|2 M3 x 20/.test(YS.partsNotes(duv, built)));
 
     // a rod in the way: the first place a joint would go, on the same bed, with D2 moved onto it
     const movedTo = (x) => { const d = JSON.parse(JSON.stringify(duv)); d.elements[3].x = x; return d; };
-    const clean = YS.planParts(movedTo(t - 30), { bed: DRAFT_BED, gauge: false }), j2 = clean.sections[0].next;
+    const clean = YS.planParts(movedTo(t - 30 - RM), { bed: DRAFT_BED, gauge: false }), j2 = clean.sections[0].next;
     truth("a rod where the joint would go moves the joint back, when that costs no piece or gauge mark", !j2.through.length && j2.t < t, `tip at ${j2.t.toFixed(1)}`);
-    const kept = YS.planParts(movedTo(t - 30), { bed: DRAFT_BED }), j3 = kept.sections[0].next;
+    const kept = YS.planParts(movedTo(t - 30 - RM), { bed: DRAFT_BED }), j3 = kept.sections[0].next;
     truth("but goes through the tongue when moving back would lose a gauge mark, and the plan says so",
       j3.through.length === 1 && kept.gauge && kept.gauge.marks.length === 6 && kept.sections.length === 2 && kept.warnings.some((w) => /D2 goes through a joint's tongue/.test(w)), `tip at ${j3.t.toFixed(1)}, ${kept.gauge && kept.gauge.marks.length} marks`);
-    const straight = YS.planParts(duv, { bed: 256 });
-    truth("on a straight 256 mm bed the DuvYagi is two pieces, with D2 in the tongue behind the bolts and the gauge short only the reflector's mark",
-      straight.sections.length === 2 && straight.sections[0].next.through.map((r) => r.name).join() === "D2" && straight.sections[0].next.bolts.every((x) => x > 163.8 + 1.5 + 1.6 + 2) && straight.gauge.marks.length === 5,
+    const straight = YS.planParts(duv, { bed: 266 });
+    truth("on a straight 266 mm bed the DuvYagi is two pieces, with D2 in the tongue behind the bolts and the gauge short the reflector's mark at most",
+      straight.sections.length === 2 && straight.sections[0].next.through.map((r) => r.name).join() === "D2" && straight.sections[0].next.bolts.every((x) => x > 163.8 + RM + 1.5 + 1.6 + 2) && straight.gauge.marks.length >= 5,
       `${straight.sections.length} pieces, bolts ${straight.sections[0].next.bolts.map((x) => x.toFixed(1))}, ${straight.gauge && straight.gauge.marks.length} marks`);
-    const sb = YS.buildParts(wasm, duv, { mount: "none", coupon: false, bed: 256, inPlace: true }), SR = by(sb, "boom_rear"), SF = by(sb, "boom_front");
+    const sb = YS.buildParts(wasm, duv, { mount: "none", coupon: false, bed: 266, inPlace: true }), SR = by(sb, "boom_rear"), SF = by(sb, "boom_front");
     const zs = [-9, -4, 0, 4, 9], sj = sb.plan.sections[0].next;
     truth("and D2's hole runs clean through the tongue, with plastic round it, and the prongs clear of it",
-      zs.every((z) => !inside(SR.mesh, 163.8, 0, z) && inside(SR.mesh, 163.8 + 3, 0, z) && inside(SR.mesh, 163.8 - 3, 0, z) && !inside(SF.mesh, 163.8, 0, z)) &&
-      sj.bolts.every((x) => !inside(SR.mesh, x, 0, 0) && !inside(SF.mesh, x, 7, 0)) && inside(SF.mesh, 163.8, 7, 0) && inside(SF.mesh, 163.8, -7, 0));
+      zs.every((z) => !inside(SR.mesh, RM + 163.8, 0, z) && inside(SR.mesh, RM + 163.8 + 3, 0, z) && inside(SR.mesh, RM + 163.8 - 3, 0, z) && !inside(SF.mesh, RM + 163.8, 0, z)) &&
+      sj.bolts.every((x) => !inside(SR.mesh, x, 0, 0) && !inside(SF.mesh, x, 7, 0)) && inside(SF.mesh, RM + 163.8, 7, 0) && inside(SF.mesh, RM + 163.8, -7, 0));
+    // on a bed where the longer boom can't be split, the rods stand where they did, and the coax comes out underneath, with a warning
+    const long = yagi("long", 14, 100, 150, 3), small = YS.planParts(long, { bed: 220 }), corner = YS.planParts(duv, { bed: { x: 220, y: 220, z: 220, corner: true } });
+    truth("on a straight 220 mm bed a 14-rod Yagi's rods stay put and the coax goes out underneath, and the plan says so", small.sizes.room === 0 && !small.sizes.tunnel.level && small.warnings.some((w) => /comes out underneath/.test(w)));
+    truth("corner to corner on it, the coax goes past the reflector", corner.sizes.room === 10 && corner.sizes.tunnel.level && !corner.warnings.some((w) => /comes out underneath/.test(w)));
     const crowded = yagi("crowded", 12, 35, 150, 3), plan = YS.planParts(crowded, { bed: 180 });
     truth("with no clear place, a rod goes through the tongue, and the plan says so", plan.sections.some((s) => s.next && s.next.through.length) && plan.warnings.some((w) => /through a joint's tongue/.test(w)), plan.warnings.join(" ").slice(0, 170));
     const made = YS.buildParts(wasm, crowded, { bed: 180, mount: "none", coupon: false, inPlace: true });

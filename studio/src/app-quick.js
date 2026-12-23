@@ -19,13 +19,13 @@
     ten: { preset: "duvyagi", name: "10 dBd", long: "DuvYagi 10 dBd", gain: 10, beam: "about 50° wide", built: "Built 3 times",
       tested: "Built three times. Swept: SWR 1.35 at 910.525 MHz, through 270 mm of RG178.", bed: "256 x 256 mm, the rear piece laid corner to corner" },
     eight: { preset: "duvyagi8", name: "8 dBd", long: "DuvYagi 8 dBd", gain: 8, beam: "about 60° wide", built: "Built twice",
-      tested: "Built twice. Swept: SWR 1.18 and 1.46 at 910.525 MHz, both used as they were.", bed: "256 x 256 mm, straight" },
+      tested: "Built twice. Swept: SWR 1.18 and 1.46 at 910.525 MHz, both used as they were.", bed: "256 x 256 mm, the boom laid corner to corner" },
   };
   const ALLOWANCE = 4;      // mm, added to the driven element in all, as the 3D print tab's gauge and labels have it and every tested build was cut
   const KERF = 1.5;         // mm lost to each cut, for how many rods the stock takes
   const BRASS = 304.8;      // mm, a 12 in brass rod
   const INCH = { 152: 6, 203: 8, 254: 10, 305: 12 };      // stock lengths offered for the aluminum, mm: inches
-  /* The 3D print tab's settings for these files: the owner's 256 mm bed, corner to corner (the 10 dBd's rear piece needs it),
+  /* The 3D print tab's settings for these files: the owner's 256 mm bed, corner to corner (both booms need it),
      hex nuts in the tail, M3 screws holding the rods, and full-size files, since the slicer's shrinkage setting does the scaling. */
   const OPTS = (d) => ({ bed: { x: 256, y: 256, z: 256, corner: true }, scale: 1, fit: YS.PARTS.FIT, allowance: ALLOWANCE, gauge: true, notches: true,
     label: true, brand: true, lengths: true, customText: d.boomText || "", mount: "mast", nut: "hex", screws: true, pilot: YS.PARTS.SCREW.pilot,
@@ -178,7 +178,7 @@
         ${joint ? "<p>Slide the boom's tongue into its fork and bolt it, just snug.</p>" : ""}
         ${shots(shot("labels", "Each rod's name is printed on the boom's side, beside its hole. Check it before each rod goes in."))}
         <p class="qb-sub">1. The driven element first</p>
-        <p>Do the two brass halves before any other rod, while the window is easy to reach. Thread the coax up its tunnel from the boom's bottom face, so it comes out in the window. Tin both brass halves and the coax, slide the halves in with a 3 mm gap, and solder with a clip on each rod to keep heat off the plastic.</p>
+        <p>Do the two brass halves before any other rod, while the window is easy to reach. Push the coax's bare end into the opening in the boom's side, near its tail, until it comes out in the window. It runs inside the boom, past the reflector's middle, where it hardly affects the antenna. (This way out is new, from December 23, 2026, and not printed yet: try the coax in it before you solder.) Tin both brass halves and the coax, slide the halves in with a 3 mm gap, and solder with a clip on each rod to keep heat off the plastic.</p>
         ${shots(
           shot("coax_strip", "The coax pulled out through the window, its end stripped."),
           shot("coax_tin", "The braid twisted into one lead and tinned, beside the centre wire."),
@@ -189,12 +189,12 @@
         <p>Push each aluminum rod through its hole, longest at the back, and turn its screw in loosely. To centre it, measure with calipers from each end of the rod to the screw: the distance is short enough for them. Slide the rod until both sides read the same, then turn the screw in until it presses on the rod. Do the same for the driven element's two screws, keeping its gap in the middle of the window.</p>
         <p>Once every rod is screwed down, check again that the two brass halves don't connect: the centre pin to the outer shell must not beep. A stray strand of braid, or a half pushed across the gap, would short the feed.</p>
         <p class="qb-sub">3. Seal it</p>
-        <p>If the cap's corners curled up as it printed, rub them flat on sandpaper laid on a flat surface. Fill the solder window with neutral-cure silicone and press the cap in. Seal round the coax where it comes out of the boom's bottom face too. Give it a day to cure.</p>
+        <p>If the cap's corners curled up as it printed, rub them flat on sandpaper laid on a flat surface. Fill the solder window with neutral-cure silicone and press the cap in. Seal round the coax where it comes out of the boom's side too. Give it a day to cure.</p>
         ${shots(
           todo("Silicone in the window, before the cap goes on"),
           shot("cap", "The cap pressed into the window, held by a small clamp while the silicone cures."))}` },
       { t: "Mount it", b: `
-        <p>Push the nuts into the boom's tail, slide the tail into the mount with TOP up, fit the screws, and strap the mount to the mast with the hose clamps (or UV-resistant zip ties). Rods vertical for MeshCore. Point the front, the shortest rod's end, at where you want to reach. Keep the coax from running back along the boom across the reflector: on one build that raised the SWR from 1.18 to about 1.4 (see step 7).</p>
+        <p>Push the nuts into the boom's tail, slide the tail into the mount with TOP up, fit the screws, and strap the mount to the mast with the hose clamps (or UV-resistant zip ties). Rods vertical for MeshCore. Point the front, the shortest rod's end, at where you want to reach. Take the coax back along the mount's side, tie it there, and run it down the mast, with a dip in it first so rain drips off. If your boom was printed before December 23, 2026, the coax comes out under the boom instead: tape it back tight against the underside, as run loosely across the reflector it raised one build's SWR from 1.2 to about 1.4 (see step 7).</p>
         ${shots(
           shot("tail_nuts", "The three nuts pushed into their slots in the tail."),
           todo("The tail sliding into the mount"),
@@ -212,7 +212,7 @@
         ${shots(
           shot("on_table", "The same antenna lying on a table: a misleading place to sweep."),
           shot("table_vna", "Its sweep there: SWR 3.36 at 915 MHz, the valley down near 887 MHz."))}
-        <p>The coax counts too. Held up and clear, this one read SWR 1.18 to 1.20 at 915 MHz with the cable pulled a little forward, away from the reflector, as it left the boom. With the cable run back across the reflector, it read about 1.4.</p>
+        <p>The coax counts too. Held up and clear, this one read SWR 1.18 to 1.20 at 915 MHz with the cable pulled a little forward, away from the reflector, as it left the boom. With the cable run back across the reflector, it read about 1.4. That boom let the coax out just in front of the reflector. The boom here carries it past the reflector on the inside, to stop this.</p>
         ${shots(
           shot("coax_fwd", "Cable pulled forward, away from the reflector: SWR 1.20 at 915 MHz."),
           shot("coax_back", "Seconds later, the cable run back across the reflector: SWR 1.41."))}

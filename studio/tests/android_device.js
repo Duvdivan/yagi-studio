@@ -4,11 +4,12 @@
  *
  *     node tests/android_device.js android/app/build/outputs/apk/debug/app-debug.apk
  *
- * It needs a debug build, and ANDROID_HOME, or the SDK in Tools/android/sdk in the home folder.
+ * It needs a debug build, and ANDROID_HOME, or the SDK in Tools/android/sdk in the home folder. With more than one phone running,
+ * ANDROID_SERIAL picks one (emulator-5556), and DEVTOOLS_PORT its own port on this PC (9333 unless given).
  */
 const cp = require("child_process"), fs = require("fs"), os = require("os"), path = require("path");
 const A = process.env.ANDROID_HOME || path.join(os.homedir(), "Tools", "android", "sdk"), ADB = path.join(A, "platform-tools", "adb.exe");
-const PKG = "com.duvdivan.duvyagistudio", APK = process.argv[2];
+const PKG = "com.duvdivan.duvyagistudio", APK = process.argv[2], PORT = process.env.DEVTOOLS_PORT || 9333;
 const OUT = path.join(os.tmpdir(), "duvyagi-device") + path.sep;
 fs.mkdirSync(OUT, { recursive: true });
 const adb = (...a) => {
@@ -49,11 +50,11 @@ async function connect() {
     if (sh("cat /proc/net/unix").includes(`webview_devtools_remote_${pid}`)) break;
     await sleep(500);
   }
-  cp.execFileSync(ADB, ["forward", "--remove-all"]);
-  adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${pid}`);
+  try { cp.execFileSync(ADB, ["forward", "--remove", `tcp:${PORT}`], { stdio: "ignore" }); } catch (e) { /* none yet */ }      // only its own: another session may be debugging another phone
+  adb("forward", `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
   let page = null;
   for (let i = 0; i < 40 && !page; i++) {
-    try { page = (await (await fetch("http://127.0.0.1:9333/json")).json()).find((t) => t.type === "page" && t.url.includes("appassets")); } catch (e) { /* not yet */ }
+    try { page = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((t) => t.type === "page" && t.url.includes("appassets")); } catch (e) { /* not yet */ }
     if (!page) await sleep(500);
   }
   if (!page) throw new Error("no page to debug");
@@ -153,7 +154,7 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
   const t0 = Date.now();
   for (let i = 0; i < 180 && !(await p.ev(`!!document.querySelector("#coax-card")`)); i++) await sleep(500);
   const card = await p.ev(`(document.querySelector("#coax-card") || {}).textContent || ""`);
-  ok("the Tune tab counts the coax, on the phone's threads", /Taped back under the boom/.test(card) && /No current on the coax/.test(card), `${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  ok("the Tune tab counts the coax, on the phone's threads", /Taped tight back under the boom/.test(card) && /inside it past the reflector/.test(card) && /No current on the coax/.test(card), `${((Date.now() - t0) / 1000).toFixed(0)} s`);
   ok("and it fits the phone's width", await p.ev("document.documentElement.scrollWidth <= innerWidth + 1"));
   await p.ev(`document.querySelector("#coax-card") && document.querySelector("#coax-card").scrollIntoView()`);
   await sleep(400);

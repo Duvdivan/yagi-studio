@@ -14,7 +14,7 @@
   const TB = () => YS.twobeam;
   const fmt = (v, d) => (v == null || !isFinite(v) ? "–" : (+v).toFixed(d));
   const MASTS = [[25.4, "25.4 mm (1 in tube)"], [33.4, "33.4 mm (1 in pipe)"], [42, "42 mm (1 1/4 in pipe)"], [48.3, "48.3 mm (1 1/2 in pipe)"], [60.3, "60.3 mm (2 in pipe)"],
-    [88.9, "88.9 mm (3 in pipe)"], [127, "127 mm (5 in pole, a street light's)"], [0, "No mast"]];
+    [88.9, "88.9 mm (3 in pipe)"], [127, "127 mm (5 in pole)"], [0, "No mast"]];
   // a pole this fat (0.4 wavelengths round) carries uneven current round it, which the solver's round rod can't: against nec2++
   // with the pole as a wire cage (2026-11-29), the solver made a 127 mm pole's effect 2 to 3 times what it is
   const FAT = 80;
@@ -23,12 +23,11 @@
 
   /** A two-beam design made again from its presets, keeping the network, the mast and the name's frequency. */
   function remake(change) {
-    const d = S.design, t = d.twobeam, o = Object.assign({ angle: t.angle, version: t.version, f0: d.f0, band: d.band, radio: d.radio, mastD: d.mast.d || 42 }, change);
+    const d = S.design, t = d.twobeam, as = { angle: t.angle, version: t.version, f0: d.f0, band: d.band, radio: d.radio, mastD: d.mast.d || 42 }, o = Object.assign({}, as, change);
     if (change.angle && !change.version) o.version = TB().bestVersion(change.angle);
     const made = YS.makeDesign(TB().make(o));
     if (!d.mast.on) made.mast.on = false;
-    made.tune = d.tune;
-    A.loadDesign(made, true);
+    A.remade(made, d, TB().make(as).name);
   }
 
   /** New design: a two-beam at the chosen network's frequency, at 90 degrees, its best version. */
@@ -44,7 +43,7 @@
     const ang = TB().ANGLES.map((a) => `<button data-a="${a}">${a}°</button>`).join("");
     return `<div class="tb-view">
       <div class="card tb-intro"><div class="body stack">
-        <div class="row"><span class="exp-badge">Experimental</span><b>Two-beam Yagi</b><span class="note">Designed and checked on the computer only: not printed, built or swept. Sweep anything you build before you trust it.</span></div>
+        <div class="row"><span class="exp-badge">Experimental</span><b>Two-beam Yagi</b><span class="note">Designed and checked on the computer only: not built or swept yet. Sweep anything you build before you trust it.</span></div>
         <div class="row tb-controls">
           <span class="label-h">Beams apart</span><div class="seg" id="tb-angle" role="group" aria-label="Angle between the beams">${ang}</div>
           <label class="row">Version <select id="tb-version"></select></label>
@@ -71,7 +70,7 @@
       `<option value="${k}"${k === t.version ? " selected" : ""}>${TB().VERSIONS[k].name}: ${fmt(P[k].worst, 2)} dBd${P[k].pin ? ", hairpin" : ""}</option>`).join("");
     $("#tb-mast").value = String(d.mast.on ? d.mast.d : 0);
     const p = P[t.version] || {};
-    const fat = d.mast.on && d.mast.d > FAT ? ` A mast this fat: the solver treats it as a round rod with even current round it, and against nec2++ with the pole as a wire cage it shows its effect 2 to 3 times what it is (2026-11-29). The clamp's V takes it with longer hose clamps, not tried.` : "";
+    const fat = d.mast.on && d.mast.d > FAT ? ` With a mast this thick, these figures show 2 to 3 times the effect it really has, going by a check against nec2++. The clamp's V should take it with longer hose clamps, but that hasn't been tried.` : "";
     $("#tb-what").textContent = `${TB().VERSIONS[t.version].what} Tuned at 910.525 MHz on a 42 mm mast held by the boom's mast clamp: ${fmt(p.worst, 2)} dBd toward each arm at worst over ±3.5 MHz, SWR ${fmt(p.swrBand, 2)} or better there.`
       + ` The mast reflects: with no mast it gives about ${fmt(p.noMast, 1)} dBd.`
       + fat + (t.scaledFrom ? ` This one is scaled to ${fmt(d.f0, 3)} MHz from those rods, which is close but not tuned.` : "");
@@ -79,25 +78,24 @@
 
   function drawPlan() {
     const svg = $("#tb-plan");
-    if (!svg) return;
-    const d = S.design, T = YS.tokens(), els = TB().order(d), h = d.twobeam.angle / 2 * Math.PI / 180;
-    const mx = d.mast.on ? -d.mast.behind * Math.cos(h) : null, my = d.mast.on ? -d.mast.behind * Math.sin(h) : null;
-    const xs = els.map((e) => e.x).concat(mx == null ? [] : [mx]), ys = els.map((e) => e.y).concat(my == null ? [] : [my]);
-    const pad = 44, x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;   // room for the A and B labels
-    // drawn from above with +y up the screen: arm A to the right
-    svg.setAttribute("viewBox", `${x0} ${-y1} ${x1 - x0} ${y1 - y0}`);
+    if (!svg || !svg.getBoundingClientRect().width) return;
+    // from above with +y up the screen: arm A to the right
+    const d = S.design, els = TB().order(d), h = d.twobeam.angle / 2 * Math.PI / 180, T2 = 2 * h;
+    const mx = d.mast.on ? -d.mast.behind * Math.cos(h) : null, my = d.mast.on ? -d.mast.behind * Math.sin(h) : null, mr = d.mast.on ? d.mast.d / 2 : 0;
     const reach = (p) => Math.max(...els.filter((e) => e.role[0] === p).map((e) => Math.hypot(e.x, e.y))) + 10;
-    const line = (xa, ya, xb, yb, c, w) => `<line x1="${xa}" y1="${-ya}" x2="${xb}" y2="${-yb}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
-    const T2 = 2 * h, ahead = Math.max(10, ...els.filter((e) => e.role === "yellow").map((e) => Math.hypot(e.x, e.y) + 10)), back = Math.max(20, d.mast.on ? d.mast.behind : 30);
-    let out = line(0, 0, reach("A"), 0, T.axis, 16) + line(0, 0, reach("B") * Math.cos(T2), reach("B") * Math.sin(T2), T.axis, 16) + line(-back * Math.cos(h), -back * Math.sin(h), ahead * Math.cos(h), ahead * Math.sin(h), T.axis, 16);
-    if (mx != null) out += `<circle cx="${mx}" cy="${-my}" r="${d.mast.d / 2}" fill="${T.pin}" opacity="0.7"/>`;
-    els.forEach((e) => {
-      const col = e.role === "driven" ? T.s2 : e.role === "centre" ? T.warn : e.role === "yellow" ? "#d4a72c" : T.s1;
-      out += `<circle cx="${e.x}" cy="${-e.y}" r="5" fill="${col}"><title>${esc(TB().roleName(e.role))}: ${fmt(e.L, 1)} mm, ${fmt(Math.hypot(e.x, e.y), 1)} mm from the corner</title></circle>`;
+    const xs = [reach("A"), reach("B") * Math.cos(T2)].concat(els.map((e) => e.x), mx == null ? [] : [mx - mr, mx + mr]), ys = [reach("B") * Math.sin(T2)].concat(els.map((e) => e.y), my == null ? [] : [my - mr, my + mr]);
+    YS.drawPlan(svg, [Math.min(...xs), -Math.max(...ys), Math.max(...xs), -Math.min(...ys)], [30, 34, 34, 26], ({ k, T, text }) => {
+      const line = (xa, ya, xb, yb) => `<line x1="${xa}" y1="${-ya}" x2="${xb}" y2="${-yb}" stroke="${T.line2}" stroke-width="16" stroke-linecap="round"/>`;
+      const ahead = Math.max(10, ...els.filter((e) => e.role === "yellow").map((e) => Math.hypot(e.x, e.y) + 10)), back = Math.max(20, d.mast.on ? d.mast.behind : 30);
+      let out = line(0, 0, reach("A"), 0) + line(0, 0, reach("B") * Math.cos(T2), reach("B") * Math.sin(T2)) + line(-back * Math.cos(h), -back * Math.sin(h), ahead * Math.cos(h), ahead * Math.sin(h));
+      if (mx != null) out += `<circle cx="${mx}" cy="${-my}" r="${mr}" fill="${T.pin}" opacity="0.7"><title>${fmt(d.mast.d, 1)} mm metal mast, ${fmt(d.mast.behind, 0)} mm behind the corner</title></circle>`;
+      els.forEach((e) => {
+        const col = e.role === "driven" ? T.s2 : e.role === "centre" ? T.warn : e.role === "yellow" ? "#d4a72c" : T.s1;
+        out += `<circle cx="${e.x}" cy="${-e.y}" r="${Math.max(5, 4 * k)}" fill="${col}"><title>${esc(TB().roleName(e.role))}: ${fmt(e.L, 1)} mm, ${fmt(Math.hypot(e.x, e.y), 1)} mm from the corner</title></circle>`;
+      });
+      const end = (p, c, s) => text(p, (reach(p) + 8 + 11 * k) * c, -(reach(p) + 8 + 11 * k) * s + 4 * k, { strong: true });
+      return out + end("A", 1, 0) + end("B", Math.cos(T2), Math.sin(T2));
     });
-    const lab = (txt, x, y) => `<text x="${x}" y="${-y}" font-size="16" fill="${T.ink2}" font-family="${T.sans}" text-anchor="middle">${txt}</text>`;
-    out += lab("A", reach("A") + 16, -5) + lab("B", (reach("B") + 16) * Math.cos(T2), (reach("B") + 16) * Math.sin(T2) - 5);
-    svg.innerHTML = out;
     $("#tb-plan-note").textContent = `${d.twobeam.angle}° apart${d.mast.on ? ` · mast ${fmt(d.mast.behind, 0)} mm behind the corner` : ""}`;
   }
 
@@ -117,7 +115,7 @@
       kpi("Toward each arm", fmt(near.gainDbd, 2), "dBd", `worst over ±3.5 MHz ${fmt(worst, 2)} dBd`),
       kpi("SWR at " + fmt(f0, 3) + " MHz", fmt(near.swr, 2), "", ok.length ? `1.5 or better ${fmt(ok[0], 1)}–${fmt(ok[ok.length - 1], 1)} MHz` : "never 1.5 or better here"),
       kpi("Between the beams", b ? fmt(b.between - b.a, 1) : "–", "dB", b ? `behind the corner ${fmt(b.behind - b.a, 1)} dB` : ""),
-      kpi("Beam width", half != null ? "±" + fmt(half, 0) + "°" : "–", "", "−3 dB, across"),
+      kpi("Beamwidth", half != null ? "±" + fmt(half, 0) + "°" : "–", "", "−3 dB, across"),
     ].join("");
     $("#tb-solve-note").textContent = S.solvedQuality ? `${S.solvedQuality}, ${fmt(S.solveMs, 0)} ms` : "";
   }
@@ -131,8 +129,8 @@
     if (pmode === "3d") {
       if (view3d && view3d.gl) {
         view3d.sizeBy = sizeBy;
-        view3d.update(d, m, S.detail.pattern, { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, patHigh: T.s1, surface: T.panel });
-        $("#tb-pnote").textContent = sizeBy === "power" ? "Size in proportion to power: 3 dB down is half the reach. Drag to turn, scroll to zoom." : "Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Drag to turn, scroll to zoom.";
+        view3d.update(d, m, S.detail.pattern, { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, surface: T.panel, ink: T.ink });
+        $("#tb-pnote").textContent = sizeBy === "power" ? "Size in proportion to power: a lobe 3 dB down is drawn half as long. The steady line round it is where it's half as strong (−3 dB), and the waves show which way it sends." + (d.mast.on ? " The bumps on it come from the mast behind." : "") + " Drag to turn; scroll or pinch to zoom." : "Size in dB above a floor 30 dB down: weak lobes look stronger than they are. The steady line round it is where it's half as strong (−3 dB), and the waves show which way it sends. Drag to turn; scroll or pinch to zoom.";
       } else $("#tb-pnote").textContent = "3D needs WebGL, which this browser has turned off. From above shows the same pattern.";
     } else if (m.cuts) {
       YS.drawPolar($("#tb-polar"), { title: "Horizon, from above (dB, arm A to the right)", ref: m.gainDbi, series: [{ name: "Horizon", color: T.s1, angles: m.cuts.angles, db: m.cuts.h }] });
@@ -173,7 +171,7 @@
       $$("#tb-pmode button").forEach((b) => { b.onclick = () => { pmode = b.dataset.m; drawPattern(); }; });
       $$("#tb-size button").forEach((b) => { b.onclick = () => { sizeBy = b.dataset.s; drawPattern(); }; });
       view3d = new YS.View3D($("#tb-gl"));
-      new ResizeObserver(() => { drawSweep(); if (pmode !== "3d") drawPattern(); }).observe($("#tb-sweep").parentElement);
+      new ResizeObserver(() => { if (S.view === "design" && inited) { drawSweep(); drawPlan(); if (pmode !== "3d") drawPattern(); } }).observe($("#tb-sweep").parentElement);
       inited = true;
     },
     show() { refreshAll(); },
@@ -182,24 +180,17 @@
     retheme() { refreshAll(); },
   };
 
-  /* ---------- Build check and Tune: not yet for this kind ---------- */
-  const notYet = (what) => ({
-    mount(host) {
-      host.innerHTML = `<div class="tb-view"><div class="card"><div class="body stack"><div class="row"><span class="exp-badge">Experimental</span><b>${what} doesn't handle a two-beam Yagi yet</b></div>
-        <p class="note">Its rods aren't on one line, and this tab is written around a straight boom. The Design tab shows how the antenna does; once one is built, sweep it with the NanoVNA at the connector and compare the valley with the Design tab's SWR, as for the DuvYagi.</p></div></div></div>`;
-    },
-    show() {}, refreshDesign() {}, refreshResults() {}, retheme() {},
-  });
-  A.tbViews.check = notYet("Build check");
-  A.tbViews.tune = notYet("Tune my antenna");
+  /* Build check and Tune are the tabs' own, with this kind's sizes in them (src/app-kindtune.js). */
 
   /* ---------- Cut list ---------- */
   A.tbViews.cut = {
     mount(host) {
       host.innerHTML = `<div class="tb-view"><div class="tb-grid">
-        <div class="card"><div class="head"><h2>Cut list</h2><button class="btn" id="tb-cut-save">Save as text</button></div><div class="body stack" id="tb-cut"></div></div>
-        <div class="card"><div class="head"><h2>A printed cutting guide</h2></div><div class="body stack" id="tb-guide"></div></div></div></div>`;
-      $("#tb-cut-save").onclick = () => A.download(`${S.design.name.replace(/[^\w-]+/g, "_")}_cut_list.txt`, cutText(), "text/plain");
+        <div class="card sheet"><div class="head"><h2>Cut list</h2><div class="row no-print"><button class="btn small" id="tb-cut-save">Save as text</button><button class="btn small" id="tb-cut-file" title="The design as a file, to keep or share. Open, then Import a file, brings it back.">Design file</button><button class="btn small" id="tb-cut-print">Print</button></div></div><div class="body stack" id="tb-cut"></div></div>
+        <div class="card no-print"><div class="head"><h2>A printed cutting guide</h2></div><div class="body stack" id="tb-guide"></div></div></div></div>`;
+      $("#tb-cut-print").hidden = !A.canPrint(); $("#tb-cut-print").onclick = () => window.print();
+      $("#tb-cut-file").onclick = A.saveDesignFile;
+      $("#tb-cut-save").onclick = () => A.download(`${YS.fileName(S.design.name)}_cut_list.txt`, cutText() + A.safetyText, "text/plain");
     },
     show() { this.refreshDesign(); },
     refreshDesign() {
@@ -207,13 +198,13 @@
       if (!el) return;
       const by = {};
       rows.forEach((r) => { const k = `${r.L.toFixed(1)}|${r.d}|${r.material}`; (by[k] = by[k] || []).push(r); });
-      el.innerHTML = `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm; the printed hub and arms fix where each rod goes.</span></div>
-        <table class="tbl"><thead><tr><th>Cut</th><th>Length</th><th>Rod</th><th>For</th></tr></thead><tbody>${Object.values(by).map((g) => `<tr><td>${g.length} ×</td><td><b>${fmt(g[0].L, 1)} mm</b></td><td>${fmt(g[0].d, g[0].d === 3 ? 1 : 3)} mm ${g[0].material}</td><td>${g.map((r) => esc(r.name)).join(", ")}</td></tr>`).join("")}</tbody></table>
-        <p class="note">Both arms' rods are the same: D1 is A1 and B1, D2 is A2 and B2, D3 is A3 and B3${d.elements.some((e) => e.role === "yellow") ? ", and CD is the centre director, ahead of the corner between the arms" : ""}. The printed guide and the hub's gauge use those names.</p>
-        <p class="note">${d.hairpin ? `Hairpin: ${fmt(d.hairpin.length, 1)} mm long, legs ${d.hairpin.spacing} mm apart, ${d.hairpin.d} mm copper wire, soldered across the feed gap.` : "No hairpin: solder the coax straight to the driven element's halves."} The driven element is two halves with a ${d.gap} mm gap.</p>`;
+      el.innerHTML = A.sheetHead("Two-beam Yagi") + `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm; the printed hub and arms fix where each rod goes.</span></div>
+        <table class="tbl cuts"><thead><tr><th>Cut</th><th>Length</th><th>Rod</th><th>For</th></tr></thead><tbody>${Object.values(by).map((g) => `<tr><td>${g.length} ×</td><td><b>${fmt(g[0].L, 1)} mm</b></td><td>${fmt(g[0].d, g[0].d === 3 ? 1 : 3)} mm ${g[0].material}</td><td>${g.map((r) => esc(r.name)).join(", ")}</td></tr>`).join("")}</tbody></table>
+        <p class="note">Both arms' rods are the same: D1 is A1 and B1, D2 is A2 and B2, D3 is A3 and B3${d.elements.some((e) => e.role === "yellow") ? ", and CD is the center director, ahead of the corner between the arms" : ""}. The printed guide and the hub's gauge use those names.</p>
+        <p class="note">${d.hairpin ? `Hairpin: ${fmt(d.hairpin.length, 1)} mm long, legs ${d.hairpin.spacing} mm apart, ${d.hairpin.d} mm copper wire, soldered across the feed gap.` : "No hairpin: solder the coax straight to the driven element's halves."} The driven element is two halves with a ${d.gap} mm gap.</p>${A.safetyHtml}`;
       if (A.renderGuide) A.renderGuide("#tb-guide", "tbg");
     },
-    refreshResults() {}, retheme() {},
+    refreshResults() { this.refreshDesign(); }, retheme() {},
   };
   function cutText() {
     const d = S.design, L = [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `Beams ${d.twobeam.angle} degrees apart, ${TB().VERSIONS[d.twobeam.version].name}.`, ""];
@@ -223,8 +214,7 @@
   }
 
   /* ---------- 3D print ---------- */
-  let printed = null, shown = 0, yaw = 0.7, pitch = 0.55;
-  const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pod", "Node pod on the tail"], ["pole", "Painter pole"], ["grip", "Hand grip"], ["tripod", "Camera tripod"], ["none", "None"]];
+  const MOUNTS = [["mast", "Mast or pole clamp"], ["pod", "Node pod (a sealed housing for the node)"], ["pole", "Painter pole"], ["grip", "Hand grip"], ["tripod", "Camera tripod"], ["none", "No mount"]];
   const SH = () => A.printShared;
   /* The same choices as a Yagi's 3D print tab, kept in the same place (A.printShared), so they carry over between the two. */
   function optionsHtml() {
@@ -233,18 +223,19 @@
           <div class="field-grid">
             <div class="field"><label for="tb-p-mount">Mount</label><select class="sel" id="tb-p-mount">${MOUNTS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>
             <div class="field"><label for="tb-p-nut">Nuts in the hub's tail</label><select class="sel" id="tb-p-nut">${Object.keys(P.NUTS).map((k) => `<option value="${k}">${esc(P.NUTS[k].name)}</option>`).join("")}</select></div>
-            <div class="field"><label for="tb-p-fit">Rod holes over the rod, mm ${A.help("printfit")}</label><input class="num" id="tb-p-fit" inputmode="decimal"></div>
+            <div class="field"><label for="tb-p-fit">Rod holes, mm wider than the rod ${A.help("printfit")}</label><input class="num" id="tb-p-fit" inputmode="decimal"></div>
             <div class="field"><label for="tb-p-shrink">Shrinkage</label><select class="sel" id="tb-p-shrink"><option value="slicer">My slicer handles it</option><option value="bar">Scale from a test bar</option></select></div>
             <div class="field" id="tb-p-bar-wrap"><label for="tb-p-bar">Test bar measures, mm</label><input class="num" id="tb-p-bar" inputmode="decimal"></div>
           </div>
           <p class="note" id="tb-p-mastnote"></p>
+          ${SH().podFields("tb-p")}
           <div class="stack">
             ${box("gauge", "Rod-cutting gauge on the hub, with a mark for every rod, the arms' too: on its top, or in its bottom face where its top bends (180, 150 and 75 degrees)", "printgauge")}
             ${box("notches", "Check notches on top of the hub, 100 mm apart", "printcheck")}
             ${box("label", "Up arrows on the sides of the hub and the arms, and TOP on their tops")}
             ${box("lengths", "Each rod's length on the side, beside its hole, on the hub and the arms")}
             ${box("brand", "Yagi Studio's bee and name on the hub's side")}
-            <div class="field"><label for="tb-p-text">Your own text on the arms' side ${A.help("boomtext")}</label><input class="txt-in" id="tb-p-text" maxlength="60" placeholder="Name, call sign, phone number, club…" autocomplete="off"></div>
+            <div class="field"><label for="tb-p-text">Your own text on the arms' side ${A.help("boomtext")}</label><input class="txt-in" id="tb-p-text" maxlength="40" placeholder="Name, call sign, phone number, club…" autocomplete="off"></div>
             ${box("screws", "Holes for M3 screws to hold the rods", "printscrews")}
             <div class="field-grid" id="tb-p-pilot-wrap"><div class="field"><label for="tb-p-pilot">Screw holes, mm</label><select class="sel" id="tb-p-pilot">${P.SCREW.pilots.map((v) => `<option value="${v}">${v.toFixed(1)}</option>`).join("")}</select></div></div>
           </div>`;
@@ -256,15 +247,16 @@
           <div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not printed yet. Check the fit with one arm and the hub before printing the rest.</span></div>
           <div>${SH().bedFields("tb-p")}</div>
           ${optionsHtml()}
-          <div class="row"><button class="btn primary" id="tb-p-run">Make the parts</button><span class="note" id="tb-p-state"></span></div>
           <p class="note">The hub is a Yagi boom along the line between the arms, so the mount for its tail is the same as for any Yagi Studio boom. Each arm slides onto a tongue on the hub with the fork of Yagi Studio's tested boom joint, and two M3 bolts. The arms are made as a boom's front piece is, so they have the same screws, lengths and writing; Yagi Studio's bee and name go on the hub, your text on the arms. The driven element's halves have no screws: the arms' stubs cover the hub's sides there.</p>
           <div id="tb-p-warn" class="stack"></div>
+          <div class="sep"></div>
+          <p class="note" id="tb-p-status" role="status"></p>
           <div id="tb-p-files" class="stack"></div></div></div>
-        <div class="card"><div class="head"><h2 id="tb-p-title">Preview</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="tb-p-view" aria-label="The part. Drag to turn, scroll to zoom."></canvas></div><p class="note">Drag to turn, scroll to zoom, double-click for the whole part.</p></div></div>
+        ${A.partsCard("tb-p")}
       </div></div>`;
-      const PR = SH().PRINT, changed = () => { syncOptions(); stale(); };
-      $("#tb-p-run").onclick = run;
+      const PR = SH().PRINT, changed = () => { syncOptions(); panel.refresh(); };
       $("#tb-p-mount").onchange = (e) => { PR.mount = e.target.value; changed(); };
+      SH().bindPod("tb-p", changed);
       $("#tb-p-nut").onchange = (e) => { PR.nut = e.target.value; changed(); };
       A.bindNum($("#tb-p-fit"), { get: () => PR.fit, min: -0.3, max: 1, decimals: 2, set: (v) => { PR.fit = v; changed(); } });
       A.bindNum($("#tb-p-bar"), { get: () => (A.storage.read().guide || {}).measured || NaN, min: 0, max: 200, decimals: 2, parse: (t) => (t.trim() === "" ? 0 : A.parseLen(t)), set: (v) => { SH().saveGuide({ measured: v > 0 ? v : null }); changed(); } });
@@ -275,22 +267,16 @@
       $("#tb-p-text").onchange = (e) => { S.design.boomText = e.target.value.trim(); A.commit(); changed(); };
       $("#tb-p-pilot").onchange = (e) => { PR.pilot = +e.target.value; changed(); };
       SH().bindBed("tb-p", changed);
-      const c = $("#tb-p-view");
-      let drag = null;
-      c.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, yaw, pitch]; c.setPointerCapture(e.pointerId); });
-      c.addEventListener("pointermove", (e) => { if (!drag) return; yaw = drag[2] + (e.clientX - drag[0]) * 0.01; pitch = Math.max(-1.5, Math.min(1.5, drag[3] + (e.clientY - drag[1]) * 0.01)); drawPart(); });
-      c.addEventListener("pointerup", () => { drag = null; });
-      zoom = A.zoomView(c, drawPart, () => printed && printed.R.parts[shown]);
-      c.style.touchAction = "none";
     },
-    show() { syncOptions(); stale(); drawPart(); },
-    refreshDesign() { this.show(); }, refreshResults() {}, retheme() { drawPart(); },
+    show() { syncOptions(); panel.refresh(); },
+    refreshDesign() { this.show(); }, refreshResults() {}, retheme() { panel.retheme(); },
   };
   /* The controls from the shared settings, which the Yagi's tab may have changed. */
   function syncOptions() {
     if (!$("#tb-p-mount")) return;
     const PR = SH().PRINT, d = S.design;
     if (!MOUNTS.some(([k]) => k === PR.mount)) PR.mount = "mast";
+    SH().syncPod("tb-p");
     $("#tb-p-mount").value = PR.mount; $("#tb-p-nut").value = PR.nut; $("#tb-p-shrink").value = PR.useBar ? "bar" : "slicer";
     $("#tb-p-bar-wrap").hidden = !PR.useBar;
     ["gauge", "notches", "label", "brand", "lengths"].forEach((k) => { $(`#tb-p-${k}`).checked = !!PR[k]; });
@@ -300,62 +286,15 @@
     $("#tb-p-corner").checked = SH().bedNow().corner;
     mastNote();
   }
-  /* Files made from other choices are out of date. */
-  function stale() { if (printed && printed.key !== keyOf()) { printed = null; $("#tb-p-files").innerHTML = ""; $("#tb-p-warn").innerHTML = ""; $("#tb-p-state").textContent = "Your choices changed: make the parts again."; drawPart(); } }
   /* the mast is part of this antenna: only the mast clamp puts it where the model has it */
   function mastNote() {
     const el = $("#tb-p-mastnote");
     if (!el) return;
     const d = S.design, p = (TB().PRESETS[d.twobeam.angle] || {})[d.twobeam.version] || {}, m = SH().PRINT.mount;
     el.textContent = m === "mast"
-      ? `As modelled: the clamp holds a metal mast ${fmt(d.mast.behind, 0)} mm behind the corner, and the mast is part of the antenna (it reflects).`
-      : `Not modelled: with this mount there's no metal mast behind the corner where the model has one. With no mast at all this version gives about ${fmt(p.noMast, 1)} dBd toward each arm, against ${fmt(p.worst, 1)} on the mast. Set the Design tab's mast to match what you'll have.`;
+      ? `As modeled: the clamp holds a metal mast ${fmt(d.mast.behind, 0)} mm behind the corner, and the mast is part of the antenna (it reflects).`
+      : `Not modeled: with this mount there's no metal mast behind the corner where the model has one. With no mast at all this version gives about ${fmt(p.noMast, 1)} dBd toward each arm, against ${fmt(p.worst, 1)} on the mast. Set the Design tab's mast to match what you'll have.`;
   }
   const options = () => Object.assign(SH().printOptions(), { mount: SH().PRINT.mount });
-  const keyOf = () => JSON.stringify([S.design.elements, S.design.mast, S.design.hairpin, options()]);
-  async function run() {
-    const st = $("#tb-p-state");
-    st.textContent = "Making the parts…";
-    $("#tb-p-warn").innerHTML = "";
-    try {
-      const wasm = await YS.loadManifold();
-      const R = YS.TWOBEAM_PARTS.build(wasm, S.design, options());
-      printed = { R, key: keyOf() }; shown = 0;
-      const safe = S.design.name.replace(/[^\w-]+/g, "_");
-      $("#tb-p-warn").innerHTML = (R.warnings || []).map((w) => `<p class="note"><span class="pill warn">Note</span> ${esc(w)}</p>`).join("");
-      $("#tb-p-files").innerHTML = R.parts.map((p, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(p.name)}</button><span class="note">${p.size.map((v) => v.toFixed(0)).join(" × ")} mm${p.placing ? " · " + esc(p.placing) : ""}</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
-        + `<div class="row"><button class="btn" id="tb-p-notes">Build notes</button>${A.binaryOK() ? '<button class="btn" id="tb-p-3mf">One 3MF, every part</button>' : ""}${A.stepOK() ? '<button class="btn" id="tb-p-step">STEP files, to edit</button>' : ""}</div>`;
-      $$("[data-show]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { shown = +x.dataset.show; drawPart(); }; });
-      $$("[data-dl]", $("#tb-p-files")).forEach((x) => { x.onclick = () => { const p = R.parts[+x.dataset.dl]; A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl"); }; });
-      if ($("#tb-p-step")) $("#tb-p-step").onclick = () => A.stepFiles((mf, K) => YS.TWOBEAM_PARTS.build(mf, S.design, Object.assign(options(), { stepKit: K })), safe);
-      if ($("#tb-p-3mf")) $("#tb-p-3mf").onclick = async () => A.download(`${safe}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
-      $("#tb-p-notes").onclick = () => A.download(`${safe}_build_notes.txt`, YS.TWOBEAM_PARTS.notes(S.design, R), "text/plain");
-      st.textContent = `${R.parts.length} files.`;
-      drawPart();
-    } catch (e) { st.textContent = "Couldn't make the parts: " + e.message; }
-  }
-  let zoom = null;      // the preview's zoom, from A.zoomView
-  function drawPart() {
-    const c = $("#tb-p-view");
-    if (!c) return;
-    const box = c.parentElement.getBoundingClientRect(), dpr = root.devicePixelRatio || 1, W = Math.max(40, box.width), H = Math.max(40, box.height);
-    c.width = W * dpr; c.height = H * dpr;
-    const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const p = printed && printed.R.parts[shown];
-    $("#tb-p-title").textContent = p ? p.name : "Preview";
-    if (!p) return;
-    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), ctr = p.size.map((v) => v / 2);
-    const view = (v) => { const x = v[0] - ctr[0], y = v[1] - ctr[1], z = v[2] - ctr[2], a = x * cy - y * sy, b = x * sy + y * cy; return [a, b * sp + z * cp, -b * cp + z * sp]; };
-    if (zoom) zoom.check();
-    const Z = zoom || { z: 1, ox: 0, oy: 0 }, k = Z.z * 0.94 * Math.min(W, H) / (Math.hypot(...p.size) || 1);
-    p.mesh.t.map((t) => {
-      const q = t.map(view), u = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], w = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
-      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
-      return { q, depth: (q[0][2] + q[1][2] + q[2][2]) / 3, front: n[2] / l, light: (n[0] * -0.35 + n[1] * 0.55 + n[2] * 0.76) / l };
-    }).filter((t) => t.front > 0).sort((a, b) => a.depth - b.depth).forEach((t) => {
-      const v = Math.round(90 + 130 * Math.max(0, t.light));
-      g.fillStyle = `rgb(${v},${Math.round(v * 0.86)},${Math.round(v * 0.55)})`;
-      g.beginPath(); t.q.forEach((q, i) => (i ? g.lineTo : g.moveTo).call(g, W / 2 + Z.ox + q[0] * k, H / 2 + Z.oy - q[1] * k)); g.closePath(); g.fill();
-    });
-  }
+  const panel = A.partsPanel({ id: "tb-p", options, onMade: (made) => SH().podMade("tb-p", made), key: () => A.designKey() + JSON.stringify(options()), step: (mf, K) => YS.TWOBEAM_PARTS.build(mf, S.design, Object.assign(options(), { stepKit: K })) });
 })(typeof globalThis !== "undefined" ? globalThis : this);

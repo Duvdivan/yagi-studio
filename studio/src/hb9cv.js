@@ -8,12 +8,12 @@
  *
  * Measured first (2026-12-11, nec2++ and then this app's solver): the line has to be low impedance, about 50 to 60 ohm. A
  * two-wire line in air (200 to 300 ohm, as the classic drawings show) gave about 4 dBi and 6 dB F/B, a 50 ohm line about 6.5 dBi
- * and 15 to 25 dB. So the line is a short piece of RG178 (the owner has it), crossed: its centre conductor to the front rod's
+ * and 15 to 25 dB. So the line is a short piece of RG178 (the owner has it), crossed: its center conductor to the front rod's
  * upper half and the rear rod's LOWER half, its braid to the other two. Tuned so, the feed comes out near 50 ohm with no match.
  *
  * The model: crooked.js's phasing (design.phasing): each rod solved fed alone gives the antenna's 2 x 2 admittance matrix, and
  * the line's equations (ideal coax, its loss included) join them. Checked against nec2++'s TL card on thin wire by
- * tests/hb9cv.js. Not modelled: current on the line's braid outside, the coax's leads in the gaps, the boom's plastic.
+ * tests/hb9cv.js. Not modeled: current on the line's braid outside, the coax's leads in the gaps, the boom's plastic.
  *
  * The owner's choices (2026-12-11): include it, though it gains no more than the Moxon; on the tested Yagi boom, both rods
  * through it as a Yagi's driven element is (two halves into a solder window), the line inside the boom from window to window.
@@ -32,7 +32,7 @@
   const GAP = 3;                                // mm: each rod's gap
   const MAST = { top: 100, length: 1900 };      // mm: the mast's top above the boom, its length (as the Moxon's)
   /* The rods' lengths, their spacing and the line's length gap to gap, mm, and what they give (written by tests/hb9cv_presets.js). */
-  const PRESETS = /*PRESETS*/{"std":{"Lr":189,"Lf":148.8,"s":35.8,"line":48.4,"gain":6.24,"fb":16,"swrBand":1.26,"swr15":[895,925],"noMast":{"gain":6.36,"fb":15.7,"swrBand":1.25},"worstGain":6.24,"worstFb":15.4,"worstSwr":1.39}}/*END*/;
+  const PRESETS = /*PRESETS*/{"std":{"Lr":189,"Lf":148.8,"s":35.8,"line":48.4,"gain":6.24,"fb":16.3,"swrBand":1.25,"swr15":[895,923],"noMast":{"gain":6.35,"fb":15.7,"swrBand":1.25},"worstGain":6.23,"worstFb":15.7,"worstSwr":1.39}}/*END*/;
 
   const isHb9cv = (d) => !!d && d.kind === "hb9cv";
 
@@ -65,7 +65,7 @@
     const s = { f0: design.f0, feed: 1, gap: design.gap, z0: design.z0, material: design.material, endCap: design.endCap,
       elements: els.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material || ROD.material })),
       phasing: { to: 0, z0: LINE.z0, vf: LINE.vf, loss: LINE.loss, length: design.hb9cv.line, crossed: true },
-      feedWire: 0, coil: 0, hairpin: null, seriesC: 0, seriesStub: null, boomFace: 0 };
+      feedWire: 0, coil: 0, hairpin: design.hairpin || null, seriesC: design.seriesC || 0, seriesStub: null, boomFace: 0 };
     if (design.mast && design.mast.on && design.mast.d > 0) {
       const len = design.mast.length || MAST.length;
       s.extra = [{ x: els[0].x - design.mast.behind, y: 0, L: len, d: design.mast.d, material: "steel", crook: { shift: MAST.top - len / 2 } }];

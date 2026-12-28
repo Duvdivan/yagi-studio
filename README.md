@@ -1,10 +1,22 @@
 # Yagi Studio
 
-A Yagi antenna simulator and tuning assistant that runs entirely on your device. Design a beam, optimize it, see what build errors will do to it, get a cut list and a printable cutting guide, and, once it's built, work out from your VNA readings what to change. It can count the feed coax too, whose shield acts as one more rod: how it's laid changes the SWR, and the Tune tab compares ways to lay it (an estimate, not yet checked on a real antenna). It also designs, as experimental, vertical antennas for all-round coverage: a matched dipole on an arm from the mast, a sleeve dipole, and a collinear of two or three sections; and a two-beam Yagi, two beams from one node 180, 150, 120, 90 or 75 degrees apart, to link two places, its hub and arms printable, tuned with the mast it stands on in the model; a Moxon rectangle, a small two-element beam of 1/8 in brass rod or copper wire with no match needed, with a bending jig and gauge to print; a corner reflector, a dipole before two walls of brass rods in printed rails; a loop Yagi of two to eight square copper loops on a printed boom; a biquad, two copper diamonds before a flat reflector of rods; and an HB9CV, two straight rods both fed through a short crossed piece of coax. These are designed and checked on the computer, but none has been built yet, so New design asks you to say you understand that before it opens one, and an Experimental badge shows on every tab while one is open. The node pod and the PVC pipe over a vertical are marked experimental on the 3D print tab too.
+A Yagi antenna simulator and tuning assistant that runs entirely on your device. Design a beam, improve it, see what build errors would do to it, and get a cut list, printable parts and a cutting guide. Once it's built, work out from your VNA readings what to change. It can count the feed coax too, whose shield acts as one more rod, and compare ways to lay it (an estimate, not yet checked on a real antenna).
+
+It has other kinds of antenna too, marked **experimental**: designed and checked on the computer, but not built yet.
+
+- **Vertical antennas** for all-round coverage: a matched dipole on an arm from the mast, a sleeve dipole, and a collinear of two or three sections.
+- **A two-beam Yagi** to link two places from one node: two beams 180, 150, 120, 90 or 75 degrees apart, tuned with the mast it stands on in the model.
+- **A Moxon**, a small two-element beam of 1/8 in brass rod or copper wire that needs no match, with a bending jig and gauge to print.
+- **A corner reflector**, a dipole in front of two walls of brass rods in printed rails.
+- **A loop Yagi** of two to eight square copper loops on a printed boom.
+- **A biquad**, two copper diamonds in front of a flat reflector of rods.
+- **An HB9CV**, two straight rods, both fed through a short crossed piece of coax.
+
+New design asks you to say you understand that before it opens one, and an Experimental badge shows on every tab while one is open. On the 3D print tab, the PVC pipe over a vertical is marked experimental too. Build check and Tune handle all of them.
 
 It has presets for MeshCore and Meshtastic networks, and works at any frequency you type in.
 
-**Quick Build**, the first tab, is for building an antenna that's known to work rather than designing one: two Yagis for MeshCore US that have been printed, built and swept, with every step from the parts to an optional tune, and the files to print.
+**Quick Build**, the first tab, is for building an antenna that's known to work rather than designing one: two Yagis for MeshCore US that have been printed, built and swept, with every step from the parts to an optional tune, and the files to print. A sealed housing for the node, which takes either one's boom, is there too: the **node pod**, built and up on a pole.
 
 **Open it: <https://duvdivan.github.io/yagi-studio/>**
 
@@ -30,7 +42,7 @@ There's also an Android app, the same Yagi Studio packaged for phones and tablet
 
 ## What to know first
 
-- **Trust a VNA over any model.** The solver matches other references closely, but it hasn't been proven against built hardware. The one antenna measured so far has its best match about 9 MHz above the prediction, and the cause isn't known yet. "How far to trust it" in the app has the details.
+- **Trust a VNA over any model.** The solver matches other references closely, but it hasn't been proven against built hardware. On the three antennas measured closely so far, the best match came out about 4 to 9 MHz above the prediction, and the cause isn't known yet. "How far to trust it" in the app has the details.
 - **Testing:** it has run in desktop Chrome and in Safari's engine on a PC. It's new on real iPhones and iPads, so please report what doesn't work in this repository's Issues.
 - **NanoVNA:** Connect NanoVNA works over USB in the Android app, where it's been used with a real NanoVNA-H, and in desktop Chrome and Edge, where it hasn't been tried with a real NanoVNA yet. iPhones and iPads don't allow it, so save a `.s1p` file and load that.
 - **Power limits** shown in the app are a rough guide, not legal advice. Check your local rules.
@@ -41,11 +53,16 @@ If you put an antenna on a roof or mast, keep it well clear of power lines all t
 
 It's all in [`studio/`](studio/): `python studio/build.py` rebuilds this page from it, and [`studio/README.md`](studio/README.md) covers the solver, how it was checked and how to run the tests. The Android app is in [`studio/android/`](studio/android/).
 
-## The 3D print tab: boom and mast clamp tested, other mounts not yet
+## The 3D print tab: boom, mast clamp and node pod tested, other mounts not yet
 
-The app makes printable files for a design's boom and mount. A boom from it has been printed in ASA, built into a working antenna and tuned, and so have two of the 8 dBd DuvYagi, which is a preset. So has the mast clamp, with the boom's tail that goes in it: captive M3 nuts in the tail (thin square, standard square or hex). Since December 23, 2026 the coax stays inside the boom past the reflector's middle, where it hardly affects the antenna, and comes out of the boom's side ahead of the mount, with the rods 10 mm further from the mount to make room; that hasn't been printed yet. The clamp the app gives you is that printed clamp itself, unchanged, for any design with the standard boom (rods up to 3.2 mm) and its rods vertical: every such boom ends in the same 38.3 mm tail. For rods horizontal or a bigger boom, the app makes one in the same shape, which hasn't been printed. It prints on a keel under its block, tilted 45 degrees with the socket pointing up, in ASA with 5 walls and 40-50% gyroid infill, and needs no supports. The other mounts (painter pole arm, hand grip and tripod mount) haven't been printed yet, so test-fit one before you rely on it.
+The app makes printable files for a design's boom and mount.
 
-The node pod (Mount: Node pod) is a sealed, upright housing for a Heltec V4 node and its battery, with the boom's socket on its front, so the antenna and the node go up the mast as one. Its toggles choose the battery (a pouch cell, two 18650s or one 26650), its top (ready for a solar roof, sealed, or an SMA or N antenna on a screw-in insert), its back (a spine for two hose clamps, or a pad for a tripod and painter pole block, a wall plate or a magnet plate), its two ports (PG7 or PG9 glands, a breather), and its hex lace and marks. A magnet base, a ring on a round skirt standing on three rubber-coated magnets, stands it on a flat steel top, such as an HVAC unit's. An earlier version of its body, ring and finial has been printed and fits together; this version and its other parts haven't been printed. Its body prints on a brim.
+- **The boom: printed and tested.** Booms from it, printed in ASA, have been built into working antennas, the 10 dBd and 8 dBd DuvYagi presets among them.
+- **The mast clamp: printed and tested**, with the boom's tail that goes in it and its captive M3 nuts (hex, standard square or thin square). For any design with the standard boom (rods up to 3.2 mm) and its rods vertical, the app gives you that same clamp, its socket cut to your boom's tail. For horizontal rods or a bigger boom it makes one in the same shape, which hasn't been printed. It prints on a keel under its block, the socket pointing up at 45 degrees, in ASA with 5 walls, 40-50% gyroid infill and a brim, and needs no supports.
+- **The coax's way out: printed, and a cable goes through it well.** Since December 23, 2026 the coax stays inside the boom past the reflector's middle, where it hardly affects the antenna, and comes out of the boom's side ahead of the mount. The rods stand 10 mm further from the mount to make room.
+- **The other mounts: not printed yet.** Test-fit the painter pole arm, hand grip or tripod mount before you rely on it.
+
+The **node pod** (Mount: Node pod) is a sealed, upright housing for a node and its battery, with the boom's socket on its front, so the antenna and the node go up the mast as one. One has been printed in ASA, built and put up on a pole: a pouch cell, a Heltec V4, a PeakMesh Pro charger and a 7 W solar panel on its top. Quick Build makes that one, step by step. The 3D print tab lets you choose the rest: the board (Heltec, Seeed XIAO or RAK WisBlock), the battery (a pouch, 18650s, 21700s or a 26650), the inside width or the least that fits, a power button, the glands, breather and antenna connector in its base, its top (a solar panel's swivel, a solar roof, sealed, or an SMA or N antenna on a screw-in insert), and its back (a spine for two hose clamps, or a pad for a tripod, a painter pole, a wall or magnets). It says how big it comes out, and in plain words what doesn't fit together. Most of those choices are checked on the computer but haven't been printed yet, so print the core first and try your parts in it.
 
 ## License
 
@@ -53,4 +70,4 @@ Copyright (C) 2026 Duvdivan.
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE).
 
-The fonts in `fonts/` are under the SIL Open Font License, with their licences beside them. The Gradle wrapper in `studio/android/gradle/` is under the Apache License 2.0, and so is Manifold, the geometry library behind the 3D print tab, in `studio/src/vendor/` with its licence.
+The fonts in `fonts/` are under the SIL Open Font License, with their licenses beside them. The Gradle wrapper in `studio/android/gradle/` is under the Apache License 2.0, and so is Manifold, the geometry library behind the 3D print tab, in `studio/src/vendor/` with its license.

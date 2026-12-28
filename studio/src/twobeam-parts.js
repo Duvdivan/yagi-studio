@@ -91,7 +91,7 @@
   function armPlan(design, plan) {
     const T = YS.twobeam.angleOf(design), h = T / 2 * Math.PI / 180, JT = J0(), J = JN().y(W);
     const driven = plan.rods.find((r) => r.driven), xd = driven.x;
-    const rods = design.elements.filter((e) => e.role[0] === "A").map((e) => ({ r: Math.hypot(e.x, e.y), d: e.d, L: e.L, role: e.role, hole: e.d + FIT })).sort((a, b) => a.r - b.r);
+    const rods = design.elements.filter((e) => e.role[0] === "A").map((e) => ({ r: Math.hypot(e.x, e.y), d: e.d, L: e.L, role: e.role, hole: e.d + (plan.o && plan.o.fit !== undefined ? plan.o.fit : FIT) })).sort((a, b) => a.r - b.r);
     // the tongue's tip at design.jointAt (jointFor chooses it: as close to the hub as fits), or as far out as it goes, where the
     // first director sits just past the fork's crotch, in its solid body
     const first = rods[0], far = first.r - first.hole / 2 - JT.tipClear - JT.crotch, t = design.jointAt != null ? Math.min(design.jointAt, far) : far;
@@ -374,6 +374,10 @@
     // ahead it's only cut back to the arm's front face), so the fork's tips stay clear of that corner too: at 90 degrees, letting
     // them in to the nose's V had them 100 mm3 into the hub (the owner's catch, 2026-11-30); with a fillet there, 3 mm, else 1
     const need = Math.max(back + 3, back + chamferOf(h, W).t2 + 2, front + (ahead ? 3 : 1));
+    // As close as the first directors let it stand, the fork may have less room than that and still go together; with none, it's
+    // refused (at 180 degrees from about 930 MHz, at 90 from 1,050), where it used to come out with the arms cut into the hub.
+    const least = Math.max(back, back + chamferOf(h, W).t2, front) + 0.3, short = least - at(far).tips;
+    if (short > 0) throw new Error(`This two-beam Yagi is too small for its printed hub: the first directors stand ${short.toFixed(1)} mm too close to the corner for the arms' joints. A lower frequency has the room.`);
     const fits = [];
     for (let t = far; t > 0; t -= 1) {
       let A;
@@ -456,6 +460,16 @@
     return R;
   }
 
+  /**
+   * One arm's screws and its joint's bolts and nuts, as parts.js fastenersOf gives a boom's, with x from the driven element along the
+   * arm: for the notes, and for the whole antenna's picture (hardware.js).
+   */
+  function armFasteners(R) {
+    const A = R.arms, T = R.plan.taper;
+    const rods = A.rods.map((r, i) => ({ x: r.r, d: r.d, L: r.L, name: "D" + (i + 1), driven: false, split: false, hole: r.hole }));
+    return YS.PARTS.fastenersOf([{ x0: A.tips, x1: A.end, prev: { t: A.t, bolts: A.bolts }, next: null }], rods, R.plan.sizes, T, R.plan.o);
+  }
+
   /** Notes to keep with the files. */
   function notes(design, R) {
     const A = R.arms, T = YS.twobeam.angleOf(design), L = [];
@@ -465,19 +479,20 @@
     const JT = J0(), grip = 2 * A.J.thick - JT.bolt.headDepth - JT.bolt.nutDepth + JT.bolt.nut, bolt = [20, 25, 30, 35, 40, 50].find((n) => n >= grip) || Math.ceil(grip);
     L.push("", "Hardware:", `- 4 x M3 x ${bolt} socket head bolts with nuts: two across each arm's fork and the hub's tongue, as on Yagi Studio's booms; the heads in one prong's recesses, the nuts in the other's.`);
     if (R.plan.o.screws) {
-      const ds = R.plan.drivenScrews;
-      L.push(`- ${6 + R.hub.elements.length - 1} x M3 x 8 screws holding the rods, one in each rod's middle from the side.` + (ds
+      const ds = R.plan.drivenScrews, P = YS.PARTS, arm = armFasteners(R);
+      const holds = P.rodScrewList(P.fastenersOf(R.plan.sections, R.plan.rods, R.plan.sizes, R.plan.taper, R.plan.o).concat(arm, arm));
+      L.push(`- ${holds.text} screws holding the rods, one in each rod's middle from the side.` + (ds
         ? ` And for the driven element's two halves, one each, above and below the window, going in at a slant through the corner between arm A's stub and the hub's back, aimed at the rod: ${ds.each.slice().reverse().map((e) => `M3 x ${e.screw} for the ${e.z > 0 ? "upper" : "lower"} one (its hole starts ${e.face.toFixed(1)} mm from the rod's middle)`).join(", ")}.`
         : " The driven element's halves have none (no room for them here), so the silicone in the window holds them."));
     }
     L.push("", "Assembly:",
       `1. Thread the coax ${R.plan && R.plan.sizes.tunnel && R.plan.sizes.tunnel.level ? "in at the opening in the hub's side near its tail and through" : "up through the tunnel in the hub's bottom face"} into the window, then solder it and the hairpin (if any) to the driven element's halves; reach in through the slot at the back. Sweep and trim, then press the window's cap${R.caps && R.caps.length > 1 ? "s" : ""} in on neutral cure silicone and seal round the coax where it comes out.`,
       `2. Slide each arm's fork onto its tongue on the hub until the V seats, and bolt it. The arms point ${T} degrees apart.`,
-      "3. Push the rods through and centre them, as on the DuvYagi. Arm A's and arm B's rods are cut to the same lengths.",
+      "3. Push the rods through and center them, the same length sticking out each side. Arm A's and arm B's rods are cut to the same lengths.",
       "4. Mount the hub's tail as any Yagi Studio boom's: the mast clamp holds the mast where the model has it.");
     L.push("", `Each arm's joint: the tongue's tip ${A.t.toFixed(0)} mm out from the driven element, the fork's tips ${A.tips.toFixed(0)} mm out.`);
     return L.join("\n");
   }
 
-  YS.TWOBEAM_PARTS = { hubDesign, armPlan, build, notes, W, H };
+  YS.TWOBEAM_PARTS = { armFasteners, hubDesign, armPlan, build, notes, W, H };
 })(typeof self !== "undefined" ? self : globalThis);

@@ -11,7 +11,8 @@ const { chromium, webkit, devices } = require("playwright-core");
 let bad = 0; const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "FAIL"}  ${n}${d !== undefined ? ": " + d : ""}`); };
 (async () => {
   for (const w of ["chrome", "webkit"]) {
-    const b = w === "webkit" ? await webkit.launch() : await chromium.launch({ channel: "chrome", headless: true });
+    const b = w === "webkit" ? await webkit.launch().catch(() => null) : await chromium.launch({ channel: "chrome", headless: true });
+    if (!b) { console.log("skip  webkit: it isn't installed here"); continue; }
     const ctx = await b.newContext(w === "webkit" ? { ...devices["iPhone 13"] } : { ...devices["Pixel 7"] }), p = await ctx.newPage();
     const errs = []; p.on("pageerror", (e) => errs.push(e.message));
     await p.goto("file:///" + require("path").join(__dirname, "..", "dist", "yagi-studio.html").split(require("path").sep).join("/")); await p.waitForTimeout(1500); await p.click("#w-studio").catch(() => {}); await p.click("#radio-later").catch(() => {});

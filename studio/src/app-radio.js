@@ -8,6 +8,8 @@
   const { $, $$, esc, fmt } = A;
   const R = YS.RADIO;
   const USES = { meshcore: "MeshCore", meshtastic: "Meshtastic", other: "Your own settings" };
+  /** Whose settings these are, and which: [MeshCore, USA], or [Your own settings] alone. */
+  const whose = (r) => { const use = USES[r.use] || USES.other, name = r.community && r.name ? `${r.community}, ${r.name}` : r.community || r.title; return name && name !== use ? [use, name] : [use]; };
   const DEFAULT_TX = 22;          // dBm: what most LoRa nodes send at full power
   const ALREADY_THERE = 1e-4;     // a move in frequency smaller than this share doesn't need new rods
   let cardKey = "";
@@ -88,7 +90,7 @@
         <h3>In the MeshCore app</h3>
         ${R.MESHCORE.map((e, i) => row(e, i, "app")).join("")}
       </div>
-      <p class="note" style="margin-top:8px">The app's list changes now and then, as of November 2026 here. If yours differs, use Something else.</p>
+      <p class="note" style="margin-top:8px">This is the MeshCore app's list as of November 2026. If yours differs, go Back and use Something else.</p>
       <div class="row" style="justify-content:flex-end">${backButton}</div>`;
     $("#radio-back", back).onclick = () => stepUse(back, close);
     $("#radio-search", back).oninput = (e) => {
@@ -158,7 +160,7 @@
     $("#radio-lora", back).onchange = (e) => { $("#radio-lora-fields", back).hidden = !e.target.checked; };
     $("#radio-back", back).onclick = () => stepUse(back, close);
     $("#radio-next", back).onclick = () => {
-      const f = +$("#radio-f", back).value;
+      const f = A.parseLen($("#radio-f", back).value);
       if (!(f >= 1 && f <= 30000)) { $("#radio-other-err", back).textContent = "Enter a frequency in MHz, such as 146.52 or 910.525."; return; }
       const r = { use: "other", title: "Your own settings", f };
       if ($("#radio-lora", back).checked) Object.assign(r, { bw: +$("#radio-bw", back).value, sf: +$("#radio-sf", back).value, cr: +$("#radio-cr", back).value });
@@ -205,22 +207,22 @@
     const box = $("#radio-card");
     if (!box) return;
     const d = S.design, r = d.radio, key = JSON.stringify([r, d.f0]);
-    if (key === cardKey && box.childElementCount) { updateLink(); return; }
+    if (key === cardKey && box.childElementCount) { const tx = $("#radio-tx"); if (tx) tx._refresh(); updateLink(); return; }
     cardKey = key;
     if (!r) {
       box.innerHTML = `<div class="radio-head"><span class="note">Pick your network, and the target follows.</span><button class="btn small" id="radio-pick">Choose a network</button></div>`;
     } else {
       const off = Math.abs(r.f - d.f0) > 0.0005;
-      const name = r.community && r.name ? `${r.community}, ${r.name}` : r.community || r.title;
+      const [use, name] = whose(r);
       box.innerHTML = `
-        <div class="radio-head"><span><b>${esc(USES[r.use])}</b> · ${esc(name)}</span><button class="btn small" id="radio-pick">Change</button></div>
-        <div class="mono-line">${esc(YS.describeRadio(r))}${r.slot ? ` / slot ${r.slot} of ${r.slots}` : ""}</div>
+        <div class="radio-head"><span><b>${esc(use)}</b>${name ? ` · ${esc(name)}` : ""}</span><button class="btn small" id="radio-pick">Change</button></div>
+        <div class="mono-line">${esc(YS.describeRadio(r))}${r.slot ? ` / slot ${esc(r.slot)} of ${esc(r.slots)}` : ""}</div>
         ${off ? `<p class="note"><span class="pill warn">Different target</span> You've set the target to ${fmt(d.f0, 3)} MHz, and this preset uses ${fmt(r.f, 3)} MHz. <button class="linkish" id="radio-back-to">Go back to it</button></p>` : ""}
-        <details class="radio-more" id="radio-more"><summary>What this means for your link ${A.help("radio")}</summary>
+        <details class="radio-more" id="radio-more"><summary>Your range, and the legal power limit ${A.help("radio")}</summary>
           <div class="field" style="margin:6px 0"><label for="radio-tx">Your node's power, dBm</label><input class="num" id="radio-tx" inputmode="decimal" style="max-width:110px"></div>
           <div id="radio-link" class="stack"></div>
         </details>`;
-      A.bindNum($("#radio-tx"), { get: () => (d.txDbm === undefined ? DEFAULT_TX : d.txDbm), min: -10, max: 40, decimals: 1, set: (v, c) => { S.design.txDbm = v; if (c) A.commit(); updateLink(); } });
+      A.bindNum($("#radio-tx"), { get: () => (S.design.txDbm === undefined ? DEFAULT_TX : S.design.txDbm), min: -10, max: 40, decimals: 1, set: (v, c) => { S.design.txDbm = v; if (c) A.commit(); updateLink(); } });
       const toPreset = $("#radio-back-to");
       if (toPreset) toPreset.onclick = () => apply(r, false);
     }
@@ -257,13 +259,13 @@
         ? `<p class="note"><span class="pill warn">Too much power</span> ${esc(b.rule.name)} allows ${b.limit} dBm ${unit}${b.rule.duty ? ` at ${b.rule.duty}% duty` : ""}. At ${fmt(tx, 1)} dBm this antenna is ${fmt(b.over, 1)} dB over, so set the node to ${fmt(b.maxTx, 1)} dBm or less.</p>`
         : `<p class="note"><span class="pill good">Within the limit</span> ${esc(b.rule.name)} allows ${b.limit} dBm ${unit}${b.rule.duty ? ` at ${b.rule.duty}% duty` : ""}. Up to ${fmt(b.maxTx, 1)} dBm is within it with this antenna.</p>`;
     } else if (r.powerLimit !== undefined) {
-      html += `<p class="note">Meshtastic limits this region to ${r.powerLimit} dBm from the radio, without counting the antenna's gain. Local rules may count it.</p>`;
+      html += `<p class="note">Meshtastic limits this region to ${esc(r.powerLimit)} dBm from the radio, without counting the antenna's gain. Local rules may count it.</p>`;
     }
     if (b.narrow) {
-      html += `<p class="note"><span class="pill warn">Under 500 kHz</span> FCC Part 15.247 asks at least 500 kHz of bandwidth from systems that don't hop frequencies. Whether that covers these nodes is debated, and the FCC hasn't said. Some networks have moved to 500 kHz because of it.</p>`;
+      html += `<p class="note"><span class="pill warn">Under 500 kHz</span> FCC Part 15.247 asks for at least 500 kHz of bandwidth from systems that don't hop frequencies. Whether that covers these nodes is debated, and the FCC hasn't said. Some networks have moved to 500 kHz because of it.</p>`;
     }
-    if (r.duty !== undefined && r.duty < 100 && !(b.rule && b.rule.duty)) html += `<p class="note">This region limits sending to ${r.duty}% of the time.</p>`;
-    html += `<p class="note">${r.bw ? `The signal is only ${r.bw} kHz wide, so the antenna sees it as one frequency. ` : ""}These figures are estimates and a rough guide to the rules, not legal advice. Check yours.</p>`;
+    if (r.duty !== undefined && r.duty < 100 && !(b.rule && b.rule.duty)) html += `<p class="note">This region limits sending to ${esc(r.duty)}% of the time.</p>`;
+    html += `<p class="note">${r.bw ? `The signal is only ${esc(r.bw)} kHz wide, so the antenna sees it as one frequency. ` : ""}These figures are estimates and a rough guide to the rules, not legal advice. Check yours.</p>`;
     box.innerHTML = html;
   }
 
@@ -271,9 +273,11 @@
   function sheetLine() {
     const r = S.design.radio;
     if (!r) return "";
-    const how = r.use === "meshtastic" ? `Set the region to ${esc(r.regionName)} and the preset to ${esc(r.name)}, with the frequency slot at ${r.slot === r.homeSlot ? "0 (the default)" : r.slot}.` : "Set these on your node.";
-    return `<p><b>Your radio.</b> ${esc(USES[r.use])}, ${esc(r.title)}: ${esc(YS.describeRadio(r))}. ${how}</p>`;
+    const how = r.use === "meshtastic" ? `Set the region to ${esc(r.regionName)} and the preset to ${esc(r.name)}, with the frequency slot at ${r.slot === r.homeSlot ? "0 (the default)" : esc(r.slot)}.` : "Set these on your node.";
+    const g = gainNow(), b = g === null ? null : YS.linkBudget(r, DEFAULT_TX, g);
+    const limit = b && b.rule ? ` With this antenna, keep the node to ${Math.floor(b.maxTx)} dBm or less to stay within ${esc(b.rule.name)}. That's a rough guide, so check your local rules.` : "";
+    return `<p><b>Your radio.</b> ${esc(whose(r).join(", "))}: ${esc(YS.describeRadio(r))}. ${how}${limit}</p>`;
   }
 
-  A.radio = { open, choose, renderCard, update: updateLink, sheetLine };
+  A.radio = { whose, open, choose, renderCard, update: updateLink, sheetLine };
 })(typeof globalThis !== "undefined" ? globalThis : this);

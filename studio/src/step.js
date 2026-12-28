@@ -12,6 +12,10 @@
  *   - shapes stored as triangles in the first place (the owner's mast clamp, the painter pole's thread).
  * Small hulls with few faces (a joint's fork, a tunnel's segment) are made as flat-faced solids directly.
  *
+ * OpenCascade's booleans can quietly lose part of a shape, and still call the result valid: a mast clamp for a taller tail came out
+ * with a seventh of its plastic, the wire Moxon's frame without its plate (found 2026-12-27). So every boolean's volume is checked
+ * against its Manifold twin's, done again another way if it's off, and made from the twin, as flat facets, if none comes out right.
+ *
  * Not offered as STEP: the node pod and the sleeve dipole, whose parts (threads, lace, the bee) are made by their own kit.
  * STEP files are full size: the printer's shrinkage scaling is left to the slicer.
  */
@@ -28,9 +32,13 @@
     mb: 6,                 // about what it downloads, compressed (brotli), in MB
   };
   const HULL_FLAT = 160;   // a hull of at most this many triangles is made as a flat-faced solid; bigger ones stay meshes until needed
-  const SEW_TOL = 1e-4;
+  const SEW_TOL = 1e-4;    // mm: how near two facets' edges must be to sew them together
   const HEAVY = 4000;      // a stored mesh of more triangles than this (the owner's clamp) keeps every part made with it in Manifold, sewn once
-                           // at the end: OpenCascade's booleans on its thousands of facets left the clamp not quite closed    // mm: how near two facets' edges must be to sew them together
+                           // at the end: OpenCascade's booleans on its thousands of facets left the clamp not quite closed
+  const FUZZ = [1e-5, 0, 1e-4, 1e-3];      // mm: how near counts as touching in a boolean, tried in turn until one comes out right
+  const NEAR = [2e-4, 0.02];               // how far a result's volume may be from its twin's besides its parts' own differences: a share of it, and mm3
+  const SMOOTH = [0, 0.002, 0.005, 0.01];  // mm: how much a mesh's slivers are smoothed away, tried in turn, before its triangles make a solid OpenCascade calls valid
+  const CRUMB = 2;                         // mm3: loose bits under this, which a cut can leave, are dropped, as parts.js drops them from the meshes
 
   /* ---------- loading the module ---------- */
 
@@ -87,7 +95,14 @@
     const { Manifold, CrossSection } = mf;
     const SEG = 48;
     const lazy = (f) => { let v; let done = false; return () => { if (!done) { v = f(); done = true; } return v; }; };
-    const node = (kind, s, m, heavy) => ({ kind, heavy: !!heavy, s: lazy(s), m: lazy(m), boundingBox() { return bbox(this); }, volume() { return volume(this); }, genus() { return 0; }, status() { return "NoError"; } });
+    // off: how far the true shape's volume is from its twin's, whose round faces have 48 flats
+    const node = (kind, s, m, heavy) => {
+      const nd = { kind, heavy: !!heavy, s: lazy(s), m: lazy(m), boundingBox() { return bbox(this); }, volume() { return volume(this); }, genus() { return 0; }, status() { return "NoError"; } };
+      nd.off = lazy(() => { if (kind === "mesh") return 0; try { return Math.abs(volOf(nd.s()) - nd.m().volume()); } catch (e) { return 0; } });
+      return nd;
+    };
+    const volOf = (s) => { const pr = new oc.GProp_GProps(); oc.BRepGProp.VolumeProperties(s, pr, false, false, false); return pr.Mass(); };
+    const valid = (s) => new oc.BRepCheck_Analyzer(s, true, false).IsValid();
     const P = (x, y, z) => new oc.gp_Pnt(x, y, z);
     const range = () => new oc.Message_ProgressRange();
 
@@ -111,17 +126,48 @@
     };
     const prismOf = (face, h) => new oc.BRepPrimAPI_MakePrism(face, new oc.gp_Vec(0, 0, h), false, true).Shape();
     const list = (a) => { const l = new oc.NCollection_List_TopoDS_Shape(); a.forEach((s) => l.Append(s)); return l; };
-    const boolOp = (Op, a, tools) => {
+    const boolOp = (Op, a, tools, fuzz) => {
       const op = new Op();
       op.SetArguments(list([a])); op.SetTools(list(tools));
-      op.SetFuzzyValue(1e-5);
+      op.SetFuzzyValue(fuzz === undefined ? FUZZ[0] : fuzz);
       op.Build(range());
       if (!op.IsDone()) throw new Error("OpenCascade couldn't combine two shapes here.");
       return op.Shape();
     };
+    /* A boolean whose volume is its twin's, or its twin as facets. from: the nodes it's made of, whose own differences are allowed for. */
+    const sound = (Op, a, tools, m, from) => {
+      let want;
+      try { want = m().volume(); } catch (e) { return boolOp(Op, a, tools); }      // a piece of something: it has no twin
+      const slack = from.reduce((t, n) => t + n.off(), 0) + NEAR[0] * want + NEAR[1];
+      const ways = FUZZ.map((z) => () => boolOp(Op, a, tools, z));
+      if (tools.length > 1) ways.splice(1, 0, () => tools.reduce((s, t) => boolOp(Op, s, [t]), a));      // one at a time
+      for (const way of ways) {
+        try { const s = way(); if (Math.abs(volOf(s) - want) <= slack) return s; } catch (e) { /* the next way */ }
+      }
+      return solidOfMesh(m());
+    };
     const unify = (s) => { const u = new oc.ShapeUpgrade_UnifySameDomain(s, true, true, false); u.Build(); return u.Shape(); };
-    // triangles as a solid: a face each, sewn, made solid, its flat neighbours merged
-    const solidOfMesh = (man, dbg) => {
+    /* Triangles as a solid, its flat neighbors merged. strict, for a finished part: the first smoothing that gives one OpenCascade
+       calls valid (a slow question of a clamp's 9,000 faces, so not asked of the bits on the way, whose booleans are checked anyway). A
+       mesh node's own solid is only asked for when it's a finished part, or one turned and moved into place, so it's strict there. */
+    const solidOfMesh = (man, dbg, strict) => {
+      if (dbg) return sewn(man, dbg);
+      const good = (s) => !strict || valid(s);
+      const want = man.volume();
+      let best = null;
+      for (const tol of SMOOTH) {
+        let whole;
+        try { whole = sewn(tol ? man.simplify(tol) : man, null, true); } catch (e) { continue; }
+        const near = (s) => Math.abs(volOf(s) - want) <= 1e-3 * Math.abs(want) + NEAR[1];
+        try { const u = unify(whole); if (near(u) && good(u)) return u; if (!best && near(u)) best = u; } catch (e) { /* as it was, then */ }
+        if (near(whole) && good(whole)) return whole;
+        if (!best) best = whole;
+      }
+      if (!best) throw new Error("OpenCascade couldn't make a solid of a shape here.");
+      return best;
+    };
+    // a face each, sewn, made solid, its flat neighbors merged unless plain
+    const sewn = (man, dbg, plain) => {
       const g = man.getMesh(), v = g.vertProperties, t = g.triVerts, n = g.numProp;
       const pt = (i) => P(v[i * n], v[i * n + 1], v[i * n + 2]);
       const sew = new oc.BRepBuilderAPI_Sewing(SEW_TOL, true, true, true, false);
@@ -146,6 +192,7 @@
       const pr = new oc.GProp_GProps(); oc.BRepGProp.VolumeProperties(solid, pr, false, false, false);
       if (pr.Mass() < 0) solid.Reverse();
       if (dbg) dbg.before = new oc.BRepCheck_Analyzer(solid, true, false).IsValid();
+      if (plain) return solid;
       const u = unify(solid);
       if (dbg) dbg.after = new oc.BRepCheck_Analyzer(u, true, false).IsValid();
       return u;
@@ -169,11 +216,23 @@
       return { min: [lo.X(), lo.Y(), lo.Z()], max: [hi.X(), hi.Y(), hi.Z()] };
     }
     function volume(nd) {
-      if (nd.kind === "mesh") return nd.m().volume();
-      const pr = new oc.GProp_GProps(); oc.BRepGProp.VolumeProperties(nd.s(), pr, false, false, false); return pr.Mass();
+      return nd.kind === "mesh" ? nd.m().volume() : volOf(nd.s());
     }
-    // the OpenCascade shape of a node, made from its mesh if that's all it is
-    const exactOf = (nd) => (nd.kind === "mesh" ? solidOfMesh(nd.m()) : nd.s());
+    // the solids in a shape
+    const solids = (s) => { const T = oc.TopAbs_ShapeEnum, ex = new oc.TopExp_Explorer(s, T.TopAbs_SOLID, T.TopAbs_SHAPE), out = []; for (; ex.More(); ex.Next()) out.push(ex.Current()); return out; };
+    /* A finished part, for its file: its crumbs dropped, and made from its twin if what's left isn't one valid solid of the twin's volume. */
+    const finished = (nd) => {
+      if (nd.done) return nd.done;
+      const whole = (s) => { const all = solids(s), big = all.filter((q) => Math.abs(volOf(q)) > CRUMB); return big.length === 1 && all.length > 1 ? big[0] : s; };
+      const s = whole(nd.s());
+      let man = null;
+      try { man = nd.m(); } catch (e) { /* no twin to check it against */ }
+      const fine = (q) => valid(q) && solids(q).length === 1;
+      if (man && nd.kind !== "mesh" && !(fine(s) && Math.abs(volOf(s) - man.volume()) <= nd.off() + 1)) {
+        try { const f = whole(solidOfMesh(man, null, true)); if (fine(f) || !fine(s)) return (nd.done = f); } catch (e) { /* the true one, as it is */ }
+      }
+      return (nd.done = s);
+    };
 
     const K = {
       box: (x0, x1, y0, y1, z0, z1) => node("exact",
@@ -186,14 +245,17 @@
       cone: (r0, r1, h) => K.revolve([[0, 0], [r0, 0], [r1, h], [0, h]]),
       prism: (pts, z0, z1) => K.region([pts], z0, z1),
       region: (loops, z0, z1) => node("exact",
-        () => { const fs = facesOf(loops, z0).map((f) => prismOf(f, z1 - z0)); return fs.length === 1 ? fs[0] : boolOp(oc.BRepAlgoAPI_Fuse, fs[0], fs.slice(1)); },
+        () => {
+          const fs = facesOf(loops, z0).map((f) => prismOf(f, z1 - z0));
+          return fs.length === 1 ? fs[0] : sound(oc.BRepAlgoAPI_Fuse, fs[0], fs.slice(1), () => new CrossSection(loops, "EvenOdd").extrude(z1 - z0), []);
+        },
         () => new CrossSection(loops, "EvenOdd").extrude(z1 - z0).translate([0, 0, z0])),
       /* Sheared: x and y move by ax and ay times z. In Manifold: parts.js shears only prisms (raised writing), whose sheared
          faces are all flat, so when the mesh is made a solid its triangles merge back into those flat faces. (OpenCascade's
          intersection of overlapping sheared letters crashed.) */
-      shear: (nd, ax, ay) => { const m = () => nd.m().transform([1, 0, 0, 0, 0, 1, 0, 0, ax, ay, 1, 0, 0, 0, 0, 1]); return node("mesh", () => solidOfMesh(m()), m); },
+      shear: (nd, ax, ay) => { const m = () => nd.m().transform([1, 0, 0, 0, 0, 1, 0, 0, ax, ay, 1, 0, 0, 0, 0, 1]); return node("mesh", () => solidOfMesh(m(), null, true), m); },
       pieces: (nd) => {
-        if (nd.kind === "mesh") return nd.m().decompose().map((q) => node("mesh", () => solidOfMesh(q), () => q));
+        if (nd.kind === "mesh") return nd.m().decompose().map((q) => node("mesh", () => solidOfMesh(q, null, true), () => q));
         const out = [], T = oc.TopAbs_ShapeEnum, ex = new oc.TopExp_Explorer(nd.s(), T.TopAbs_SOLID, T.TopAbs_SHAPE);
         for (; ex.More(); ex.Next()) { const s = ex.Current(); out.push(node("exact", () => s, () => { throw new Error("no mesh of a piece"); })); }
         return out;
@@ -212,24 +274,27 @@
         return node(m.numTri() <= HULL_FLAT ? "exact" : "mesh", () => solidOfMesh(m), () => m);
       },
       meet: (a, b) => (a.kind === "mesh" || b.kind === "mesh"
-        ? node("mesh", () => solidOfMesh(a.m().intersect(b.m())), () => a.m().intersect(b.m()), a.heavy || b.heavy)
-        : node("exact", () => boolOp(oc.BRepAlgoAPI_Common, a.s(), [exactOf(b)]), () => a.m().intersect(b.m()))),
-      cut: (a, tools) => {
+        ? node("mesh", () => solidOfMesh(a.m().intersect(b.m()), null, true), () => a.m().intersect(b.m()), a.heavy || b.heavy)
+        : node("exact", () => sound(oc.BRepAlgoAPI_Common, a.s(), [b.s()], () => a.m().intersect(b.m()), [a, b]), () => a.m().intersect(b.m()))),
+      // (the lists are copied: they're read later, when the shape's asked for, and parts.js goes on adding to some of them)
+      cut: (a, all) => {
+        const tools = all.slice();
         if (!tools.length) return a;
         const m = () => a.m().subtract(Manifold.union(tools.map((t) => t.m())));
-        if (a.kind === "mesh") return node("mesh", () => solidOfMesh(m()), m, a.heavy);
+        if (a.kind === "mesh") return node("mesh", () => solidOfMesh(m(), null, true), m, a.heavy);
         // the meshy tools are joined in Manifold first, so they're converted once
         const meshy = tools.filter((t) => t.kind === "mesh"), exact = tools.filter((t) => t.kind !== "mesh");
-        return node("exact", () => boolOp(oc.BRepAlgoAPI_Cut, a.s(), [...exact.map((t) => t.s()), ...(meshy.length ? [solidOfMesh(Manifold.union(meshy.map((t) => t.m())))] : [])]), m);
+        return node("exact", () => sound(oc.BRepAlgoAPI_Cut, a.s(), [...exact.map((t) => t.s()), ...(meshy.length ? [solidOfMesh(Manifold.union(meshy.map((t) => t.m())))] : [])], m, [a, ...exact]), m);
       },
-      fuse: (items) => {
+      fuse: (all) => {
+        const items = all.slice();
         if (items.length === 1) return items[0];
         const m = () => Manifold.union(items.map((t) => t.m()));
         const meshy = items.filter((t) => t.kind === "mesh"), exact = items.filter((t) => t.kind !== "mesh");
-        if (!exact.length || items.some((t) => t.heavy)) return node("mesh", () => solidOfMesh(m()), m, items.some((t) => t.heavy));
+        if (!exact.length || items.some((t) => t.heavy)) return node("mesh", () => solidOfMesh(m(), null, true), m, items.some((t) => t.heavy));
         return node("exact", () => {
-          const all = [...exact.map((t) => t.s()), ...(meshy.length ? [solidOfMesh(Manifold.union(meshy.map((t) => t.m())))] : [])];
-          return all.length === 1 ? all[0] : boolOp(oc.BRepAlgoAPI_Fuse, all[0], all.slice(1));
+          const bits = [...exact.map((t) => t.s()), ...(meshy.length ? [solidOfMesh(Manifold.union(meshy.map((t) => t.m())))] : [])];
+          return bits.length === 1 ? bits[0] : sound(oc.BRepAlgoAPI_Fuse, bits[0], bits.slice(1), m, exact);
         }, m);
       },
       turn: (nd, r) => node(nd.kind, () => moved(nd.s(), rot(r)), () => nd.m().rotate(r), nd.heavy),
@@ -238,13 +303,15 @@
       fromData: (positions, triangles, bits) => {
         const bytes = (s) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
         const m = new Manifold(new mf.Mesh({ numProp: 3, vertProperties: new Float32Array(bytes(positions)), triVerts: Uint32Array.from(bits === 16 ? new Uint16Array(bytes(triangles)) : new Uint32Array(bytes(triangles))) }));
-        return node("mesh", () => solidOfMesh(m), () => m, m.numTri() > HEAVY);
+        return node("mesh", () => solidOfMesh(m, null, true), () => m, m.numTri() > HEAVY);
       },
       free: () => {},
       /* Print orientation, resting on the bed at the origin; not scaled (STEP files are full size). */
       place: (nd, turn) => { const t = turn ? K.turn(nd, turn) : nd, b = t.boundingBox(); return K.at(t, [-b.min[0], -b.min[1], -b.min[2]]); },
       mesh: () => ({ t: [] }),
-      exact: exactOf,
+      exact: finished,
+      /* What a finished shape is, for the tests: whether it's valid, how many solids, how much plastic. */
+      about: (sh) => ({ valid: valid(sh), solids: solids(sh).length, volume: volOf(sh) }),
       meshSolid: (m, o) => solidOfMesh(m, o),      // for tests
     };
     // the rest, as parts.js's kit makes them from these

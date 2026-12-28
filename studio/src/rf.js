@@ -38,7 +38,7 @@
       cable: { on: false, kind: "rg178", length: 150, vf: 0.695, lossAt1G: 1.6 },
       ground: { on: false, height: 6000, kind: "average" },
       asBuilt: null, notes: "", screws: true,   // screws: M3 screws will hold the rods, which the 3D print tab makes holes for; on unless turned off (the owner, 2026-11-29)
-    }, o, { elements: renameElements(o.elements.map((e) => Object.assign({ id: newId() }, e))) });
+    }, o, { elements: renameElements(o.elements.map((e) => Object.assign({}, e, { id: /^[\w-]+$/.test(e.id || "") ? e.id : newId() }))) });      // an id goes into the page's markup, so it's only ever a plain word
   }
 
   /**
@@ -49,6 +49,7 @@
    */
   function crookOf(bend, L, face, driven) {
     if (!bend) return undefined;
+    face = Math.max(0, Math.min(face, 0.45 * L));      // a boom taller than its rods can't be: the bend starts short of the tip whatever is typed
     const run = Math.max(L / 2 - face, 1);
     const half = (f, s) => {
       const t = Math.hypot(f || 0, s || 0);
@@ -134,6 +135,8 @@
 
   const gammaOf = (z, z0) => cx.div([z[0] - z0, z[1]], [z[0] + z0, z[1]]);
   const zOfGamma = (g, z0) => { const r = cx.div([1 + g[0], g[1]], [1 - g[0], -g[1]]); return [r[0] * z0, r[1] * z0]; };
+  /** A reflection measured against one impedance, as it would read against another. */
+  const regamma = (g, from, to) => (Math.abs(from - to) < 1e-9 ? g : gammaOf(zOfGamma(g, from), to));
   const swrOfGamma = (g) => { const m = Math.min(cx.abs(g), 0.999999); return (1 + m) / (1 - m); };
 
   /** One-way loss in dB and electrical length in radians of a cable at f. */
@@ -166,7 +169,7 @@
     const phase = Math.atan2(g[1], g[0]);                 // = pi - 2 beta (mod 2 pi)
     const lamCable = vf * 299792458 / (f * 1e6) * 1000;   // mm
     const base = ((Math.PI - phase) / (4 * Math.PI)) * lamCable;
-    const n = Math.round((roughMm - base) / (lamCable / 2));
+    const n = Math.max(Math.round((roughMm - base) / (lamCable / 2)), Math.ceil(-base / (lamCable / 2)));      // the nearest that's a length at all
     return { length: base + n * lamCable / 2, magnitude: cx.abs(g), step: lamCable / 2 };
   }
 
@@ -179,11 +182,14 @@
       const line = raw.split("!")[0].trim();
       if (!line) continue;
       if (line[0] === "#") {
-        const t = line.slice(1).trim().toUpperCase().split(/\s+/);
-        unit = { HZ: 1e-6, KHZ: 1e-3, MHZ: 1, GHZ: 1e3 }[t[0]] || 1e3;
-        fmt = t[2] || "MA";
-        const r = t.indexOf("R");
-        if (r >= 0) z0 = parseFloat(t[r + 1]) || 50;
+        // the unit, what was measured, how it's written and the impedance it's against, in whatever order they come
+        const t = line.slice(1).trim().toUpperCase().split(/\s+/), UNITS = { HZ: 1e-6, KHZ: 1e-3, MHZ: 1, GHZ: 1e3 };
+        t.forEach((w, i) => {
+          if (UNITS[w]) unit = UNITS[w];
+          else if (w === "RI" || w === "MA" || w === "DB") fmt = w;
+          else if (w === "R") z0 = parseFloat(t[i + 1]) || 50;
+          else if (/^[YZHG]$/.test(w)) throw new Error(`That file has ${w} parameters. Save the sweep again as S parameters (S11), which is what a .s1p usually holds.`);
+        });
         continue;
       }
       const v = line.split(/\s+/).map(Number);
@@ -196,8 +202,34 @@
       }
       pts.push({ f: v[0] * unit, g });
     }
-    if (!pts.length) throw new Error("No data rows found. Expected a Touchstone .s1p file with frequency and S11 columns.");
+    if (!pts.length) throw new Error("There are no readings in that file. Save the sweep again as a .s1p, from NanoVNA-Saver or with SAVE S1P on the NanoVNA.");
     return { points: pts, z0 };
+  }
+
+  /**
+   * Readings as they're typed or pasted, a line each: MHz and SWR, or MHz, R and X (z0: what R and X are turned into a reflection
+   * against). Takes decimal commas, a whole .s1p file's text, a table's heading, "1.4:1", and frequencies in Hz, kHz or GHz, said
+   * or plain from their size (near: about where they should be, MHz). Returns { out, bad }: bad counts the lines it couldn't read.
+   */
+  function readReadings(text, z0, near) {
+    if (/^\s*#.*\bS\b/im.test(text)) {
+      try { const file = parseTouchstone(text); return { out: file.points.map((p) => ({ f: p.f, g: regamma(p.g, file.z0, z0) })).sort((a, b) => a.f - b.f), bad: 0 }; } catch (e) { return { out: [], bad: text.split(/\r?\n/).filter((l) => l.trim()).length }; }
+    }
+    const UNITS = { hz: 1e-6, khz: 1e-3, mhz: 1, ghz: 1e3 }, out = [], lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l[0] !== "!");
+    let bad = 0;
+    lines.forEach((raw, i) => {
+      if (!i && !/\d/.test(raw)) return;      // a heading
+      let unit = null;
+      const line = raw.replace(/(\d)\s*([kmg]?hz)\b/i, (m, d, u) => { unit = UNITS[u.toLowerCase()]; return d; }).replace(/(\d)\s*:\s*1(?![\d.,])/, "$1").replace(/(\d)\s*(?:ohms?|Ω)/gi, "$1");
+      // "910,5 1,35": where spaces or semicolons part the numbers and there's no point, a comma is a decimal one
+      const comma = !/\./.test(line) && /\d[\s;]+-?\d/.test(line), v = (comma ? line.replace(/(\d),(?=\d)/g, "$1.") : line).split(/[\s,;]+/).filter(Boolean).map(Number);
+      if (v.some(isNaN) || v.length < 2 || v[0] <= 0) { bad++; return; }
+      const by = (k) => Math.abs(Math.log(v[0] * k / near)), k = unit || (near > 0 && by(1) > Math.log(5) ? [1, 1e-6, 1e-3, 1e3].find((q) => by(q) < Math.log(3)) || 1 : 1), f = +(v[0] * k).toPrecision(12);
+      if (v.length >= 3) out.push({ f, g: gammaOf([v[1], v[2]], z0) });
+      else if (v[1] >= 1) out.push({ f, swr: v[1] });
+      else bad++;
+    });
+    return { out: out.sort((a, b) => a.f - b.f), bad };
   }
 
   function toTouchstone(rows, z0, comment) {
@@ -212,18 +244,28 @@
   /* ------------ exports ------------ */
   const SIGMA = { aluminium: 3.5e7, brass: 1.5e7, copper: 5.8e7, steel: 1.4e6 };
 
-  /** A NEC-2 deck for nec2++, 4nec2 or EZNEC. Metres, elements along z. */
+  /** What an exported file can't hold of a design, though Yagi Studio counts it: each as a phrase. */
+  function leftOut(design) {
+    const out = [], pin = design.hairpin && design.hairpin.length > 0 ? design.hairpin : null, st = design.seriesStub && design.seriesStub.length > 0 ? design.seriesStub : null;
+    if (pin) out.push(`a hairpin across the feed, ${pin.length} mm long, legs ${pin.spacing} mm apart`);
+    else if (design.coil > 0) out.push(`a ${design.coil} nH coil across the feed`);
+    if (st) out.push(`an open stub of ${(CABLES[st.cable] || { name: "coax" }).name} in series at the feed, ${st.length} mm long`);
+    else if (design.seriesC > 0) out.push(`a ${design.seriesC} pF capacitor in series at the feed`);
+    if (design.feedWire > 0) out.push("the coax's thin leads across the feed gap");
+    if (design.elements.some((e) => e.bend && Object.keys(e.bend).some((k) => e.bend[k]))) out.push("the rods' bends and how far they sit off center");
+    return out;
+  }
+
+  /** A NEC-2 deck for nec2++, 4nec2 or EZNEC, at the design's own frequency. Metres, elements along z. */
   function necDeck(design, opts) {
     const o = opts || {};
     const s = toSolver(design);
     const segs = o.segments || 31;
     const lines = ["CM " + design.name, "CM Written by Yagi Studio"];
-    if (design.hairpin && design.hairpin.length > 0) lines.push(`CM Not in this file: a hairpin across the feed, ${design.hairpin.length} mm long, legs ${design.hairpin.spacing} mm apart, which Yagi Studio counts`);
-    else if (design.coil > 0) lines.push(`CM Not in this file: a ${design.coil} nH coil across the feed, which Yagi Studio counts`);
-    if (design.seriesC > 0) lines.push(`CM Not in this file: a ${design.seriesC} pF capacitor in series at the feed, which Yagi Studio counts`);
+    leftOut(design).forEach((w) => lines.push(`CM Not in this file: ${w}, which Yagi Studio counts`));
     lines.push("CE");
     s.elements.forEach((e, i) => {
-      const x = (e.x / 1000).toFixed(6), h = (e.L / 2000).toFixed(6), r = (e.d / 2000).toFixed(6);
+      const x = (e.x / 1000).toFixed(6), h = (e.L / 2000).toFixed(6), r = (e.d / 2000).toFixed(7);
       lines.push(`GW ${i + 1} ${segs} ${x} 0 -${h} ${x} 0 ${h} ${r}`);
     });
     (s.extra || []).forEach((e, i) => {
@@ -232,7 +274,7 @@
     });
     lines.push("GE 0");
     if (s.extra && s.extra.length) lines.push("EK");
-    s.elements.forEach((e, i) => {
+    s.elements.concat(s.extra || []).forEach((e, i) => {
       const sig = SIGMA[e.material || design.material];
       if (sig) lines.push(`LD 5 ${i + 1} 0 0 ${sig.toExponential(4)}`);
     });
@@ -243,6 +285,57 @@
     lines.push("RP 0 1 2 1000 90 0 0 180");
     lines.push("EN");
     return lines.join("\n") + "\n";
+  }
+
+  /** The metal whose conductivity is nearest, S/m. */
+  const metalOf = (sigma) => Object.keys(SIGMA).reduce((a, b) => (Math.abs(Math.log(SIGMA[b] / sigma)) < Math.abs(Math.log(SIGMA[a] / sigma)) ? b : a));
+
+  /**
+   * A NEC deck of a Yagi: straight wires, parallel, along one boom, whichever way the deck has them. Its rods can lie along any
+   * axis, be made of several wires end to end, and be in any unit with a GS card. A long rod behind the others is a mast. What can't
+   * be read is refused with the reason, as a rod quietly left out would be another antenna.
+   */
+  function fromNec(text, name) {
+    const wires = [], sigma = new Map(), bad = (why) => { throw new Error(`That NEC deck can't be opened: ${why}`); };
+    let f0 = 0, feedTag = 0, allSigma = 0;
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.split("'")[0].trim(), card = line.slice(0, 2).toUpperCase(), v = line.slice(2).trim().split(/[\s,]+/).map(Number);
+      if (/^(GM|GX|GR|GA|GH|GC|SP|SM|SC)$/.test(card)) bad(`it has a ${card} card. Yagi Studio reads decks made of plain wires (GW), as Yagis usually are.`);
+      if (card === "SY" || (card === "GW" && (v.length < 9 || v.slice(0, 9).some(isNaN)))) bad("it uses names in place of numbers (SY cards). Save it with the numbers filled in.");
+      if (card === "GW") wires.push({ tag: v[0], a: v.slice(2, 5), b: v.slice(5, 8), r: v[8] });
+      else if (card === "GS" && v[2] > 0) wires.forEach((w) => { w.a = w.a.map((q) => q * v[2]); w.b = w.b.map((q) => q * v[2]); w.r *= v[2]; });
+      else if (card === "FR" && v[4] > 0) f0 = v[4] + (v[0] === 0 && v[1] > 1 ? (v[5] || 0) * (v[1] - 1) / 2 : 0);      // the middle of a sweep
+      else if (card === "EX" && !feedTag) feedTag = v[1];
+      else if (card === "LD" && v[0] === 5 && v[4] > 0) { if (v[1]) sigma.set(v[1], v[4]); else allSigma = v[4]; }
+    }
+    if (!wires.length) bad("it has no wires (GW cards).");
+    for (const w of wires) { w.v = w.b.map((q, k) => q - w.a[k]); w.L = Math.hypot(...w.v); if (!(w.L > 0) || !(w.r > 0)) bad(`wire ${w.tag} has no ${w.L > 0 ? "thickness" : "length"}.`); }
+    const along = [0, 1, 2].map((k) => wires.filter((w) => Math.abs(w.v[k]) > 0.99 * w.L).length), rod = along.indexOf(Math.max(...along));
+    if (along[rod] < wires.length) bad("some of its wires aren't parallel to the others: a loop, a bent rod or a metal boom. Yagi Studio opens straight rods along one boom.");
+    // the boom runs the way the rods are spread; pieces of one rod lie end to end at one place on it
+    const spread = (k) => { const m = wires.map((w) => w.a[k]); return Math.max(...m) - Math.min(...m); }, [p, q] = [0, 1, 2].filter((k) => k !== rod).sort((a, b) => spread(b) - spread(a));
+    if (wires.length > 1 && spread(q) > 0.02 * Math.max(spread(p), 1e-6)) bad("its rods aren't in one row.");
+    let rods = [];
+    for (const w of wires) {
+      const x = w.a[p], lo = Math.min(w.a[rod], w.b[rod]), hi = Math.max(w.a[rod], w.b[rod]), same = rods.find((r) => Math.abs(r.x - x) < 1e-4), fed = w.tag === feedTag, sig = sigma.get(w.tag) || allSigma;
+      if (!same) rods.push({ x, lo, hi, r: w.r, most: w.L, fed, sig });
+      else { same.lo = Math.min(same.lo, lo); same.hi = Math.max(same.hi, hi); same.fed = same.fed || fed; if (w.L > same.most) { same.most = w.L; same.r = w.r; same.sig = sig; } }
+    }
+    rods.sort((a, b) => a.x - b.x);
+    let feed = rods.findIndex((r) => r.fed);
+    if (feed > (rods.length - 1) / 2 && rods.length > 2) { rods = rods.reverse().map((r) => Object.assign(r, { x: -r.x })); feed = rods.length - 1 - feed; }      // its beam goes the other way along the axis
+    const fedL = (rods[Math.max(feed, 0)].hi - rods[Math.max(feed, 0)].lo) * 1000;
+    f0 = f0 || Math.round(0.47 * 299792.458 / fedL);
+    const lam = 299792.458 / f0, long = rods.filter((r) => (r.hi - r.lo) * 1000 > 0.8 * lam);
+    let mast = null;
+    if (long.length === 1 && long[0] === rods[0] && !long[0].fed && rods.length > 1) { mast = rods.shift(); feed--; } else if (long.length) bad("one of its rods is longer than a Yagi's can be.");
+    feed = Math.max(0, feed);
+    const mm = (v) => micron(v * 1000), first = rods[0].x;
+    return makeDesign({
+      name, f0, band: [f0 * 0.992, f0 * 1.008], polarization: rod === 2 ? "vertical" : "horizontal",
+      elements: rods.map((r, i) => ({ type: typeFor(i, feed), x: mm(r.x - first), L: mm(r.hi - r.lo), d: mm(2 * r.r), material: r.sig ? metalOf(r.sig) : "perfect" })),
+      mast: Object.assign({ on: false, d: 42, behind: 250, length: 2000 }, mast ? { on: true, d: mm(2 * mast.r), behind: mm(first - mast.x), length: mm(mast.hi - mast.lo) } : {}),
+    });
   }
 
   // YagiCAD's metals, by the code in each rod's fourth column, in the order of its own list: Lossless, Copper, Aluminium, Brass,
@@ -261,7 +354,7 @@
     const metal = (e) => String(YC_CODE[e.material || design.material || "aluminium"] ?? 2);
     const rows = s.elements.map((e, i) => [(e.L / 1000).toFixed(6), (e.x / 1000).toFixed(6), (e.d / 1000).toFixed(6), metal(e), "0", "31", i === s.feed ? "1" : "0", "0"].map(pad).join("") + "0");
     const lines = ["VK3DIP YAGICAD 6.0 FILE", design.name, `${dd}/${mm}/${today.getFullYear()}`, "Yagi Studio",
-      `${rows.length} element Yagi for ${design.f0} MHz`, (a.gainDbd + 2.15).toFixed(2), a.fb.toFixed(1), a.z[0].toFixed(1), a.z[1].toFixed(1), String(rows.length)]
+      `${rows.length} element Yagi for ${design.f0} MHz${leftOut(design).length ? `. Not in this file: ${leftOut(design).join("; ")}` : ""}`, (a.gainDbd + 2.15).toFixed(2), a.fb.toFixed(1), a.z[0].toFixed(1), a.z[1].toFixed(1), String(rows.length)]
       .concat(rows)
       .concat([String(design.f0), "100", "DIRECT", "0", "0", "0", "0", "0", "0", "0", String(design.z0), (s.elements[0].d / 1000).toFixed(6), "0", "0", "", "*****EOF*****"]);
     return lines.join("\r\n") + "\r\n";
@@ -273,16 +366,40 @@
   /** Metres times 1000 leaves dust like 39.800000000000004: nobody cuts to better than a micron. */
   const micron = (mm) => Math.round(mm * 1000) / 1000;
 
+  /** A design from a file, once every number the page needs is there; a part given as null is taken as left out. */
+  function fromFile(o) {
+    const c = {}, num = (v) => (v === null || v === undefined || v === "" ? NaN : Number(v));
+    for (const [k, v] of Object.entries(o)) if (v !== null && v !== undefined) c[k] = v;
+    if (!Array.isArray(c.elements) || !c.elements.length) throw new Error("There are no rods in that file.");
+    c.f0 = num(c.f0);
+    if (!(c.f0 > 0)) throw new Error("That file doesn't say what frequency its antenna is for.");
+    if (!(Array.isArray(c.band) && c.band.length === 2 && c.band.every((v) => num(v) > 0) && num(c.band[0]) < num(c.band[1]))) c.band = [c.f0 * 0.992, c.f0 * 1.008];
+    c.band = c.band.map(num);
+    c.elements = c.elements.map((e, i) => {
+      const q = Object.assign({}, e, { x: num(e && e.x), L: num(e && e.L), d: num(e && e.d) });
+      if (!isFinite(q.x) || !(q.L > 0) || !(q.d > 0)) throw new Error(`Rod ${i + 1} in that file has no ${!(q.L > 0) ? "length" : !(q.d > 0) ? "diameter" : "position"} this can read.`);
+      return q;
+    });
+    if (!c.kind && !c.elements.some((e) => e.type === "driven")) c.elements.forEach((e, i) => { e.type = typeFor(i, Math.min(1, c.elements.length - 1)); });
+    if (c.name !== undefined) c.name = String(c.name);
+    for (const k of ["mast", "cable", "ground"]) if (c[k] !== undefined && typeof c[k] !== "object") delete c[k];
+    const d = makeDesign(c), whole = makeDesign({ elements: [] });
+    for (const k of ["mast", "cable", "ground"]) d[k] = Object.assign({}, whole[k], d[k]);      // with whatever of it the file left out
+    if (d.tune) d.tune = Object.assign({ readings: [], measured: {}, range: null, sample: false, free: { directors: true, driven: true, reflector: false } }, d.tune);
+    return d;
+  }
+
   /** Accepts this app's JSON, the DuvYagi's own design files, a NEC deck, or a YagiCAD .YC6. */
   function importText(text, filename) {
     const name = (filename || "Imported").replace(/\.[^.]*$/, "");
     const t = text.trim();
     if (t[0] === "{") {
-      const j = JSON.parse(t);
-      if (j.elements) return makeDesign(j);
+      let j;
+      try { j = JSON.parse(t); } catch (e) { throw new Error("That design file is damaged or cut short. Download it again from the Cut list tab, and open that."); }
+      if (j.elements) return fromFile(j);
       if (j.positions_mm && j.lengths_mm) {
         const feed = Math.max(0, (j.names || []).indexOf("driven"));
-        return makeDesign({
+        return fromFile({
           name, f0: j.f0, band: [j.f0 * 0.992, j.f0 * 1.008],
           elements: j.positions_mm.map((x, i) => ({ type: typeFor(i, feed === 0 ? 1 : feed), x, L: j.lengths_mm[i], d: j.diameter_mm })),
         });
@@ -295,34 +412,13 @@
       const rows = l.slice(10, 10 + n).map((r) => r.trim().split(/\s+/).map(Number));
       const feed = Math.max(0, rows.findIndex((r) => r[6] === 1));
       const f0 = parseFloat(l[10 + n]);
-      return makeDesign({
+      return fromFile({
         name: l[1] || name, f0, band: [f0 * 0.992, f0 * 1.008],
         elements: rows.map((r, i) => ({ type: typeFor(i, feed), L: micron(r[0] * 1000), x: micron(r[1] * 1000), d: micron(r[2] * 1000), material: YC_METALS[r[3]] || "aluminium" })),
       });
     }
-    if (/^\s*(CM|GW)\b/m.test(t)) {
-      const rows = [];
-      let f0 = 0, feedTag = 0;
-      for (const line of t.split(/\r?\n/)) {
-        const p = line.trim().split(/[\s,]+/);
-        if (p[0] === "GW") {
-          const v = p.slice(1).map(Number);
-          rows.push({ tag: v[0], x: v[2] * 1000, L: Math.abs(v[7] - v[4]) * 1000, d: v[8] * 2000 });
-        } else if (p[0] === "FR") {
-          f0 = parseFloat(p[5]);
-        } else if (p[0] === "EX") {
-          feedTag = parseInt(p[2], 10);
-        }
-      }
-      rows.sort((a, b) => a.x - b.x);
-      const feed = Math.max(0, rows.findIndex((r) => r.tag === feedTag));
-      if (!rows.length) throw new Error("No GW cards found in that NEC deck.");
-      return makeDesign({
-        name, f0: f0 || 300, band: [(f0 || 300) * 0.992, (f0 || 300) * 1.008],
-        elements: rows.map((r, i) => ({ type: typeFor(i, feed), x: micron(r.x - rows[0].x), L: micron(r.L), d: micron(r.d) })),
-      });
-    }
-    throw new Error("That file wasn't recognised. Try a Yagi Studio .json, a NEC deck (.nec) or a YagiCAD .YC6.");
+    if (/^\s*(CM|CE|GW)\b/m.test(t)) return fromNec(t, name);
+    throw new Error("That file wasn't recognized. Try a Yagi Studio .json, a NEC deck (.nec) or a YagiCAD .YC6.");
   }
 
   /* ------------ starting designs ------------ */
@@ -376,16 +472,16 @@
     },
     duvyagi8: () => {
       const d = makeDesign({
-        name: "DuvYagi 8 dBd", f0: 910.525, band: [908, 912], material: "aluminium", gap: 3,
+        name: "DuvYagi 8 dBd", f0: 910.525, band: [908, 912], material: "aluminium", gap: 3, goals: { target: 8 },
         radio: { use: "meshcore", title: "USA", f: 910.525, bw: 62.5, sf: 7, cr: 5, rule: "fcc" },
-        notes: "Designed in Yagi Studio and built twice: 3.00 mm aluminum with a 1/8 in brass driven element, its boom printed from the 3D print tab. Swept through about 250 mm of RG316, the first showed SWR 1.46 at 910.525 MHz (best 1.05 at 918.1 MHz), with rods of 162.7, 162.3, 146.9, 144.3 and 139.5 mm; the second SWR 1.18 (best 1.13 at 914.9 MHz), with 163.9, 160.8, 146.8, 144.4 and 138.5 mm. Both were left as they are. Both driven elements were cut longer than the design's 156.6 mm, and still acted several mm short, so the halves' gap at the feed is likely wider than the 3 mm modelled.",
+        notes: "Designed in Yagi Studio and built twice: 3.00 mm aluminum with a 1/8 in brass driven element, its boom printed from the 3D print tab. Swept through about 250 mm of RG316, the first showed SWR 1.46 at 910.525 MHz (best 1.05 at 918.1 MHz), with rods of 162.7, 162.3, 146.9, 144.3 and 139.5 mm; the second SWR 1.18 (best 1.13 at 914.9 MHz), with 163.9, 160.8, 146.8, 144.4 and 138.5 mm. Both were left as they are. Both driven elements were cut longer than the design's 156.6 mm, and the Tune tab still read them several mm short. The likely cause is the measurement (the coax, the calibration), not the rods, though that isn't proven.",
         elements: DUV8_POS.map((x, i) => ({
           type: typeFor(i, 1), x, L: DUV8_LEN[i], d: i === 1 ? 3.175 : 3.0, material: i === 1 ? "brass" : "aluminium",
         })),
         cable: { on: true, kind: "rg316", length: 250, vf: 0.695, lossAt1G: 1.0 },
       });
       d.boomText = "DuvYagi 8dBd";
-      d.feedWire = 0.3;                // the coax's centre wire across the gap, ticked in the owner's file
+      d.feedWire = 0.3;                // the coax's center wire across the gap, ticked in the owner's file
       d.screws = true;
       d.tune = { readings: [], measured: {}, range: [856, 965], target: 910.525, sample: false, free: { directors: true, driven: true, reflector: false } };
       return d;
@@ -393,14 +489,14 @@
     duvyagi1: () => makeDesign({
       name: "DuvYagi first prototype", f0: 910.525, band: [903.525, 917.525], material: "aluminium", gap: 3,
       radio: { use: "meshcore", title: "USA", f: 910.525, bw: 62.5, sf: 7, cr: 5, rule: "fcc" },
-      notes: "The first printed prototype, with cad/parts.py's booms: 3.00 mm aluminum with a 1/8 in brass driven element, at the design's lengths. Its valley measured about 9 MHz above the model's.",
+      notes: "The first printed prototype, on an earlier boom with a half lap joint: 3.00 mm aluminum with a 1/8 in brass driven element, at the design's lengths. Its best match measured about 9 MHz above the model's.",
       elements: DUV_POS.map((x, i) => ({
         type: typeFor(i, 1), x, L: DUV_LEN[i], d: i === 1 ? 3.175 : 3.0, material: i === 1 ? "brass" : "aluminium",
       })),
       cable: { on: false, kind: "rg178", length: 120, vf: 0.695, lossAt1G: 1.6 },
     }),
     gcarc: () => makeDesign({
-      name: "GCARC 915 MHz (5 element)", f0: 915, band: [902, 928], material: "brass", gap: 1.5, coil: 15,
+      name: "GCARC 915 MHz (5 element)", f0: 915, band: [902, 928], material: "brass", gap: 1.5, coil: 15, goals: { target: 7.5 },
       notes: "w2mmdskunkworks' 915 MHz window Yagi: 1/16 in brass. Its driven element is cut short and matched with a 15 nH coil across the feed: one turn of 22 AWG insulated wire, 1/4 in across, its ends soldered to the two driven halves just outboard of the coax. Without the coil it's 36.5 - j20 ohm (YagiCAD's NEC-2), SWR about 1.8; with it, about 47 ohm, SWR 1.05. 7.72 dBd, F/B 16.3 dB.",
       elements: [0, 2.59375, 3.5625, 5.875, 8.656248].map((x, i) => ({
         type: typeFor(i, 1), x: x * IN, L: [6.281252, 6.0625, 5.656252, 5.593748, 5.531252][i] * IN, d: 0.063 * IN,
@@ -419,7 +515,7 @@
     { f: 915, swr: 1.5 }, { f: 919, swr: 1.3 }, { f: 923, swr: 1.21 }, { f: 927, swr: 1.45 }, { f: 931, swr: 2.0 }, { f: 936, swr: 2.75 },
   ];
 
-  Object.assign(YS, { CABLES, makeDesign, renameElements, newId, toSolver, crookOf, boomLength, cx, gammaOf, zOfGamma, swrOfGamma, cablePath,
-    gammaThroughCable, gammaRemoveCable, cableFromShort, parseTouchstone, toTouchstone, necDeck, yc6, importText, startingDesign,
+  Object.assign(YS, { CABLES, makeDesign, renameElements, newId, toSolver, crookOf, boomLength, cx, gammaOf, zOfGamma, regamma, swrOfGamma, cablePath,
+    gammaThroughCable, gammaRemoveCable, cableFromShort, parseTouchstone, readReadings, toTouchstone, necDeck, yc6, leftOut, importText, startingDesign,
     PRESETS, DUV_SWEEP });
 })(typeof globalThis !== "undefined" ? globalThis : this);

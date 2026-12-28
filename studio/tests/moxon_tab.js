@@ -62,20 +62,20 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   await p.evaluate(() => YS.app.go("cut")); await p.waitForTimeout(500);
   const cut = await p.textContent("#mx-cut");
   ok("Cut list: the cuts, the bends and the gap, marked untested", /Experimental: untested/.test(cut) && /Reflector/.test(cut) && /two halves/.test(cut) && /Bend/.test(cut) && /groove/.test(cut));
+  const seen2 = (q) => p.evaluate((x) => [...document.querySelectorAll(x)].some((e) => e.offsetParent), q);
   await p.evaluate(() => YS.app.go("check")); await p.waitForTimeout(300);
-  ok("Build check says it doesn't handle a Moxon yet", /doesn't handle a Moxon yet/.test(await p.textContent("#host-mx-check")));
+  ok("Build check takes a Moxon, with its own errors to try", await seen2("#t-kind input") && !(await seen2("#t-rod")) && /Which sizes matter/.test(await p.textContent("#view-check")));
   await p.evaluate(() => YS.app.go("tune")); await p.waitForTimeout(300);
-  ok("so does Tune", /doesn't handle a Moxon yet/.test(await p.textContent("#host-mx-tune")));
+  ok("and so does Tune, with its own sizes to measure", await seen2("#parts .size-name") && !(await seen2("#coax-route")));
   await p.evaluate(() => YS.app.go("print")); await p.waitForTimeout(300);
   ok("3D print: the clips are offered only for rod", !(await seen("#mx-p-clip")));
-  await p.click("#mx-p-run");
-  const made = () => p.waitForFunction(() => /files/.test(document.querySelector("#mx-p-state").textContent) || /Couldn't/.test(document.querySelector("#mx-p-state").textContent), null, { timeout: 120000 });
+  const made = () => p.waitForFunction(() => /files/.test(document.querySelector("#mx-p-status").textContent) || /Couldn't/.test(document.querySelector("#mx-p-status").textContent), null, { timeout: 120000 });
   await made();
   let files = await p.textContent("#mx-p-files");
-  ok("3D print makes the wire's boom and frame, and the mast clamp", /Boom and frame/.test(files) && /clamp/i.test(files), (await p.textContent("#mx-p-state")) + " " + files.replace(/\s+/g, " ").slice(0, 200));
+  ok("3D print makes the wire's boom and frame, and the mast clamp", /Boom and frame/.test(files) && /clamp/i.test(files), (await p.textContent("#mx-p-status")) + " " + files.replace(/\s+/g, " ").slice(0, 200));
   await p.evaluate(() => YS.app.go("design")); await p.click('#mx-form button[data-f="rod"]'); await solved();
   await p.evaluate(() => YS.app.go("print")); await p.waitForTimeout(300);
-  await p.check("#mx-p-clip"); await p.click("#mx-p-run"); await made();
+  await p.check("#mx-p-clip"); await made();
   files = await p.textContent("#mx-p-files");
   ok("and the rod's boom, jig, gauge and clips", /Boom/.test(files) && /Bending jig/.test(files) && /Gap gauge/.test(files) && /Tip clip/.test(files), files.replace(/\s+/g, " ").slice(0, 300));
 

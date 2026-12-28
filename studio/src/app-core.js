@@ -28,12 +28,19 @@
     swr: ["SWR", "How well the antenna takes power from the cable. 1.0 is perfect. Under 1.5 is good, and under 2 is usable. At SWR 2, about 11% of the power bounces back, a 0.5 dB loss."],
     bedcorner: ["Corner to corner", "A long part can lie across the bed's diagonal, which is longer than either side: about 360 mm on a 256 mm square bed, less what the part's width and brim need. Turn it in your slicer by the angle the file list gives. The corners have to be usable, and on some printers they aren't: purge lines, clips and the wipe tower can take them. A long part on the diagonal is also likelier to lift at its ends, so give it a brim."],
     printfit: ["Rod holes", "How much wider than the rod to model each hole, before the slicer's hole compensation. Print the coupon first: it has holes from 0.10 under to 0.10 over each rod's size. Use the one that grips the rod without bending it, and allow a little more, as a boom's longer holes print tighter than the coupon's."],
-    printscrews: ["Screws holding the rods", "A hole in the boom's back at each rod's middle, a little under M3, so that an M3 x 8 screw cuts its own thread in the plastic and presses on the rod. The driven element's two halves get one each, either side of the solder window. Print the coupon first and try the three screw holes on its end, with a rod in place: use the smallest one the screw goes into without splitting the plastic. In the models, a screw at a rod's middle changes nothing, because it sits where the rod's field across it is zero. The two on the driven element move the tuning by about 1 MHz, so fit them before you trim on the VNA, and leave them in."],
-    printgauge: ["The rod-cutting gauge", "A V along the top of the boom with a mark for each rod's length. Lay a rod in the V against the wall at its front end, by the 0, and cut it at the middle of its mark: each mark is 0.6 mm wide, so its edges are 0.3 mm short and 0.3 mm long. The marks come from the design's lengths when you make the files, so make the boom again if tuning changes a rod. Leave it off to cut with calipers or the Cut list's guide instead."],
-    printcheck: ["The check notches", "Two notches on the top of the boom, 100 mm apart between their inner walls. Set your calipers' outside jaws into the notches and close them on the top between them. If it reads 100.00 mm, within about 0.15 mm, the print is true and so are the gauge's marks. They're open to the boom's edge so that hole compensation can't move them."],
-    margin: ["Past the band", "How far beyond each end of your band the SWR and F/B limits must still hold. A real antenna comes out a little off the model, from the plastic, the coax and the model itself: the first DuvYagi's came out 9 MHz off. Trimming the driven element on a VNA moves the SWR's valley back, but not the F/B, so this room is what keeps a build that's a little off within your limits. It starts at 0.5% of the target, about 4.6 MHz at 915 MHz. 0 holds the limits only inside the band, which lets the search spend all the room on gain and leaves a design on a knife edge."],
-    favor: ["Make the best of", "Once a design has the gain you asked for and stays within your limits, this is what the search spends what's left on. Shortest boom finds the shortest boom that holds your gain, and on that boom the most gain at the radio across the band (the gain less what the rods lose as heat and what the SWR sends back), with a little credit for F/B: each dB of it counts as 0.05 dB of gain, up to 30 dB. Polishing does the same on the boom you have. Lowest SWR gives the best match. Highest F/B rejects most from behind. Both raises whichever of the two is worse, with SWR counted as return loss. A longer boom or another rod pays for them. SWR stops counting at 1.04 and F/B at 40 dB, as past those a real build can't hold on to them."],
-    boomtext: ["Your own text", "Anything you'd like on the boom: your name, call sign, a phone number, a club or the antenna's name. It's cut into a side wherever there's a clear stretch, 5 mm tall, smaller if it must be to fit. Capitals, digits, spaces and - . , : ' / ( ) # + only: lowercase is written as capitals, and anything else is left out. Up to 40 characters."],
+    printscrews: ["Screws holding the rods", "A hole in the boom's back at each rod's middle, a little under M3, so an M3 x 8 screw cuts its own thread and presses on the rod. The driven element's halves get one each, either side of the solder window. Print the coupon first and try its three screw holes with a rod in place: use the smallest one the screw goes into without splitting the plastic. In the model, a screw at a rod's middle changes nothing. The two on the driven element move the tuning by about 1 MHz, so fit them before you trim on the VNA, and leave them in."],
+    printgauge: ["The rod-cutting gauge", "A V along the top of the boom, or along its underside where the top bends too much for a rod to lie on it (turn the boom over to use it), with a mark for each rod's length. Lay a rod in the V, its end against the wall by the 0, and cut it at the middle of its mark, which is 0.6 mm wide: 0.3 mm short at one edge, 0.3 mm long at the other. The names go with the marks, not with the holes near them: R is the reflector, DE each half of the driven element, and D1, D2 and so on the directors. If tuning changes a rod, make the boom again. Leave the gauge off to cut with calipers or the Cut list's guide."],
+    printcheck: ["The check notches", "Two notches in the boom's top, or in its underside when the gauge is there, 100 mm apart between their inner walls. Set your calipers' outside jaws into the notches and close them on the plastic between them. If it reads 100.00 mm, within about 0.15 mm, the print is true and so are the gauge's marks. They're open to the boom's edge so that hole compensation can't move them."],
+    podtested: ["What's been tried", "Built, and up on a pole: a pod in ASA with a pouch cell, a Heltec V4 and a PeakMesh Pro in it (held with tape, as it came before the pegs), a 7 W solar panel on its top, no hood, and a 10 dBd DuvYagi in its socket. Quick Build has it step by step. Printed and working too: its ring, the finial, the seal in TPU, and the magnet base's feet. Two earlier cores held the battery well but were tight on the board, so the slots are looser now. The other batteries, boards, tops and ports, the power button, the drip hood as it's drawn now, and the bolt-on mounts are checked on the computer only."],
+    podboard: ["Node boards", "The Heltecs and the XIAO kits slide into slots by their edges. The RAK WisBlock bases screw onto posts with M2.5 x 6 self-tapping screws. Measure yours before you print: the V4 and the RAK19007 are from measurements and the maker's model, and some of the others' heights are estimates."],
+    podcharger: ["Solar charger", "Two pegs on the core, over the board, for a PeakMesh Pro (30 x 20 mm). The body stands 5 mm taller for its plugs. A small test plate comes with the files, to try your charger on first. There's no room for it over a RAK base."],
+    podbore: ["Inside width", "How wide the tube is inside. Leave it empty, and it's the least that holds the battery, the board and the ports you choose, from 55 mm up. Every part follows it: the ring, the O-ring and the magnet base too, so don't mix parts of pods of different widths."],
+    podswitch: ["Power button", "A 12 mm latching push button in the base, between the battery and the board. The battery then stands over it, so the pod is about 13 to 18 mm taller, and wider if the ports need it."],
+    podtop: ["The top", "Solar-ready: a blind threaded hole for a pointed finial now, or a solar roof or a panel's cap later. A swivel mount: made one with the body, for a camera-style solar panel. Sealed: nothing can go on it. SMA or N: for an antenna straight up, on an insert that screws in over an O-ring."],
+    podhood: ["Drip hood", "A steep collar over the joint between the ring and the body, so rain drips off outside it. The O-ring does the sealing; this keeps the water away from it. It needs supports under its foot, and its bottom 2.5 cm at half speed: printed at full speed, one failed."],
+    margin: ["Past the band", "How far past each end of your band the SWR and F/B limits must still hold. A real antenna comes out a little off the model, because of the plastic, the coax and the model itself: the first DuvYagi's best match was 9 MHz off. Trimming the driven element on a VNA brings the SWR down again, but not the F/B, so this room is what keeps a build that's a little off within your limits. It starts at 0.5% of the target, about 4.6 MHz at 915 MHz. At 0 the limits hold only inside the band, so a small error in the build can break them."],
+    favor: ["Make the best of", "What the search improves once a design has your gain and keeps your limits. Shortest boom: the shortest that holds your gain, and on it the most gain at the radio (after what the rods lose as heat and the SWR sends back), with a little credit for F/B: 0.05 dB for each dB, up to 30 dB. Lowest SWR: the best match. Highest F/B: the least from behind. Both: whichever of those two is worse gets raised. These three pay with a longer boom or another rod, and stop counting at SWR 1.04 and F/B 40 dB, which no real build holds on to. Polishing scores the same way, on the boom you have."],
+    boomtext: ["Your own text", "Anything you'd like on the boom: your name, call sign, a phone number, a club or the antenna's name. It stands out from a side wherever there's a clear stretch, 5 mm tall, or smaller if it has to be to fit. Up to 40 characters: capitals, digits, spaces and - . , : ' / ( ) # +. Lowercase becomes capitals, and anything else is left out."],
     forgiving: ["Forgiving?", "A short Build check of each polished design: 48 simulated builds with every rod cut and placed about 0.3 mm off, and the driven element trimmed on a VNA, as you would. Yes means 9 in 10 or more keep SWR under your limit at the target, Mostly 6 in 10 or more, and Fussy fewer: build that one with more care. The Build check tab does the full version."],
     gain: ["Gain", "How much stronger the signal is straight ahead than from a reference antenna. dBd compares with a plain dipole, dBi with an ideal point source; dBi is always 2.15 higher. Every 3 dB doubles the power."],
     fb: ["Front-to-back", "How much stronger the antenna is straight ahead than straight behind. F/B 20 dB means 1/100 of the power goes directly backward. Higher means it ignores more from directly behind."],
@@ -45,20 +52,20 @@
     quality: ["Accuracy", "How finely the rods are divided. Draft is about 0.1 ohm from Reference on typical designs and much faster, so it's used while you drag and while designing and polishing."],
     gap: ["Feed gap", "The space between the two halves of the driven element at the center. Set it first, then trim: it's hard to change once the coax is soldered."],
     gapRods: ["The gap and the rods", "Real rods keep their length when you move them apart, so a wider gap makes the driven element longer tip to tip. Each mm of gap then counts about twice: once for the length, and once for the wire. Untick it to hold tip to tip fixed and see the gap on its own."],
-    kind: ["What kind of antenna", "A Yagi is a beam: it puts its gain one way and needs aiming, which suits a link to a far node or a hilltop. A vertical dipole sends all round, about 2 dBi, with no aiming, which suits a node that talks to neighbours on every side. Both are vertical, as MeshCore and Meshtastic nodes are. The dipole here stands on an arm out from its mast, on the same printed parts as a Yagi's boom, with a hairpin and a capacitor to match it to 50 ohm coax, or on top as a sleeve dipole or a collinear. The dipoles are experimental: designed and checked on the computer, but none has been built yet."],
+    rods: ["The rods", "The reflector (R) is the longest, at the back. The driven element (DE) is the one the coax feeds, cut in two at its middle. The directors (D1, D2 and so on) stand in front of it and aim the beam forward. Positions are measured from the reflector."],
     dipmast: ["The mast beside a vertical dipole", "A metal mast beside a vertical dipole acts like a Yagi's reflector. About a quarter wave away (80 to 100 mm at 910 MHz), the dipole beams away from it: about 5 dBi away and minus 4 toward. Further out the pattern rounds out but keeps a ripple, about 6 dB at 250 mm and 4.6 dB at 400 mm, as the mast's and the dipole's waves add in some directions and cancel in others. It shifts the match too, so the design sizes the match with the mast in the model, as a 2 m steel rod. A wooden, fiberglass or plastic pole does none of this. Mounted on a wall, a short arm puts the wall behind it in the same way."],
-    dipcap: ["The capacitor in the dipole's match", "A dipole is about 73 ohm, and a hairpin across the feed can't bring that to 50 on its own, as it can a Yagi's driven element. A capacitor in series with the coax's centre conductor, after the hairpin, finishes the job. It's a standard value, so it can be bought, and the rod's and the hairpin's lengths are sized around it: 3.9, 4.7 or 5.6 pF all give an SWR near 1.15 across 902 to 928 MHz. Use a C0G (NP0) ceramic chip: other ceramics drift with temperature. None leaves the dipole unmatched, near 1.45. An open stub of coax can stand in for the capacitor: see its own help."],
-    stub: ["An open coax stub in place of the capacitor", "A short piece of coax, open at its far end, acts as a capacitor: the longer, the bigger, about 0.28 pF a millimetre for RG178 here. It goes where the capacitor goes, in series: the feed coax's centre conductor to the stub's braid, the stub's centre conductor to the upper half. So its braid isn't grounded: keep it short and tucked along the arm beside the hairpin, not hanging toward the dipole. Cut its end clean, the centre well clear of the braid, and seal it with neutral cure silicone, as water in the open end changes it a lot. Cut it a little long and trim it on the VNA; it only gets shorter. Its velocity factor is the datasheet's, which can be a couple of percent off: the trim takes that out. It's modelled as an ideal line, without its small loss."],
-    radome: ["In a pipe", "A tube over the antenna takes the wind and keeps rain and ice off the joints and the solder: commercial collinears stand in fiberglass. White Schedule 40 PVC pressure pipe is cheap and works at these frequencies, but test a scrap first: heat it in a microwave beside a cup of water for a minute, and if it warms, it soaks up signal (some grey or dark pipe does). Paint it, not metallic, or it yellows and goes brittle in the sun. 1 1/4 in leaves the stubs about 5 mm from the wall. The parts get collars that centre the rod in the bore and the mast cap a socket for the pipe's end, with a drain. The plastic lowers the antenna's frequency a little, and the model leaves it out: sweep it in its pipe and trim the top rod."],
-    collinear: ["Sections: a collinear", "One section is the sleeve dipole. With two or three, the rod goes on up in sections joined end to end, and at each joint a short loop of copper wire, folded down beside the rod below, delays the current so each section's runs in step with the one below. They add toward the horizon: a flatter beam that reaches further level, and less goes up and down. Two sections give about 4.7 dBi, three about 5.7, against a dipole's 2.2. The sections are longer than a half wave and the loops shorter than a quarter wave, which the model found best; a quarter-wave loop, the textbook's, turns the section above against the one below. The loops are modelled as real wire, so their nearness to the rod is in, and their wire's thickness and spacing matter nearly as much as their length. It's matched tight at your target and looser across the band: a node stays on one channel. Not built yet: the joints and loops aren't tried."],
+    dipcap: ["The capacitor in the dipole's match", "A dipole is about 73 ohm, and a hairpin across the feed can't bring that to 50 on its own, as it can a Yagi's driven element. A capacitor in series with the coax's center conductor, after the hairpin, finishes the job. It's a standard value, so it can be bought, and the rod's and the hairpin's lengths are sized around it: 3.9, 4.7 or 5.6 pF all give an SWR near 1.15 across 902 to 928 MHz. Use a C0G (NP0) ceramic chip: other ceramics drift with temperature. None leaves the dipole unmatched, near 1.45. An open stub of coax can stand in for the capacitor: see its own help."],
+    stub: ["An open coax stub in place of the capacitor", "A short piece of coax, open at its far end, acts as a capacitor: the longer, the bigger, about 0.28 pF a millimeter for RG178 here. It goes where the capacitor goes, in series: the feed coax's center conductor to the stub's braid, the stub's center conductor to the upper half. So its braid isn't grounded: keep it short and tucked along the arm beside the hairpin, not hanging toward the dipole. Cut its end clean, the center well clear of the braid, and seal it with neutral cure silicone, as water in the open end changes it a lot. Cut it a little long and trim it on the VNA; it only gets shorter. Its velocity factor is the datasheet's, which can be a couple of percent off: the trim takes that out. It's modeled as an ideal line, without its small loss."],
+    radome: ["In a pipe", "A tube over the antenna takes the wind and keeps rain and ice off the joints and the solder: commercial collinears stand in fiberglass. White Schedule 40 PVC pressure pipe is cheap and works at these frequencies, but test a scrap first: heat it in a microwave beside a cup of water for a minute, and if it warms, it soaks up signal (some gray or dark pipe does). Paint it, not metallic, or it yellows and goes brittle in the sun. 1 1/4 in leaves the stubs about 5 mm from the wall. The parts get collars that center the rod in the bore and the mast cap a socket for the pipe's end, with a drain. The plastic lowers the antenna's frequency a little, and the model leaves it out: sweep it in its pipe and trim the top rod."],
+    collinear: ["Sections: a collinear", "One section is the sleeve dipole. With two or three, the rod goes on up in sections joined end to end, and at each joint a short loop of copper wire, folded down beside the rod below, delays the current so each section's runs in step with the one below. They add toward the horizon: a flatter beam that reaches further level, and less goes up and down. Two sections give about 4.7 dBi, three about 5.9, against a dipole's 2.2. The sections are longer than a half wave and the loops shorter than a quarter wave, which the model found best; a quarter-wave loop, the textbook's, turns the section above against the one below. The loops are modeled as real wire, so their nearness to the rod is in, and their wire's thickness and spacing matter nearly as much as their length. It's matched tight at your target and looser across the band: a node stays on one channel. Not built yet: the joints and loops aren't tried."],
     sleeve: ["Where the dipole goes", "On an arm out from the mast, the dipole stands beside it, on the boom's own printed parts, and a metal mast makes its pattern lopsided: the Design tab shows how much. On top of a mast or of the node pod, it's a sleeve dipole: the lower half is a brass tube with the coax up its middle, soldered to the tube's top at the feed, and a printed hub there holds the rod above, the tube and the match. The tube's length is a quarter wave of the line inside it, so it chokes off current that would otherwise run down the outside of the coax and make the coax part of the antenna. Nothing is beside it, so it's round; what's under it, the mast or the pod, isn't in the model. Use a ferrite choke on the coax below as well."],
     round: ["Round it", "How even the dipole is all round it: the gain in its strongest direction over its weakest, with the rod upright. A lone dipole is within a fraction of a dB. A metal mast beside it makes it lopsided, as it reflects; the further away, the less, though it never quite goes."],
-    coil: ["A coil or a hairpin across the feed", "Off unless you tick it: Yagi Studio's own designs set the spacing so the driven element matches on its length alone, and don't need one. A coil or a hairpin soldered from one half of the driven element to the other, beside the coax, is a hairpin (or beta) match. With the driven element cut a little short, the antenna looks partly like a capacitor, and this cancels that and lifts the resistance toward 50 ohm. It lets the rods be spaced for gain and front-to-back and the match be fixed afterwards. A coil of one turn of 22 AWG wire, 1/4 in across, is about 15 nH. A hairpin is the same thing as a U of wire, its length from the rods to the bend setting it: 22 AWG with its legs 5 mm apart, about 13 mm long, does what that coil does, and it's easy to bend shorter or longer on the VNA. The Tune tab offers one for an antenna that's already built, where it can save new rods. It's modelled as an ideal coil, or a shorted two-wire line, without its loss, and it doesn't change gain or the pattern. The NEC and YagiCAD files leave it out."],
-    metal: ["The rods' metal", "Any of these works. On the 10 dBd DuvYagi at 910 MHz, with every rod the same metal, the model gives 10.16 dBd in copper, 10.15 in aluminium, 10.12 in brass and 9.93 in stainless steel (10.20 if the metal had no loss), so copper, aluminium and brass are alike and stainless costs about 0.2 dB. Aluminium is light, cheap and easy to cut, but solder won't take to it without special flux, so the driven element is often brass, which solders easily. Copper conducts best and solders well, but it's soft and bends easily, and it darkens outdoors, which doesn't matter at these frequencies. Stainless steel is stiff and doesn't corrode, but it conducts poorly and is hard to solder. Stainless here means stainless steel; plain or galvanized steel conducts better, and isn't offered. Ideal is a metal with no loss at all, only for comparing."],
-    cap: ["A capacitor in series at the feed", "Off unless you tick it: trimming the driven element does the same job, and a capacitor at 915 MHz is a fiddly part. A small capacitor between the coax's centre wire and its half of the driven element takes reactance off, as if the element were shorter: a driven element that's a little long can be put right without filing. With a coil or hairpin across the feed it makes an L network, which can match a resistance other than 50 ohm. Use a C0G (NP0) chip capacitor, 0603 or 0805, with the shortest leads you can: at these frequencies a lead's few millimetres matter. The Tune tab offers one for an antenna that's already built. It's modelled as an ideal capacitor. The NEC and YagiCAD files leave it out."],
-    wire: ["The coax's leads in the gap", "The model treats each half of the driven element as full thickness right up to the gap. Really, the coax's thin centre wire and braid carry the current across those few millimetres, the centre wire to one half and the braid to the other, which adds a little inductance: about 9 ohm at 910 MHz for a 3 mm gap. Nothing connects the two halves; this is only about the thin leads that feed them. Tick it for a split driven element fed directly by coax, and set the size to your coax's centre wire (0.3 mm for RG178). It changes the match, so a real driven element finishes a little shorter than a model without it expects. Gain doesn't change. Keep the leads short: bare wire longer than the gap adds more, especially if it sticks out sideways. It comes from a model of the rod's real shape, not from a measurement."],
+    coil: ["A coil or a hairpin across the feed", "Off unless you tick it: Yagi Studio's own designs match on the driven element's length alone. A coil or hairpin is a bit of wire soldered from one half of the driven element to the other, beside the coax (also called a beta match). With the driven element cut a little short, it brings the feed up to 50 ohm, so the rods can be spaced for gain and the match fixed afterwards. One turn of 22 AWG wire, 1/4 in across, is about 15 nH. A hairpin is the same thing as a U of wire: 22 AWG, legs 5 mm apart, about 13 mm long, does what that coil does, and you can bend it shorter or longer on the VNA. The Tune tab offers one where it could save new rods. It's modeled without its loss, and it doesn't change the gain or the pattern. The NEC and YagiCAD files leave it out."],
+    metal: ["The rods' metal", "Any of these works. On the 10 dBd DuvYagi, with every rod in one metal, the model gives 10.15 dBd in copper, 10.13 in aluminum, 10.11 in brass and 9.91 in stainless steel, so only stainless costs anything: about 0.2 dB. Aluminum is light, cheap and easy to cut, but takes solder only with special flux, so the driven element is often brass, which solders easily. Copper solders well too, but it's soft and bends easily. It darkens outdoors, which does no harm here. Stainless is stiff and doesn't corrode, but it's hard to solder. Plain and galvanized steel aren't offered. Ideal has no loss at all (10.20 dBd), only for comparing."],
+    cap: ["A capacitor in series at the feed", "Off unless you tick it: trimming the driven element does the same job, and a capacitor at 915 MHz is a fiddly part. A small capacitor between the coax's center wire and its half of the driven element takes reactance off, as if the element were shorter: a driven element that's a little long can be put right without filing. With a coil or hairpin across the feed it makes an L network, which can match a resistance other than 50 ohm. Use a C0G (NP0) chip capacitor, 0603 or 0805, with the shortest leads you can: at these frequencies a lead's few millimeters matter. The Tune tab offers one for an antenna that's already built. It's modeled as an ideal capacitor. The NEC and YagiCAD files leave it out."],
+    wire: ["The coax's leads in the gap", "The coax feeds the two halves of the driven element through its thin center wire and its braid, and those few millimeters of lead add a little inductance: about 9 ohm at 910 MHz for a 3 mm gap. The model leaves that out unless you tick this. Tick it for a split driven element fed straight by coax, and enter your coax's center wire (0.3 mm for RG178). The gain stays the same, but the match shifts, so a real driven element finishes a little shorter than the plain model expects. Keep the leads short: bare wire longer than the gap adds more, above all if it sticks out sideways. The figure comes from a model of the rod's real shape, not from a measurement."],
     bends: ["Bent rods", "A rod bent along the boom changes its distance from its neighbors. That matters most for the driven element and the first director, which are closest. Bends sideways and rods a little off center hardly matter, except the driven element's: if the coax hangs near the rods, one half longer than the other can change the SWR a lot. Tune my antenna can work that out. Gain is rarely hurt, but the match can be, so bending the driven element or D1 is also a free way to tune."],
-    folded: ["Folded dipoles", "A folded dipole raises the feed resistance about four times, and needs a 4:1 balun to match it. On a LoRa Yagi it gains little: modeled on the 6-rod DuvYagi it had the same gain and the same SWR bandwidth as a split element, since the directors set that bandwidth and a LoRa signal is far narrower than it anyway. It also has no tips to trim. It can make more sense for other uses: a design with a very low feed resistance, near 12 ohm, or a DC path across the feed to drain static. It's not offered here yet, though tests/crooked.js can model one."],
+    folded: ["Folded dipoles", "A folded dipole raises the feed resistance about four times, and needs a 4:1 balun to match it. On a LoRa Yagi it gains little: modeled on the 6-rod DuvYagi it had the same gain and the same SWR bandwidth as a split element, since the directors set that bandwidth and a LoRa signal is far narrower than it anyway. It also has no tips to trim. It can make more sense for other uses: a design with a very low feed resistance, near 12 ohm, or a DC path across the feed to drain static. It's not offered here yet."],
     guide: ["Cutting guide", "A 3D-printed block that sets each rod's length. It's as accurate as your print, so calibrate first, and measure the guide and your first rod before trusting it. Rods need about ±0.3 mm."],
     radio: ["Radio settings", "Bandwidth, spreading factor and coding rate don't change the antenna, which only cares about the frequency. They decide the link: a higher spreading factor or a narrower bandwidth hears weaker signals, but each message stays on the air longer. Every node on a network has to use the same frequency, bandwidth and spreading factor."],
     endcap: ["Flat rod ends", "A solid rod with flat ends acts slightly longer than the open tube the math assumes: about 0.1 radii per end. This was measured with a separate full-surface model. Leave it on for solid rods."],
@@ -67,122 +74,176 @@
     coaxout: ["Where the coax runs", "The coax's shield is soldered to one half of the driven element, so current also runs back along the outside of the shield, and the coax becomes one more rod of the antenna. Where it hangs then changes the SWR. Tell the model where it runs while you measure, and the fit won't blame your rods for what the coax does. Set it again if you move the coax."],
     cable: ["Cable to the VNA", "A cable between the feed and the VNA changes the reading. Loss makes SWR look better than it is, and its length rotates R and X. If you measure through a pigtail soldered to the antenna, enter it here."],
     sigma: ["Typical error", "About 2 in 3 parts fall within this amount and nearly all within twice it. ±0.3 mm is careful work with calipers and a file."],
-    trim: ["Trim on the VNA", "Each simulated build gets its driven element cut to cancel the reactance at the target, as you'd do with a VNA."],
-    fit: ["How the fit works", "It finds how much longer or shorter each group of rods would have to act for the model to match your readings. A rod can act short because it was cut short, or because of something the model doesn't include, so treat it as a working explanation, not proof."],
+    trim: ["Trim on the VNA", "Each simulated build gets its driven element (or the part that's trimmed on this kind of antenna) trimmed for the lowest SWR at the target, as you'd do with a VNA."],
+    fit: ["How the fit works", "It finds how much longer or shorter each group of rods (or loops, or whatever this antenna is made of) would have to act for the model to match your readings. A rod can act short because it was cut short, or because of something the model doesn't include, so treat it as a working explanation, not proof."],
   };
-  A.help = (key) => `<button type="button" class="help" data-help="${key}" aria-label="What is ${esc(GLOSSARY[key] ? GLOSSARY[key][0] : key)}?">?</button>`;
+  A.help = (key) => `<button type="button" class="help" data-help="${key}" aria-label="Help: ${esc(GLOSSARY[key] ? GLOSSARY[key][0] : key)}">?</button>`;
 
   let tipEl = null;
+  /** Puts a box beside a point, below and to its right unless that runs off the window. */
+  const beside = (el, x, y, up) => {
+    const b = el.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
+    el.style.left = Math.max(8, Math.min(W - b.width - 8, x)) + "px";
+    el.style.top = Math.max(8, y + b.height + 8 <= H ? y : up === undefined ? H - b.height - 8 : up - b.height) + "px";
+  };
   A.showTip = (html, x, y) => {
     if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "tipbox"; tipEl.setAttribute("role", "tooltip"); document.body.appendChild(tipEl); }
     tipEl.innerHTML = html;
     tipEl.hidden = false;
-    const r = tipEl.getBoundingClientRect();
-    tipEl.style.left = Math.max(6, Math.min(window.innerWidth - r.width - 6, x + 14)) + "px";
-    tipEl.style.top = Math.max(6, Math.min(window.innerHeight - r.height - 6, y + 14)) + "px";
+    beside(tipEl, x + 14, y + 14, y - 10);
   };
   A.hideTip = () => { if (tipEl) tipEl.hidden = true; };
-  const showHelp = (btn) => {
+
+  /* The small ? buttons. Pointing at one shows its meaning while you point; a click or a tap keeps it open, so a long one can be
+     scrolled, until you press elsewhere, press it again or press Escape. */
+  let helpEl = null, helpFor = null, kept = false;
+  const shutHelp = () => { if (helpEl) helpEl.hidden = true; if (helpFor) { helpFor.classList.remove("open"); helpFor.removeAttribute("aria-expanded"); } helpFor = null; kept = false; };
+  const showHelp = (btn, keep) => {
     const g = GLOSSARY[btn.dataset.help];
     if (!g) return;
-    const r = btn.getBoundingClientRect();
-    A.showTip(`<b>${esc(g[0])}</b><br>${esc(g[1])}`, r.left, r.bottom);
+    if (helpFor && helpFor !== btn) shutHelp();
+    if (!helpEl) { helpEl = document.createElement("div"); helpEl.id = "help-text"; document.body.appendChild(helpEl); }
+    helpFor = btn; kept = !!keep;
+    helpEl.className = "tipbox" + (keep ? " stay" : "");
+    helpEl.setAttribute("role", keep ? "note" : "tooltip");
+    helpEl.innerHTML = `<b>${esc(g[0])}</b><br>${esc(g[1])}`;
+    helpEl.hidden = false; helpEl.scrollTop = 0;
+    btn.classList.toggle("open", kept); btn.setAttribute("aria-describedby", "help-text"); btn.setAttribute("aria-expanded", String(kept));
+    const b = btn.getBoundingClientRect();
+    beside(helpEl, b.left, b.bottom + 7, b.top - 7);
   };
-  document.addEventListener("mouseover", (e) => { const b = e.target.closest && e.target.closest("[data-help]"); if (b) showHelp(b); });
-  document.addEventListener("mouseout", (e) => { if (e.target.closest && e.target.closest("[data-help]")) A.hideTip(); });
-  document.addEventListener("focusin", (e) => { if (e.target.dataset && e.target.dataset.help) showHelp(e.target); });
-  document.addEventListener("focusout", (e) => { if (e.target.dataset && e.target.dataset.help) A.hideTip(); });
-  document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-help]"); if (b) { e.preventDefault(); showHelp(b); } });
+  const helpAt = (e) => (e.target.closest ? e.target.closest("[data-help]") : null);
+  document.addEventListener("pointerover", (e) => { const b = helpAt(e); if (b && e.pointerType === "mouse" && !kept) showHelp(b, false); });
+  document.addEventListener("pointerout", (e) => { if (helpAt(e) && !kept) shutHelp(); });
+  document.addEventListener("focusin", (e) => { const b = helpAt(e); if (b && !kept && b.matches(":focus-visible")) showHelp(b, false); });
+  document.addEventListener("focusout", (e) => { if (helpAt(e) && !kept) shutHelp(); });
+  document.addEventListener("click", (e) => {
+    const b = helpAt(e);
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();        // inside a label or a summary, it's the help that opens, not the box or the section
+    if (helpFor === b && kept) shutHelp(); else showHelp(b, true);
+  }, true);
+  document.addEventListener("pointerdown", (e) => { if (kept && !helpAt(e) && !(helpEl && helpEl.contains(e.target))) shutHelp(); }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && helpFor) { shutHelp(); e.stopImmediatePropagation(); } }, true);
+  document.addEventListener("scroll", (e) => { if (helpFor && !(helpEl && helpEl.contains(e.target))) shutHelp(); }, true);
 
   let toastTimer = null;
-  A.toast = (text) => {
+  /** A line at the foot of the page. act: [label, what it does], such as Undo; then it stays longer. */
+  A.toast = (text, act) => {
     let t = $(".toast");
     if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
     t.textContent = text;
+    if (act) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = act[0];
+      b.onclick = () => { t.hidden = true; act[1](); };
+      t.appendChild(b);
+    }
     t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
-  };
-
-  /** A built-in dialog, because the page's frame may refuse alert, confirm and prompt. */
-  A.modal = (html, onOpen) => {
-    const back = document.createElement("div");
-    back.className = "modal-back";
-    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
-    const close = () => { back.remove(); document.removeEventListener("keydown", onKey); };
-    const onKey = (e) => { if (e.key === "Escape") close(); };
-    back.addEventListener("pointerdown", (e) => { if (e.target === back) close(); });
-    document.addEventListener("keydown", onKey);
-    document.body.appendChild(back);
-    if (onOpen) onOpen(back, close);
-    return close;
-  };
-
-  A.menu = (anchor, html, onOpen) => {
-    $$(".menu").forEach((m) => m.remove());
-    const m = document.createElement("div");
-    m.className = "menu";
-    m.innerHTML = html;
-    document.body.appendChild(m);
-    const r = anchor.getBoundingClientRect(), mr = m.getBoundingClientRect();
-    m.style.left = Math.max(8, Math.min(window.innerWidth - mr.width - 8, r.left)) + "px";
-    m.style.top = Math.min(window.innerHeight - mr.height - 8, r.bottom + 4) + "px";
-    const close = () => { m.remove(); document.removeEventListener("pointerdown", away, true); };
-    const away = (e) => { if (!m.contains(e.target)) close(); };
-    setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
-    if (onOpen) onOpen(m, close);
-    const first = m.querySelector("button");
-    if (first) first.focus();
-    return close;
-  };
-
-  /** Reads a length: millimetres by default, and inches where hardware is sold in them. */
-  A.parseLen = (txt) => {
-    const t = String(txt).trim().toLowerCase();
-    const frac = t.match(/^(\d+)\s*\/\s*(\d+)\s*(in|inch|inches|")$/);
-    if (frac) return (parseFloat(frac[1]) / parseFloat(frac[2])) * 25.4;
-    const inch = t.match(/^([\d.]+)\s*(in|inch|inches|")$/);
-    if (inch) return parseFloat(inch[1]) * 25.4;
-    const v = parseFloat(t.replace(/mm$/, ""));
-    return /^-?[\d.]+\s*(mm)?$/.test(t) && isFinite(v) ? v : NaN;
+    toastTimer = setTimeout(() => { t.hidden = true; }, Math.max(act ? 8000 : 3200, 55 * text.length));      // a longer one stays long enough to read
   };
 
   /**
-   * Zoom for a part's preview drawn on a canvas (the owner, 2026-11-29): the mouse wheel zooms toward the point under the
-   * pointer, so any end of a long boom can be looked at closely, and a double click goes back to the whole part. Returns the
-   * view's state, which the drawing applies as screen = middle + (ox, oy) + z times its own scale. A new part (part()) starts
-   * whole again.
+   * A built-in dialog, because the page's frame may refuse alert, confirm and prompt. The page behind it is out of reach while it's
+   * open, by the keyboard too; Escape or a press outside closes it; and what you were on has the focus again when it goes.
    */
-  A.zoomView = (c, draw, part) => {
-    const st = { z: 1, ox: 0, oy: 0, of: null };
-    st.check = () => { const p = part(); if (p !== st.of) { st.of = p; st.z = 1; st.ox = 0; st.oy = 0; } };
-    c.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      const r = c.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2, my = e.clientY - r.top - r.height / 2;
-      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1);
-      const z = Math.max(1, Math.min(20, st.z * Math.exp(-dy * 0.0015)));
-      // the point under the pointer stays there
-      st.ox = z === 1 ? 0 : mx - (mx - st.ox) * z / st.z; st.oy = z === 1 ? 0 : my - (my - st.oy) * z / st.z; st.z = z;
-      draw();
-    }, { passive: false });
-    c.addEventListener("dblclick", () => { st.z = 1; st.ox = 0; st.oy = 0; draw(); });
-    return st;
+  const open = [];
+  let named = 0;
+  A.modal = (html, onOpen) => {
+    const back = document.createElement("div"), was = document.activeElement;
+    back.className = "modal-back";
+    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
+    const box = back.firstChild, title = box.querySelector("h2");
+    if (title) { if (!title.id) title.id = "dialog-" + (++named); box.setAttribute("aria-labelledby", title.id); }
+    const close = () => {
+      if (!back.isConnected) return;
+      back.remove();
+      document.removeEventListener("keydown", onKey);
+      open.splice(open.indexOf(back), 1);
+      if (back.onclosed) back.onclosed();      // what a dialog has to stop, however it's closed: its button, Escape, a press outside, Android's Back
+      const under = open[open.length - 1];
+      if (under) under.inert = false; else { $("#app").inert = false; document.documentElement.classList.remove("has-modal"); }
+      if (was && was.isConnected && was !== document.body && !was.closest("[inert]")) was.focus({ preventScroll: true });
+    };
+    const onKey = (e) => {
+      if (open[open.length - 1] !== back) return;
+      if (e.key === "Escape") { e.preventDefault(); close(); return; }
+      if (e.key !== "Tab") return;
+      // Tab goes round inside it
+      const stops = $$("button, input, select, textarea, a[href], summary, [tabindex]", box).filter((q) => !q.disabled && q.tabIndex >= 0 && q.getClientRects().length);
+      if (!stops.length) { e.preventDefault(); return; }
+      const first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
+      if (e.shiftKey ? at === first || at === box || !box.contains(at) : at === last || !box.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    };
+    // closed by a press that starts and ends outside, so selecting text in it and letting go outside doesn't
+    let outside = false;
+    back.addEventListener("pointerdown", (e) => { outside = e.target === back; });
+    back.addEventListener("click", (e) => { if (e.target === back && outside) close(); });
+    document.addEventListener("keydown", onKey);
+    if (open.length) open[open.length - 1].inert = true; else { $("#app").inert = true; document.documentElement.classList.add("has-modal"); }
+    open.push(back);
+    document.body.appendChild(back);
+    if (onOpen) onOpen(back, close);
+    if (back.isConnected && !back.contains(document.activeElement)) box.focus({ preventScroll: true });
+    return close;
+  };
+
+  /** A menu under its button: arrow keys go up and down it, Escape or a press elsewhere closes it. */
+  A.menu = (anchor, html, onOpen) => {
+    $$(".menu").forEach((m) => m.remove());
+    const m = document.createElement("div");
+    m.className = "menu"; m.setAttribute("role", "menu");
+    m.innerHTML = html;
+    document.body.appendChild(m);
+    const b = anchor.getBoundingClientRect();
+    beside(m, b.left, b.bottom + 5);
+    const items = () => $$("button", m).filter((q) => !q.disabled);
+    items().forEach((q) => q.setAttribute("role", "menuitem"));
+    const close = (back) => { m.remove(); document.removeEventListener("pointerdown", away, true); if (back === true && anchor.isConnected) anchor.focus({ preventScroll: true }); };
+    const away = (e) => { if (!m.contains(e.target)) close(); };
+    m.addEventListener("keydown", (e) => {
+      const list = items(), k = list.indexOf(document.activeElement), to = { ArrowDown: k + 1, ArrowUp: k - 1, Home: 0, End: list.length - 1 }[e.key];
+      if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); close(true); } else if (to !== undefined) { e.preventDefault(); list[(to + list.length) % list.length].focus(); }
+    });
+    setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
+    if (onOpen) onOpen(m, close);
+    const first = items()[0];
+    if (first) first.focus({ preventScroll: true });
+    return close;
+  };
+
+  /** Reads a length: millimeters by default, and inches where hardware is sold in them. */
+  A.parseLen = (txt) => {
+    const t = String(txt).trim().toLowerCase().replace(/(\d),(?=\d)/g, "$1.");      // a decimal comma, as most of Europe types it and its phones' number pads offer
+    const frac = t.match(/^(?:(\d+)[\s-]+)?(\d+)\s*\/\s*(\d+)\s*(in|inch|inches|")$/);      // 1/8 in, 5 3/4 in
+    if (frac) return ((+frac[1] || 0) + frac[2] / frac[3]) * 25.4;
+    const inch = t.match(/^(\d*\.?\d+|\d+\.)\s*(in|inch|inches|")$/);
+    if (inch) return parseFloat(inch[1]) * 25.4;
+    return /^-?(\d*\.?\d+|\d+\.)\s*(mm)?$/.test(t) ? parseFloat(t) : NaN;
   };
 
   /**
    * Wires a number box: updates as you type, commits on Enter or leaving the box, and steps with the
    * arrow keys (0.1; Shift 1; Alt 0.01). Returns nothing; get and set work on the live model.
    */
+  /** A box that takes a minus: an iPhone's number pad hasn't got one, so there it gets the whole keyboard. */
+  A.signed = (input) => { if (root.ysWeb && root.ysWeb.ios) input.inputMode = "text"; };
   A.bindNum = (input, o) => {
     const dec = o.decimals === undefined ? 1 : o.decimals;
+    if (o.min < 0) A.signed(input);
     const show = () => { const v = o.get(); input.value = isFinite(v) ? Number(v).toFixed(dec).replace(/\.?0+$/, (m) => (m.startsWith(".") ? "" : m)) : ""; };
     const valid = (v) => isFinite(v) && (o.min === undefined || v >= o.min) && (o.max === undefined || v <= o.max);
     show();
+    // was: the value when the box was entered, to go back to if what's typed ends up unreadable (emptied, or "146x"), as each key on
+    // the way has already set the part that could be read. dirty: set, but not committed yet (an arrow key's step)
+    let was = NaN, dirty = false;
+    input.addEventListener("focus", () => { was = o.get(); dirty = false; });
     input.addEventListener("input", () => {
       const v = o.parse ? o.parse(input.value) : A.parseLen(input.value);
       const good = valid(v);
       input.classList.toggle("bad", !good);
-      if (good) o.set(v, false);
+      if (good) { o.set(v, false); dirty = true; }
     });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { input.blur(); return; }
@@ -190,15 +251,17 @@
       e.preventDefault();
       const st = (e.shiftKey ? 1 : e.altKey ? 0.01 : 0.1) * (o.stepScale || 1) * (e.key === "ArrowUp" ? 1 : -1);
       const v = +(o.get() + st).toFixed(4);
-      if (valid(v)) { o.set(v, false); show(); }
+      if (valid(v)) { o.set(v, false); dirty = true; show(); }
     });
     input.addEventListener("change", () => {
       input.classList.remove("bad");
-      const v = o.parse ? o.parse(input.value) : A.parseLen(input.value);
+      const v = o.parse ? o.parse(input.value) : A.parseLen(input.value), typed = input.value.trim();
+      dirty = false;
       if (valid(v)) o.set(v, true);
+      else if (valid(was)) { o.set(was, true); if (typed) A.toast(`"${typed}" can't go there, so the box is back to what it was.`); }
       show();
     });
-    input.addEventListener("blur", () => { input.classList.remove("bad"); show(); if (o.commitOnBlur) o.commitOnBlur(); });
+    input.addEventListener("blur", () => { input.classList.remove("bad"); if (dirty) { dirty = false; o.set(o.get(), true); } show(); });
     // a redraw puts the model's value back in the box, but never into the box being typed in: there it would turn "45." back
     // into "45" before the next digit came, so decimals couldn't be typed (found on a phone, on the Moxon's sizes)
     input._refresh = () => { if (document.activeElement !== input) show(); };
@@ -208,7 +271,8 @@
   const STORE = "yagi-studio-v1";
   const storage = {
     read: () => { try { return JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (e) { return {}; } },
-    write: (o) => { try { localStorage.setItem(STORE, JSON.stringify(Object.assign(storage.read(), o))); } catch (e) { /* private window: carry on */ } },
+    /** False when the browser wouldn't keep it (a private window, blocked site data, storage full): Save has to say so. */
+    write: (o) => { try { localStorage.setItem(STORE, JSON.stringify(Object.assign(storage.read(), o))); return true; } catch (e) { return false; } },
   };
   A.storage = storage;
 
@@ -227,36 +291,66 @@
     if (u) u.disabled = !S.history.length;
     if (r) r.disabled = !S.future.length;
   };
+  /**
+   * Another design is open: the last one's figures aren't its, so they go. Until its own come, the screens say it's working (an
+   * experimental kind can take seconds), and an answer still on its way for the old one is dropped when it lands.
+   */
+  let opened = 0;
+  const forget = () => { opened++; S.rows = null; S.detail = null; $("#app").classList.add("solving"); };
+
   A.undo = () => {
     if (!S.history.length) return;
     S.future.push(S.snapshot);
     S.snapshot = S.history.pop();
+    swap("Undid");
+  };
+  /** The design an Undo or a Redo brings back. The figures follow it to its own frequency; and where what changed isn't on this screen, it says so. */
+  const swap = (did) => {
+    const was = S.design;
+    forget();
     S.design = JSON.parse(S.snapshot);
+    if (S.design.f0 !== was.f0) S.cursor = S.design.f0;
     A.designChanged(true);
     A.updateUndo();
     storage.write({ design: S.design });
+    const bare = (d) => { const q = Object.assign({}, d); delete q.tune; delete q.goals; return JSON.stringify(q); };
+    if (S.design.name !== was.name) A.toast(`Back to "${S.design.name}".`);
+    else if (bare(S.design) === bare(was)) { if (JSON.stringify(S.design.tune) !== JSON.stringify(was.tune)) { if (S.view !== "tune") A.toast(`${did} a change on the Tune tab.`); } else A.toast(`${did} a change to your goals.`); }
   };
   A.redo = () => {
     if (!S.future.length) return;
     S.history.push(S.snapshot);
     S.snapshot = S.future.pop();
-    S.design = JSON.parse(S.snapshot);
-    A.designChanged(true);
-    A.updateUndo();
-    storage.write({ design: S.design });
+    swap("Redid");
   };
 
   /** Loads a whole new design. */
   A.loadDesign = (d, keepHistory) => {
-    if (keepHistory) A.commit();
+    if (keepHistory) { A.commit(); A.remember(S.design); }
+    const before = S.design;
+    forget();
     S.design = JSON.parse(JSON.stringify(d));
     if (!S.design.tune) S.design.tune = A.emptyTune();
     if (!keepHistory) { S.history.length = 0; S.future.length = 0; S.snapshot = ""; }
     S.rangeAuto = true;
     S.cursor = S.design.f0;
     S.pinned = null; S.nec = null;
+    // drawn before it's kept: a design the page can't show mustn't become the one it opens with next time
+    try { A.designChanged(true); } catch (err) { S.design = before; if (before) A.designChanged(true); throw err; }
+    if (A.plan) A.plan.opened();
     A.commit();
-    A.designChanged(true);
+  };
+
+  /**
+   * The designs that were open before this one, the last few, for the Open menu: opening a preset and closing the page used to lose
+   * an unsaved design for good, as Undo doesn't outlive the page. Not those that are saved, or a preset nobody touched.
+   */
+  const RECENT = 5;
+  A.remember = (d) => {
+    if (!d || !d.elements) return;
+    const st = storage.read(), text = JSON.stringify(d), same = (q) => q && JSON.stringify(q) === text, lean = (q) => { const c = JSON.parse(JSON.stringify(q)); delete c.tune; c.elements.forEach((e) => delete e.id); return JSON.stringify(c); };
+    if (same((st.library || {})[d.name]) || Object.values(YS.PRESETS).some((p) => { const q = p(); return q.name === d.name && lean(q) === lean(d); })) return;
+    storage.write({ recent: [{ at: Date.now(), design: JSON.parse(text) }].concat((st.recent || []).filter((q) => q.design && q.design.name !== d.name)).slice(0, RECENT) });
   };
 
   A.emptyTune = () => ({ readings: [], measured: {}, range: null, sample: false, free: { directors: true, driven: true, reflector: false } });
@@ -264,9 +358,10 @@
   /* ------------ the solve loop: latest wins, draft first while dragging ------------ */
   A.autoRange = () => {
     const d = S.design;
-    const half = Math.max(0.03 * d.f0, (d.band[1] - d.band[0]) * 0.9);
+    // (never more than half the target each way: a target of 9 MHz, or the first figure of one being typed, swept from under zero)
+    const half = Math.min(0.5 * d.f0, Math.max(0.03 * d.f0, (d.band[1] - d.band[0]) * 0.9)), inside = (f) => Math.min(1.5 * d.f0, Math.max(0.5 * d.f0, f));
     const round = d.f0 > 500 ? 1 : d.f0 > 100 ? 0.5 : 0.1;
-    S.range = [Math.floor(Math.min(d.f0 - half, d.band[0]) / round) * round, Math.ceil(Math.max(d.f0 + half, d.band[1]) / round) * round];
+    S.range = [Math.max(round, Math.floor(Math.min(d.f0 - half, inside(d.band[0])) / round) * round), Math.ceil(Math.max(d.f0 + half, inside(d.band[1])) / round) * round];
   };
   A.freqs = (count) => {
     const [a, b] = S.range, n = count || S.points, out = [];
@@ -285,7 +380,7 @@
 
   async function pump() {
     if (running || !wanted) return;
-    const mode = wanted;
+    const mode = S.rows ? wanted : "full", mine = opened;      // with nothing worked out yet, there's no sweep for a cursor to move on
     wanted = null;
     running = true;
     const started = performance.now();
@@ -293,21 +388,18 @@
       const solver = YS.toSolver(S.design);
       if (mode === "cursor") {
         const det = await A.pool.run("detail", { solver, f: S.cursor, quality: S.quality }, "ui");
-        S.detail = det;
+        if (mine === opened) S.detail = det;
       } else {
         // a kind with many rods (the corner reflector's 27) asks for draft, about 0.2 ohm from normal on it, and fewer points
         const ks = (A.KINDS[A.kind()] || {}).solve || {};
         const q = mode === "drag" ? "draft" : ks.quality || S.quality;
         const rows = await A.pool.sweep(solver, A.freqs(ks.points), q);
         const det = await A.pool.run("detail", { solver, f: S.cursor, quality: q, grid: mode === "drag" ? [37, 73] : [61, 121] }, "ui");
-        S.rows = rows;
-        S.detail = det;
-        S.solveMs = performance.now() - started;
-        S.solvedQuality = q;
+        if (mine === opened) Object.assign(S, { rows, detail: det, solveMs: performance.now() - started, solvedQuality: q });
       }
-      A.onResults();
+      if (mine === opened) { $("#app").classList.remove("solving"); A.onResults(); }
     } catch (err) {
-      A.toast("The solver stopped: " + err.message);
+      A.toast("The solver stopped: " + err.message + " Undo your last change, or reload the page. Your design is kept.");
     }
     running = false;
     if (mode === "drag" && !wanted) {
@@ -351,14 +443,32 @@
     if (S.rangeAuto) A.autoRange();
     if (!S.cursor) S.cursor = S.design.f0;
     A.renderChrome();
+    A.renderLive();
     const view = A.activeView();
     if (view && view.refreshDesign) view.refreshDesign(full);
     A.requestSolve(full ? "full" : "drag");
   };
 
+  /** Whether the browser can print this page: not when it's shown inside another. */
+  A.canPrint = () => { try { return window.top === window.self && !!window.print; } catch (e) { return false; } };
+
+  /** The open design's figures at its target, in the bar on every tab, and stuck to the top of the Design tab on a phone. */
+  A.renderLive = () => {
+    const el = $("#live");
+    if (!el) return;
+    const on = S.view !== "quick" && !(S.view === "design" && A.planStage && A.planStage() !== "antenna" && !A.ownView("design"));
+    el.hidden = !on;
+    if (!on) return;
+    if (!S.rows || S.rows.length < 2) { el.innerHTML = `<span class="busy"><i class="turning"></i>Working it out…</span>`; return; }
+    const f0 = S.design.f0, at = (k) => A.interp(S.rows, f0, k), swr = at("swr"), [cls, word] = A.swrClass(swr), v = A.valleyOfRows(S.rows), dbd = A.kind() === "yagi" || A.kind() === "twobeam";
+    el.innerHTML = `<span title="${word} at ${fmt(f0, 3)} MHz"><i class="${cls}"></i>SWR <b>${fmt(swr, 2)}</b></span><span title="Gain at the target"><b>${fmt(at(dbd ? "gainDbd" : "gainDbi"), 1)}</b>${dbd ? "dBd" : "dBi"}</span>`
+      + (A.kind() === "dipole" ? "" : `<span title="Front-to-back at the target">F/B <b>${fmt(Math.min(at("fb"), 60), 0)}</b>dB</span>`) + `<span title="Where the SWR is lowest">valley <b>${fmt(v.f, 1)}</b></span>`;
+  };
+
   A.onResults = () => {
     const st = $("#status");
     if (st) st.textContent = `${S.solveMs.toFixed(0)} ms · ${S.solvedQuality}`;
+    A.renderLive();
     const v = A.activeView();
     if (v && v.refreshResults) v.refreshResults();
   };
@@ -383,10 +493,24 @@
     return rows[rows.length - 1][key];
   };
   A.swrClass = (swr) => (swr <= 1.5 ? ["good", "Good match"] : swr <= 2 ? ["warn", "Usable"] : ["bad", "Poor match"]);
-  /** The stretch around the target over which SWR stays under a limit. */
+  /**
+   * The stretch over which SWR stays under a limit without a break: the one the target's in, else the nearest to it. (It was the first
+   * and the last frequency under it, however high the SWR rose between two valleys.)
+   */
   A.swrWindow = (rows, limit) => {
-    const inside = rows.filter((r) => r.swr <= limit);
-    return inside.length ? [inside[0].f, inside[inside.length - 1].f] : null;
+    const f0 = S.design.f0, runs = [];
+    let a = -1;
+    const cross = (i, j) => rows[i].f + (rows[j].f - rows[i].f) * Math.min(1, Math.max(0, (limit - rows[i].swr) / (rows[j].swr - rows[i].swr || 1)));
+    rows.forEach((r, i) => {
+      if (r.swr <= limit && a < 0) a = i;
+      if (a >= 0 && (r.swr > limit || i === rows.length - 1)) {
+        const b = r.swr > limit ? i - 1 : i;
+        runs.push([a > 0 ? cross(a, a - 1) : rows[a].f, b < rows.length - 1 ? cross(b, b + 1) : rows[b].f]);
+        a = -1;
+      }
+    });
+    const far = ([lo, hi]) => (f0 >= lo && f0 <= hi ? 0 : Math.min(Math.abs(lo - f0), Math.abs(hi - f0)));
+    return runs.length ? runs.reduce((p, q) => (far(q) < far(p) ? q : p)) : null;
   };
 
   /* Ground constants: relative permittivity and conductivity in S/m. */
@@ -453,6 +577,12 @@
     const watch = setInterval(() => { if (!document.querySelector("#fn-stem")) { clearInterval(watch); finish(null); } }, 300);
     void close;
   });
+
+  /** The open design as a file, to keep or share: every kind's, from its cut list. It asks what to call it. */
+  A.saveDesignFile = async () => {
+    const name = await A.askFileName(YS.fileName(S.design.name) + ".json");
+    if (name) A.download(name, JSON.stringify(S.design, null, 1), "application/json");
+  };
 
   A.download = async (name, text, type) => {
     if (root.ysNative) {

@@ -14,7 +14,7 @@
     return `
     <div class="view view-design" id="view-design">
       <div class="col">
-        <section class="card" aria-label="Frequency">
+        <section class="card c-freq" aria-label="Frequency">
           <div class="head"><h2>Frequency</h2></div>
           <div class="body stack">
             <div id="radio-card" class="stack"></div>
@@ -26,8 +26,8 @@
           </div>
         </section>
         ${A.planCards()}
-        <section class="card" aria-label="Rods">
-          <div class="head"><h2>Rods, mm</h2><span class="note">Drag in the drawing, or type. 1/8 in works too.</span></div>
+        <section class="card c-rods" aria-label="Rods">
+          <div class="head"><h2>Rods, mm ${A.help("rods")}</h2><span class="note"><span class="by-mouse">Drag in the drawing</span><span class="by-touch">Tap a rod in the drawing, then drag it</span>, or type. 1/8 in works too.</span></div>
           <div class="body">
             <div class="scroll-x"><table class="rods fixed" id="rods"></table></div>
             <div class="row" style="margin-top:8px">
@@ -36,7 +36,7 @@
             </div>
           </div>
         </section>
-        <section class="card" aria-label="Bent or off-center rods" data-for="yagi">
+        <section class="card c-bends" aria-label="Bent or off-center rods" data-for="yagi">
           <div class="head"><h2>Bent or off-center rods ${A.help("bends")}</h2></div>
           <div class="body stack">
             <details id="bend-more"><summary>Enter how far each tip is from straight, in mm</summary>
@@ -50,7 +50,7 @@
             <p class="note" id="bend-note"></p>
           </div>
         </section>
-        <section class="card" aria-label="Model settings">
+        <section class="card c-model" aria-label="Model settings">
           <div class="head"><h2>Model</h2></div>
           <div class="body stack">
             <div class="field-grid">
@@ -59,12 +59,12 @@
               <div class="field" data-for="yagi"><label for="pol">Rods run</label>
                 <select class="sel" id="pol"><option value="vertical">Vertically</option><option value="horizontal">Horizontally</option></select></div>
               <div class="field"><label for="gap">Feed gap, mm ${A.help("gap")}</label><input class="num" id="gap" inputmode="decimal"></div>
-              <div class="field"><label for="z0">Cable impedance</label><input class="num" id="z0" inputmode="decimal"></div>
+              <div class="field"><label for="z0">Cable impedance, ohm</label><input class="num" id="z0" inputmode="decimal"></div>
             </div>
             <label class="check" data-for="yagi"><input type="checkbox" id="gap-rods" checked> Changing the gap moves the rods, which keep their length ${A.help("gapRods")}</label>
             <label class="check"><input type="checkbox" id="wire-on"> Count the coax's leads in the driven element's gap ${A.help("wire")}</label>
             <div class="field-grid" id="wire-fields">
-              <div class="field"><label for="wire-d">Coax centre wire, mm</label><input class="num" id="wire-d" inputmode="decimal"></div>
+              <div class="field"><label for="wire-d">Coax center wire, mm</label><input class="num" id="wire-d" inputmode="decimal"></div>
               <div class="field"><label>Adds at the target</label><div class="note" id="wire-note" style="padding-top:6px"></div></div>
             </div>
             <label class="check"><input type="checkbox" id="coil-on"> <span data-for="yagi">A coil or a hairpin across the feed ${A.help("coil")}</span><span data-for="dipole">A hairpin across the feed ${A.help("dipcap")}</span></label>
@@ -91,9 +91,9 @@
             <label class="check"><input type="checkbox" id="endcap"> Solid rods with flat ends ${A.help("endcap")}</label>
             <label class="check"><input type="checkbox" id="mast-on"> <span data-for="yagi">Metal mast behind the antenna ${A.help("mast")}</span><span data-for="dipole">Metal mast beside it ${A.help("dipmast")}</span></label>
             <div class="field-grid three" id="mast-fields">
-              <div class="field"><label for="mast-d">Diameter</label><input class="num" id="mast-d" inputmode="decimal"></div>
-              <div class="field"><label for="mast-b"><span data-for="yagi">Behind</span><span data-for="dipole">From the dipole</span></label><input class="num" id="mast-b" inputmode="decimal"></div>
-              <div class="field"><label for="mast-l">Length</label><input class="num" id="mast-l" inputmode="decimal"></div>
+              <div class="field"><label for="mast-d">Diameter, mm</label><input class="num" id="mast-d" inputmode="decimal"></div>
+              <div class="field"><label for="mast-b"><span data-for="yagi">Behind, mm</span><span data-for="dipole">From the dipole, mm</span></label><input class="num" id="mast-b" inputmode="decimal"></div>
+              <div class="field"><label for="mast-l">Length, mm</label><input class="num" id="mast-l" inputmode="decimal"></div>
             </div>
             <label class="check"><input type="checkbox" id="ground-on"> Show the pattern over ground ${A.help("ground")}</label>
             <div class="field-grid" id="ground-fields">
@@ -102,15 +102,15 @@
             </div>
           </div>
         </section>
-        <p class="note" id="design-notes" style="padding:0 2px"></p>
+        <p class="note c-notes" id="design-notes" style="padding:0 2px"></p>
       </div>
 
       <div class="col mid">
-        <div class="insight" id="insight" role="status"></div>
-        <section class="card grow tall-sm" style="flex:0.75 1 0" aria-label="Antenna drawing">
+        <div class="insight c-insight" id="insight"></div>
+        <section class="card grow tall-sm c-draw" style="flex:0.75 1 0" aria-label="Antenna drawing">
           <div class="canvas-box"><canvas id="layout" aria-label="Side view of the antenna to scale. Drag rods to move them and tips to change their lengths."></canvas></div>
         </section>
-        <section class="card grow tall-md" style="flex:1.25 1 0" aria-label="Band sweep">
+        <section class="card grow tall-md c-sweep" style="flex:1.25 1 0" aria-label="Band sweep">
           <div class="head">
             <div class="legend" id="sweep-legend"></div>
             <div class="row">
@@ -118,7 +118,7 @@
               <input class="num" id="range-lo" style="width:68px" aria-label="Sweep from, MHz" inputmode="decimal">
               <input class="num" id="range-hi" style="width:68px" aria-label="Sweep to, MHz" inputmode="decimal">
               <button class="btn small" id="range-fit" title="Fit the sweep to the band">Fit</button>
-              <button class="btn small" id="pin">Pin</button>
+              <button class="btn small" id="pin" title="Keep these curves on the chart, to compare with your next change">Pin</button>
               <button class="btn small" id="nec-check" hidden>Check with nec2++</button>
               <button class="btn small" id="table-toggle">Table</button>
             </div>
@@ -129,8 +129,7 @@
       </div>
 
       <div class="col">
-        ${A.polishCard()}
-        <section class="card" aria-label="Readings at the cursor">
+        <section class="card c-kpi" aria-label="Readings at the cursor">
           <div class="head">
             <h2>At</h2>
             <div class="row"><input class="num" id="cursor-f" style="width:92px" aria-label="Cursor frequency, MHz" inputmode="decimal"><span class="note">MHz</span>
@@ -138,29 +137,32 @@
           </div>
           <div class="kpis" id="kpis" style="margin-top:8px"></div>
         </section>
-        <section class="card" aria-label="Pattern" style="display:flex;flex-direction:column">
+        <section class="card c-beam" aria-label="Pattern">
           <div class="head"><h2>Pattern</h2>
+            <div class="row">
+            <div class="seg" role="group" aria-label="How the 3D pattern's size is drawn" id="pattern-size" title="How the 3D pattern's size is drawn"><button data-s="power">Power</button><button data-s="db">dB</button></div>
             <div class="seg" role="group" aria-label="Pattern view" id="pattern-seg">
               <button data-mode="3d">3D</button><button data-mode="polar">Cuts</button><button data-mode="ground" id="ground-tab">Over ground</button>
-            </div>
-            <div class="seg" role="group" aria-label="How the 3D pattern's size is drawn" id="pattern-size" title="How the 3D pattern's size is drawn"><button data-s="power">Power</button><button data-s="db">dB</button></div>
+            </div></div>
           </div>
           <div class="body">
-            <div id="pattern-3d" style="position:relative;height:270px">
-              <canvas id="gl" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none" aria-label="3D radiation pattern. Drag to turn, scroll to zoom."></canvas>
-              <div class="note" style="position:absolute;left:2px;bottom:0;pointer-events:none" id="gl-note"></div>
+            <div id="pattern-3d">
+              <div class="beam-box"><canvas id="gl" style="position:absolute;inset:0;width:100%;height:100%" role="img" aria-label="The antenna and its beam in 3D. Drag or use the arrow keys to turn, scroll or press plus and minus to zoom."></canvas></div>
+              <div class="beam-key" id="beam-key"><span>−30 dB</span><i></i><span id="beam-peak"></span></div>
+              <div class="note" id="gl-note"></div>
             </div>
-            <div id="pattern-polar" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;height:210px" hidden>
+            <div id="pattern-polar" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;height:230px" hidden>
               <div style="position:relative"><canvas id="polar-h" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
               <div style="position:relative"><canvas id="polar-e" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
             </div>
             <div id="pattern-ground" hidden>
-              <div style="position:relative;height:210px"><canvas id="polar-g" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
+              <div style="position:relative;height:230px"><canvas id="polar-g" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
               <p class="note" id="ground-note"></p>
             </div>
           </div>
         </section>
-        <section class="card" aria-label="Smith chart">
+        ${A.polishCard()}
+        <section class="card c-smith" aria-label="Smith chart">
           <div class="head"><h2>Match ${A.help("z")}</h2><div class="legend" id="smith-legend"></div></div>
           <div class="body"><div style="position:relative;height:250px"><canvas id="smith" style="position:absolute;inset:0;width:100%;height:100%" aria-label="Smith chart of the feed impedance across the sweep"></canvas></div>
           <p class="note">Numbers on the center line are ohms. The dots mark the band's ends.</p></div>
@@ -171,19 +173,17 @@
 
   function colors() {
     const T = YS.tokens();
-    return { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, patHigh: T.s1, surface: T.panel };
+    return { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, surface: T.panel, ink: T.ink };
   }
 
   function bindForm() {
     const d = () => S.design;
     const change = (commit) => { if (commit) A.commit(); A.designChanged(false); };
     A.bindNum($("#f0"), { get: () => d().f0, min: 1, max: 30000, decimals: 3, set: (v, c) => {
-      // moving the target carries the band with it, so a new design stays sensible
-      const old = d().f0, dl = v - old;
-      d().band = [d().band[0] + dl, d().band[1] + dl];
-      d().f0 = v;
-      if (S.cursor === old) S.cursor = v;
-      change(c);
+      // moving the target carries the band with it, so a new design stays sensible; solved once it's typed, as the 1 of 146 asked
+      // for a sweep round 1 MHz, which took seconds
+      A.retarget(v);
+      if (c) change(true);
       $("#band-lo")._refresh(); $("#band-hi")._refresh();
     } });
     A.bindNum($("#band-lo"), { get: () => d().band[0], min: 1, decimals: 3, set: (v, c) => { d().band[0] = v; change(c); } });
@@ -228,7 +228,12 @@
     A.bindNum($("#wire-d"), { get: () => d().feedWire || S.lastWire || 0.3, min: 0.05, max: 10, decimals: 2, set: (v, c) => { S.lastWire = v; if (d().feedWire) d().feedWire = v; syncWire(); change(c); } });
     A.bindNum($("#bend-face"), { get: () => (d().boomFace === undefined ? 10 : d().boomFace), min: 0, max: 500, decimals: 1, set: (v, c) => { d().boomFace = v; change(c); } });
     $("#bend-clear").onclick = () => { d().elements.forEach((e) => { delete e.bend; }); A.commit(); renderBends(); change(false); };
-    A.bindNum($("#z0"), { get: () => d().z0, min: 1, max: 1000, decimals: 1, set: (v, c) => { d().z0 = v; change(c); } });
+    A.bindNum($("#z0"), { get: () => d().z0, min: 1, max: 1000, decimals: 1, set: (v, c) => {
+      // a sweep already loaded reads the same impedances, whatever they're now compared with
+      const was = d().z0, t = d().tune;
+      if (t && t.readings) t.readings.forEach((p) => { if (p.g) p.g = YS.regamma(p.g, was, v); });
+      d().z0 = v; change(c);
+    } });
     A.bindNum($("#mast-d"), { get: () => d().mast.d, min: 1, max: 500, set: (v, c) => { d().mast.d = v; change(c); } });
     A.bindNum($("#mast-b"), { get: () => d().mast.behind, min: 5, max: 5000, set: (v, c) => { d().mast.behind = v; change(c); } });
     A.bindNum($("#mast-l"), { get: () => d().mast.length, min: 50, max: 20000, decimals: 0, set: (v, c) => { d().mast.length = v; change(c); } });
@@ -254,8 +259,8 @@
       A.designChanged(true);
     };
     // the sweep's range and cursor
-    A.bindNum($("#range-lo"), { get: () => S.range[0], min: 1, decimals: 2, set: (v, c) => { if (v < S.range[1]) { S.range[0] = v; S.rangeAuto = false; if (c) A.requestSolve("full"); } } });
-    A.bindNum($("#range-hi"), { get: () => S.range[1], min: 1, decimals: 2, set: (v, c) => { if (v > S.range[0]) { S.range[1] = v; S.rangeAuto = false; if (c) A.requestSolve("full"); } } });
+    A.bindNum($("#range-lo"), { get: () => S.range[0], min: 1, decimals: 2, set: (v, c) => setRange(0, v, c) });
+    A.bindNum($("#range-hi"), { get: () => S.range[1], min: 1, decimals: 2, set: (v, c) => setRange(1, v, c) });
     $("#range-fit").onclick = () => { S.rangeAuto = true; A.autoRange(); $("#range-lo")._refresh(); $("#range-hi")._refresh(); A.requestSolve("full"); };
     A.bindNum($("#cursor-f"), { get: () => S.cursor, min: 1, decimals: 3, set: (v, c) => { S.cursor = v; drawSweep(); if (c) A.requestSolve("cursor"); } });
     $("#to-target").onclick = () => setCursor(d().f0);
@@ -268,6 +273,17 @@
     $("#nec-check").onclick = runNec;
     $$("#pattern-seg button").forEach((b) => { b.onclick = () => setPatternMode(b.dataset.mode); });
     bindSweepPointer();
+  }
+
+  /** One end of the sweep, once it's typed in full: past the other end, it takes the other end along. */
+  function setRange(i, v, commit) {
+    if (!commit || v === S.range[i]) return;
+    const wide = S.range[1] - S.range[0];
+    S.range[i] = v;
+    if (S.range[0] >= S.range[1]) S.range[1 - i] = i ? Math.max(1, v - wide) : v + wide;
+    S.rangeAuto = false;
+    $("#range-lo")._refresh(); $("#range-hi")._refresh();
+    A.requestSolve("full");
   }
 
   function setCursor(f) {
@@ -297,9 +313,9 @@
       const fx = Math.min(S.range[1], Math.max(S.range[0], f));
       if (dragging) setCursor(+fx.toFixed(3));
       const row = (k) => A.interp(S.rows, fx, k);
-      const zr = S.rows.map((r) => ({ f: r.f, r: r.z[0], x: r.z[1] }));
-      let html = `<b class="mono">${fx.toFixed(2)} MHz</b><br><span class="mono">SWR ${row("swr").toFixed(2)} · ${row("gainDbd").toFixed(2)} dBd · F/B ${row("fb").toFixed(1)} dB<br>${A.interp(zr, fx, "r").toFixed(1)} ${A.interp(zr, fx, "x") >= 0 ? "+" : "−"} j${Math.abs(A.interp(zr, fx, "x")).toFixed(1)} ohm</span>`;
-      if (S.pinned) html += `<br><span class="mono">${esc(S.pinned.name)}: SWR ${A.interp(S.pinned.rows, fx, "swr").toFixed(2)} · ${A.interp(S.pinned.rows, fx, "gainDbd").toFixed(2)} dBd</span>`;
+      const zr = S.rows.map((r) => ({ f: r.f, r: r.z[0], x: r.z[1] })), G = gainIn(), gainAt = (rows) => `${A.interp(rows, fx, G.unit === "dBi" ? "gainDbi" : "gainDbd").toFixed(2)} ${G.unit}`;
+      let html = `<b class="mono">${fx.toFixed(2)} MHz</b><br><span class="mono">SWR ${row("swr").toFixed(2)} · ${gainAt(S.rows)} · F/B ${row("fb").toFixed(1)} dB<br>${A.interp(zr, fx, "r").toFixed(1)} ${A.interp(zr, fx, "x") >= 0 ? "+" : "−"} j${Math.abs(A.interp(zr, fx, "x")).toFixed(1)} ohm</span>`;
+      if (S.pinned) html += `<br><span class="mono">${esc(S.pinned.name)}: SWR ${A.interp(S.pinned.rows, fx, "swr").toFixed(2)} · ${gainAt(S.pinned.rows)}</span>`;
       A.showTip(html, e.clientX, e.clientY);
     });
     const up = () => { dragging = false; };
@@ -312,8 +328,9 @@
   function renderRods() {
     const addDir = $("#add-dir"); if (addDir) addDir.hidden = YS.dipole.isDipole(S.design);   // a dipole is one rod
     const d = S.design, t = $("#rods");
-    const sorted = d.elements.slice().sort((a, b) => a.x - b.x);
-    t.innerHTML = `<colgroup><col style="width:58px"><col style="width:56px"><col style="width:56px"><col style="width:44px"><col style="width:60px"><col style="width:16px"></colgroup><thead><tr><th>Rod</th><th>From R</th><th>Length</th><th>Dia.</th><th>Metal ${A.help("metal")}</th><th></th></tr></thead><tbody>` + sorted.map((e, i) => `
+    const sorted = d.elements.slice().sort((a, b) => a.x - b.x), at = document.activeElement;
+    const held = t.contains(at) && at.dataset.f ? [at.closest("tr").dataset.id, at.dataset.f] : null;      // the box being used keeps the focus
+    t.innerHTML = `<colgroup><col style="width:57px"><col style="width:55px"><col style="width:55px"><col style="width:48px"><col style="width:62px"><col style="width:15px"></colgroup><thead><tr><th>Rod</th><th>From R</th><th>Length</th><th>Dia.</th><th>Metal ${A.help("metal")}</th><th></th></tr></thead><tbody>` + sorted.map((e, i) => `
       <tr data-id="${e.id}">
         <td class="rod-name">${esc(e.name)}</td>
         <td><input class="num" data-f="x" aria-label="${esc(e.name)} position" inputmode="decimal" ${i === 0 ? "disabled" : ""}></td>
@@ -325,7 +342,7 @@
     $$("tr[data-id]", t).forEach((tr) => {
       const e = d.elements.find((q) => q.id === tr.dataset.id);
       const live = (c) => { if (c) A.commit(); A.designChanged(false); drawLayout(); };
-      A.bindNum($('[data-f="x"]', tr), { get: () => e.x, min: 0, decimals: 2, set: (v, c) => { e.x = v; if (c) { d.elements.sort((p, q) => p.x - q.x); YS.renameElements(d.elements); A.commit(); A.designChanged(true); } else live(false); } });
+      A.bindNum($('[data-f="x"]', tr), { get: () => e.x, min: 0, decimals: 2, set: (v, c) => { e.x = v; if (c) { d.elements.sort((p, q) => p.x - q.x); YS.renameElements(d.elements); A.commit(); setTimeout(() => A.designChanged(true)); } else live(false); } });
       A.bindNum($('[data-f="L"]', tr), { get: () => e.L, min: 1, decimals: 2, set: (v, c) => { e.L = v; live(c); } });
       A.bindNum($('[data-f="d"]', tr), { get: () => e.d, min: 0.05, max: 200, decimals: 3, set: (v, c) => { e.d = v; live(c); } });
       $('[data-f="m"]', tr).onchange = (ev) => { e.material = ev.target.value; A.commit(); A.designChanged(false); };
@@ -333,6 +350,7 @@
       if (rm) rm.onclick = () => { d.elements = d.elements.filter((q) => q !== e); YS.renameElements(d.elements); A.commit(); A.designChanged(true); };
       tr.addEventListener("pointerenter", () => { if (layout) layout.setHot(e.id); tr.classList.add("hot"); });
       tr.addEventListener("pointerleave", () => { if (layout) layout.setHot(null); tr.classList.remove("hot"); });
+      if (held && held[0] === e.id) { const q = $(`[data-f="${held[1]}"]`, tr); if (q) { q.focus({ preventScroll: true }); if (q.select) q.select(); } }
     });
     boomNote();
   }
@@ -384,7 +402,7 @@
     $$("input", t).forEach((i) => {
       const id = i.dataset.rod, k = i.dataset.k, rod = () => S.design.elements.find((q) => q.id === id);
       A.bindNum(i, { get: () => { const e = rod(); return e && e.bend && e.bend[k] ? e.bend[k] : 0; }, min: -500, max: 500, decimals: 1,
-        parse: (s) => (s.trim() === "" ? 0 : Number(s)),
+        parse: (s) => (s.trim() === "" ? 0 : A.parseLen(s)),
         set: (v, c) => {
           const e = rod();
           if (!e) return;
@@ -424,7 +442,7 @@
     syncPatternTabs();
     A.radio.renderCard();
     syncWire();
-    renderBends();
+    if ($("#bends").contains(document.activeElement)) bendNote(); else renderBends();      // never made again from under the box being typed in: "12.5" there gave 1
   }
 
   function syncRodsValues() {
@@ -437,10 +455,13 @@
     if (layout) layout.set(S.design, S.detail && S.detail.metrics);
   }
 
+  /* An all-round antenna's gain is given in dBi, as in its figures; a beam's in dBd. nec2++'s readings come in dBd. */
+  const gainIn = () => (YS.dipole.isDipole(S.design) ? { unit: "dBi", of: (r) => (r.gainDbi === undefined ? r.gainDbd + 2.15 : r.gainDbi) } : { unit: "dBd", of: (r) => r.gainDbd });
+
   function drawSweep() {
     if (!S.rows || !$("#sweep")) return;
     const T = YS.tokens(), rows = S.rows, d = S.design;
-    const series = (key, color, src, name, width) => ({ name, color, width, pts: src.map((r) => [r.f, r[key]]) });
+    const G = gainIn(), series = (key, color, src, name, width) => ({ name, color, width, pts: src.map((r) => [r.f, key === "gain" ? G.of(r) : r[key]]) });
     const pinned = (key) => (S.pinned ? [series(key, T.pin, S.pinned.rows, S.pinned.name)] : []);
     const nec = (key) => (S.nec ? [series(key, T.s3, S.nec, "nec2++")] : []);
     const v = A.valleyOfRows(rows);
@@ -448,8 +469,8 @@
     YS.drawSweep($("#sweep"), {
       xr: S.range, band: d.band, target: d.f0, targetLabel: "", cursor: S.cursor,
       rows: [
-        { key: "swr", title: "SWR", yr: [1, maxSwr], ticks: maxSwr > 3.5 ? [1, 2, 3, 4, 5] : [1, 1.5, 2, 2.5, 3], note: `valley ${v.f.toFixed(1)} MHz at ${v.swr.toFixed(2)}`, series: [...pinned("swr"), ...nec("swr"), series("swr", T.s1, rows, d.name)] },
-        { key: "gain", title: "Gain, dBd", series: [...pinned("gainDbd"), ...nec("gainDbd"), series("gainDbd", T.s1, rows, d.name)], minPad: 0.2 },
+        { key: "swr", title: "SWR", yr: [1, maxSwr], ticks: maxSwr > 3.5 ? [1, 2, 3, 4, 5] : [1, 1.5, 2, 2.5, 3], note: `valley ${v.f.toFixed(1)} MHz at ${v.swr.toFixed(2)}`, refs: [{ v: 1.5, color: T.good, dash: [5, 4] }], series: [...pinned("swr"), ...nec("swr"), series("swr", T.s1, rows, d.name)] },
+        { key: "gain", title: `${YS.dipole.isDipole(d) && d.mast.on ? "Gain away from the mast" : "Gain"}, ${G.unit}`, series: [...pinned("gain"), ...nec("gain"), series("gain", T.s1, rows, d.name)], minPad: 0.2 },
         { key: "fb", title: YS.dipole.isDipole(d) ? "Away from the mast over toward it, dB" : "Front-to-back, dB", floor: 0, series: [...pinned("fb"), ...nec("fb"), series("fb", T.s1, rows, d.name)], minPad: 1 },
       ],
     });
@@ -463,8 +484,8 @@
   function fillTable() {
     if (!S.rows) return;
     const every = Math.max(1, Math.round(S.rows.length / 40));
-    $("#sweep-table").innerHTML = `<table class="tbl"><thead><tr><th>MHz</th><th>SWR</th><th>Gain, dBd</th><th>F/B, dB</th><th>R, ohm</th><th>X, ohm</th></tr></thead><tbody>` +
-      S.rows.filter((_, i) => i % every === 0).map((r) => `<tr><td style="font-family:var(--mono)">${r.f.toFixed(2)}</td><td>${fmt(r.swr, 2)}</td><td>${fmt(r.gainDbd, 2)}</td><td>${fmt(r.fb, 1)}</td><td>${fmt(r.z[0], 1)}</td><td>${fmt(r.z[1], 1)}</td></tr>`).join("") + "</tbody></table>";
+    $("#sweep-table").innerHTML = `<table class="tbl"><thead><tr><th>MHz</th><th>SWR</th><th>Gain, ${gainIn().unit}</th><th>F/B, dB</th><th>R, ohm</th><th>X, ohm</th></tr></thead><tbody>` +
+      S.rows.filter((_, i) => i % every === 0).map((r) => `<tr><td style="font-family:var(--mono)">${r.f.toFixed(2)}</td><td>${fmt(r.swr, 2)}</td><td>${fmt(gainIn().of(r), 2)}</td><td>${fmt(r.fb, 1)}</td><td>${fmt(r.z[0], 1)}</td><td>${fmt(r.z[1], 1)}</td></tr>`).join("") + "</tbody></table>";
   }
 
   function kpi(key, label, value, unit, sub, help) {
@@ -552,10 +573,12 @@
       if (view3d && view3d.gl) {
         view3d.sizeBy = S.patternSize || "power";
         view3d.update(d, m, S.detail.pattern, colors());
-        $("#gl-note").textContent = view3d.sizeBy === "db"
-          ? `Peak ${fmt(view3d.peak, 1)} dBi. Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Orange rods carry the most current. Drag to turn, scroll to zoom.`
-          : `Peak ${fmt(view3d.peak, 1)} dBi. Size in proportion to power: 3 dB down is half the reach. Orange rods carry the most current. Drag to turn, scroll to zoom.`;
+        $("#beam-key i").style.background = YS.View3D.legend(T.panel);
+        $("#beam-peak").textContent = `${fmt(view3d.peak, 1)} dBi`;
+        $("#gl-note").textContent = (view3d.sizeBy === "db" ? "Drawn in dB, down to 30 dB below the peak, so weak lobes look bigger than they are." : "Drawn by power: a lobe 3 dB down is drawn half as long.")
+          + " The steady line round it is where it's half as strong (−3 dB), and the waves show which way it sends. Orange rods carry the most current.";
       } else {
+        $("#beam-key").hidden = true;
         $("#gl-note").textContent = "3D needs WebGL, which this browser has turned off. The Cuts view shows the same pattern.";
       }
     } else if (S.patternMode === "polar") {

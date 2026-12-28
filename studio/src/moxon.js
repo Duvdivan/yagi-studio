@@ -5,13 +5,13 @@
  * tails (B) and the reflector's longer ones (D), C apart. The coupling across the gap makes the reflector work harder than a
  * Yagi's, so two rods give about 6 dBi with a deep null behind and a feed close to 50 ohm, with no match. Here it stands
  * vertical, as MeshCore and Meshtastic nodes are: each element upright through a short printed boom, bent past it, the
- * boom's tail on the DuvYagi's mounts. Sizes are on the drawn centrelines, as Cebik gives them: A the width corner to corner,
+ * boom's tail on the DuvYagi's mounts. Sizes are on the drawn centerlines, as Cebik gives them: A the width corner to corner,
  * B and D each tail from the corner's line to its tip, C the gap between the tips (L. B. Cebik, W4RNL, "Moxon rectangles",
  * and his regression for them over wire size, used by AC6LA's MoxGen, which we start from).
  *
  * Two forms: 1/8 in (3.175 mm) brass rod, which stands on its own; and solid copper wire from 1.5 mm2 house cable (about
  * 1.38 mm), in a printed frame with a groove (the frame's plastic isn't in the model). Each corner is a round bend, its radius
- * on the centreline: a rod can't take a sharp corner, and the radius moves the match a lot (3 mm of radius moved R by 7 ohm
+ * on the centerline: a rod can't take a sharp corner, and the radius moves the match a lot (3 mm of radius moved R by 7 ohm
  * and F/B by 10 dB on a thin-wire test that nec2++ agrees with), so the design is tuned with it, and the build bends round a
  * former of that radius (moxon-parts.js).
  *
@@ -33,8 +33,8 @@
     rod: { name: "1/8 in brass rod", d: 3.175, material: "brass", what: "1/8 in (3.175 mm) brass rod, bent round the printed jig. It stands on its own from the boom and takes solder at the feed." },
     wire: { name: "Copper wire in a frame", d: 1.38, material: "copper", what: "Solid copper from 1.5 mm2 (about 15 AWG) house cable, stripped, pressed into a printed frame's groove. Light and cheap; the frame's plastic lowers its frequency a little, which the model leaves out." },
   };
-  /* The tuned sizes, mm, on the centrelines, and what they give (written by tests/moxon_presets.js). */
-  const PRESETS = /*PRESETS*/{"rod":{"A":119.01,"B":13.38,"C":8.64,"D":21.14,"r":5,"gain":6.51,"fb":24.1,"swrBand":1.27,"swr15":[895,927],"noMast":{"gain":6.21,"fb":22.6,"swrBand":1.27},"worstGain":6.21,"worstSwr":1.38},"wire":{"A":118.75,"B":15.3,"C":7.52,"D":21.8,"r":2,"gain":6.45,"fb":23.4,"swrBand":1.27,"swr15":[896,927],"noMast":{"gain":6.2,"fb":22.9,"swrBand":1.27},"worstGain":6.2,"worstSwr":1.39}}/*END*/;
+  /* The tuned sizes, mm, on the centerlines, and what they give (written by tests/moxon_presets.js). */
+  const PRESETS = /*PRESETS*/{"rod":{"A":119.01,"B":13.38,"C":8.64,"D":21.14,"r":5,"gain":6.49,"fb":25.3,"swrBand":1.27,"swr15":[895,927],"noMast":{"gain":6.22,"fb":22.1,"swrBand":1.28},"worstGain":6.22,"worstSwr":1.4},"wire":{"A":118.75,"B":15.3,"C":7.52,"D":21.8,"r":2,"gain":6.43,"fb":24.1,"swrBand":1.27,"swr15":[896,927],"noMast":{"gain":6.2,"fb":22.8,"swrBand":1.27},"worstGain":6.2,"worstSwr":1.4}}/*END*/;
 
   const isMoxon = (d) => !!d && d.kind === "moxon";
 
@@ -79,11 +79,12 @@
   /** The design as the solver sees it: two bent rods, the driven one fed in its middle, and the mast if it's on. */
   function toSolver(design) {
     const m = sizes(design), els = design.elements.slice().sort((a, b) => a.x - b.x);
-    const bend = (az) => (m.r > 0 ? { deg: 90, az, from: m.A / 2 - m.r, radius: m.r } : { deg: 90, az, from: m.A / 2 });
+    const wide = (e) => (e.A === undefined ? m.A : e.A);      // an element bent to a width of its own: one that came out off (kindtune.js)
+    const bend = (az, A) => (m.r > 0 ? { deg: 90, az, from: A / 2 - m.r, radius: m.r } : { deg: 90, az, from: A / 2 });
     const elements = els.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material || design.material,
-      crook: { upper: bend(e.type === "reflector" ? 0 : 180), lower: bend(e.type === "reflector" ? 0 : 180) } }));
+      crook: { upper: bend(e.type === "reflector" ? 0 : 180, wide(e)), lower: bend(e.type === "reflector" ? 0 : 180, wide(e)) } }));
     const s = { f0: design.f0, feed: els.findIndex((e) => e.type === "driven"), gap: design.gap, z0: design.z0, material: design.material, elements,
-      feedWire: 0, coil: 0, hairpin: null, seriesC: 0, seriesStub: null, boomFace: 0, endCap: design.endCap === false ? 0 : undefined };
+      feedWire: 0, coil: 0, hairpin: design.hairpin || null, seriesC: design.seriesC || 0, seriesStub: null, boomFace: 0, endCap: design.endCap === false ? 0 : undefined };
     if (s.endCap === undefined) delete s.endCap;
     if (design.mast && design.mast.on && design.mast.d > 0) {
       const len = design.mast.length || MAST.length;

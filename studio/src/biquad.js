@@ -32,7 +32,7 @@
   const F_REF = 910.525;                       // MHz the presets were tuned at
   const WIRE = { d: 2.05, material: "copper", name: "2 mm (12 AWG) copper wire" };   // the diamonds' wire
   const ROD = { d: 3.175, material: "brass" };   // the reflector's rods: 1/8 in brass
-  const RADIUS = 4;                            // mm: each bend's radius on the wire's centreline (round a 3 mm former corner)
+  const RADIUS = 4;                            // mm: each bend's radius on the wire's centerline (round a 3 mm former corner)
   const REFL_IN = 16;                          // mm the reflector's plane stands ahead of the arm's start (the corner reflector's VERTEX_IN)
   const MAST = { top: 100, length: 1900 };     // mm: the mast's top above the arm, its length (as the Moxon's)
   const FEEDS = {
@@ -44,7 +44,7 @@
     small: { name: "Small reflector", W: 250, H: 230, sp: 25, what: "250 x 230 mm of rods: about 0.8 dB less, smaller and lighter." },
   };
   /* Each size and feed's diamond side and distance S from the reflector, mm, and what they give (written by tests/biquad_presets.js). */
-  const PRESETS = /*PRESETS*/{"big-flat":{"side":79.2,"S":46.2,"gain":10.54,"fb":27.3,"swrBand":1.12,"swr15":[895,927],"noMast":{"gain":10.56,"fb":26.9,"swrBand":1.12},"worstGain":10.54,"worstSwr":1.19},"big-upright":{"side":55.8,"S":28.2,"gain":9.64,"fb":20.9,"swrBand":1.29,"swr15":[895,925],"noMast":{"gain":9.66,"fb":18.4,"swrBand":1.28},"worstGain":9.63,"worstSwr":1.42},"small-flat":{"side":78.9,"S":45.4,"gain":9.65,"fb":23.9,"swrBand":1.11,"swr15":[895,927],"noMast":{"gain":9.68,"fb":27.2,"swrBand":1.11},"worstGain":9.64,"worstSwr":1.18},"small-upright":{"side":56,"S":26.2,"gain":8.91,"fb":22.4,"swrBand":1.23,"swr15":[897,925],"noMast":{"gain":8.91,"fb":23.7,"swrBand":1.24},"worstGain":8.9,"worstSwr":1.39}}/*END*/;
+  const PRESETS = /*PRESETS*/{"big-flat":{"side":79.2,"S":46.2,"gain":10.54,"fb":27.6,"swrBand":1.11,"swr15":[895,927],"noMast":{"gain":10.56,"fb":26.9,"swrBand":1.12},"worstGain":10.54,"worstSwr":1.19},"big-upright":{"side":55.8,"S":28.2,"gain":9.63,"fb":20.9,"swrBand":1.27,"swr15":[895,925],"noMast":{"gain":9.66,"fb":18.4,"swrBand":1.27},"worstGain":9.63,"worstSwr":1.4},"small-flat":{"side":78.9,"S":45.4,"gain":9.65,"fb":24,"swrBand":1.12,"swr15":[895,927],"noMast":{"gain":9.67,"fb":27.1,"swrBand":1.12},"worstGain":9.64,"worstSwr":1.19},"small-upright":{"side":56,"S":26.2,"gain":8.9,"fb":22.6,"swrBand":1.22,"swr15":[897,925],"noMast":{"gain":8.9,"fb":23.7,"swrBand":1.23},"worstGain":8.9,"worstSwr":1.37}}/*END*/;
 
   const isBiquad = (d) => !!d && d.kind === "biquad";
 
@@ -99,7 +99,7 @@
     const up = { shift: 0 };      // a rod off the boom's line needs the general solver
     const elements = [loop(1), loop(-1)].concat(rodsOf(b).map((y) => ({ x: 0, y, L: b.H, d: ROD.d, material: ROD.material, crook: up })));
     const s = { f0: design.f0, feed: 0, feeds: [0, 1], gap: design.gap, z0: design.z0, material: design.material, elements,
-      feedWire: 0, coil: 0, hairpin: null, seriesC: 0, seriesStub: null, boomFace: 0 };
+      feedWire: 0, coil: 0, hairpin: design.hairpin || null, seriesC: design.seriesC || 0, seriesStub: null, boomFace: 0 };
     if (design.mast && design.mast.on && design.mast.d > 0) {
       const len = design.mast.length || MAST.length;
       s.extra = [{ x: -design.mast.behind, y: 0, L: len, d: design.mast.d, material: "steel", crook: { shift: MAST.top - len / 2 } }];
@@ -119,7 +119,7 @@
     return L;
   }
 
-  /** A polyline with each bend rounded to radius r as a true arc of n chords: the wire's centreline as bent, for the parts and tests. */
+  /** A polyline with each bend rounded to radius r as a true arc of n chords: the wire's centerline as bent, for the parts and tests. */
   function bentPath(P, r, n) {
     const out = [P[0]], m = n || 8;
     for (let i = 1; i + 1 < P.length; i++) {

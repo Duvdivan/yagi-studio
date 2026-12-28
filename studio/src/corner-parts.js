@@ -30,12 +30,15 @@
       elements: [{ type: "driven", x: arm, L: e.L, d: e.d, material: e.material }], mast: { on: true, d: md, behind: (YS.mastBehind ? YS.mastBehind(md) : 74.5) + arm, length: design.mast.length } });
     d.kind = "dipole";
     d.boomText = "";
+    // no writing where the posts' saddles go: raised letters there would hold them off the arm (from about 1,000 MHz the arm's short enough for it)
+    d.keepClear = [[C.VERTEX_IN + Math.min(...POST.bolts) - 7 - arm, C.VERTEX_IN + Math.max(...POST.bolts) + 7 - arm]];
     return d;
   }
 
   /**
    * The reflector's layout for the post and rails: the angle between its two sides, each side's length, the rods' pitch, height
-   * and places along a side from the vertex, and whether a screw pins each rail in its socket. The corner reflector's, or
+   * and places along a side from the vertex, whether a screw pins each rail in its socket, and the posts' bolts and their
+   * saddle's front edge where they aren't POST's (bolts, front). The corner reflector's, or
    * another's (src/biquad-parts.js: a flat reflector, its rods half a pitch off the middle, the first through the post's block,
    * pinning the rail itself).
    */
@@ -64,7 +67,7 @@
   function post(K, design, plan, layout) {
     const c = layout || layoutOf(design), vx = YS.corner.VERTEX_IN, L = levels(design, plan, c), half = plan.sizes.w / 2 + POST.play, W = POST.wall;
     const h = c.angle / 2 * Math.PI / 180, sw = RAIL.w + 2 * SOCKET.play, sh = RAIL.h + 2 * SOCKET.play, bw = sw + 2 * SOCKET.wall, bh = sh + 2 * SOCKET.wall;
-    const x0 = vx + Math.min(...POST.bolts) - 7, x1 = vx + Math.max(...POST.bolts) + 7;
+    const bolts = c.bolts || POST.bolts, x0 = vx + Math.min(...bolts) - 7, x1 = vx + (c.front === undefined ? Math.max(...bolts) + 7 : c.front);
     const parts = [];
     // the saddle: over the arm from its top down to its middle, open below
     parts.push(K.box(x0, x1, -half - W, half + W, 0.2, L.arm + W));
@@ -78,7 +81,7 @@
     // the coax comes out of the arm's side at its middle height, just at the saddle's back edge (parts.js levelTunnel): a notch in that
     // corner of each wall, where the two saddles meet; on both sides, as the lower post is the upper one turned over
     for (const sy of [-1, 1]) cuts.push(K.box(x0 - 1, NOTCH.to, sy > 0 ? half - 0.01 : -half - W - 1, sy > 0 ? half + W + 1 : -half + 0.01, 0, NOTCH.up));
-    for (const bx of POST.bolts) cuts.push(K.cylY(vx + bx, -half - W - 1, L.arm / 2 - 1, POST.bolt, 2 * (half + W) + 2));
+    for (const bx of bolts) cuts.push(K.cylY(vx + bx, -half - W - 1, L.arm / 2 - 1, POST.bolt, 2 * (half + W) + 2));
     for (const s of [-1, 1]) {
       // the socket: from the rail's inner end out through the block's end, the rail's size and a little room
       cuts.push(along(RAIL.inner, RAIL.inner + SOCKET.depth + 10, s, sw, L.zr - sh / 2, L.zr + sh / 2));
@@ -116,6 +119,18 @@
     return p.fits;
   }
 
+  const BOLT = 30;                 // mm: the posts' bolts, side to side through a saddle and the arm: 22.4 mm of plastic and a nut
+  /** The posts' bolts and the rails' screws, where they sit once it's built (as parts.js fastenersOf's). */
+  function fasteners(design, plan, layout) {
+    const c = layout || layoutOf(design), vx = YS.corner.VERTEX_IN, L = levels(design, plan, c), y = plan.sizes.w / 2 + POST.play + POST.wall, h = c.angle / 2 * Math.PI / 180, out = [];
+    for (const up of [1, -1]) {
+      for (const bx of c.bolts || POST.bolts) out.push({ kind: "screw", at: [vx + bx, -y, up * (L.arm / 2 - 1)], dir: [0, -1, 0], len: BOLT }, { kind: "nut", at: [vx + bx, y, up * (L.arm / 2 - 1)], dir: [0, 1, 0] });
+      const t = RAIL.inner + SOCKET.screwAt, top = L.zr + RAIL.h / 2 + SOCKET.play + SOCKET.wall;
+      if (c.screw) for (const s of [1, -1]) out.push({ kind: "screw", at: [vx + t * Math.cos(h), s * t * Math.sin(h), up * top], dir: [0, 0, up], len: 12 });
+    }
+    return out;
+  }
+
   /** The parts. opts: the 3D print tab's options. */
   function build(wasm, design, opts) {
     const arm = armDesign(design), o0 = opts || {};
@@ -125,7 +140,7 @@
     o.boomName = "Arm";
     o.extra = (K, add) => {
       const plan = planned;
-      add("post", "Post (print two)", post(K, design, plan), [180, 0, 0], "Standing on its block, the saddle up, as the file has it. The sockets' roofs bridge 10 mm. Print two: one goes over the arm, the other under it, turned over, and two M3 x 50 bolts go through both saddles and the arm.");
+      add("post", "Post (print two)", post(K, design, plan), [180, 0, 0], "Standing on its block, the saddle up, as the file has it. The sockets' roofs bridge 10 mm. Print two: one goes over the arm, the other under it, turned over, and four M3 x 30 bolts go across, two through each saddle and the arm.");
       if (railFits(design, plan.bed)) add("rail", "Rail (print four)", rail(K, design, o0.fit, "whole"), null, "Flat on the bed, as the file has it, so the rods' holes come out round. Print four: a top and a bottom one for each side, all alike.");
       else {
         add("rail_inner", "Rail, inner piece (print four)", rail(K, design, o0.fit, "inner"), null, "Flat on the bed, as the file has it, its lap on the bed. A whole rail is too long for your bed, so each is two pieces, lapped over two rods' holes: the rods through the lap pin them. Print four.");
@@ -149,13 +164,13 @@
     L.push("", "Cut:");
     rows.forEach((r) => L.push(`- ${r.name}: ${r.count} x ${r.L.toFixed(1)} mm of ${r.d} mm ${r.material} (${r.note}).`));
     L.push("", "Assembly:",
-      "1. If the rails are in two pieces: lay each outer piece's lap on its inner piece's, the holes in line. Push a rod through each hole of a top rail and a bottom rail, the rails' inner ends (the screw's pilot) all at the same end; the rods stand 2 mm past each rail's outer face. A drop of CA at each hole holds them square.",
-      "2. Put one post over the arm at the vertex (the two bolt holes across it, behind the dipole's arm), the other under it, and bolt them together through the arm with two M3 x 50 bolts and nuts.",
+      "1. If the rails are in two pieces: lay each outer piece's lap on its inner piece's, the holes in line. Push a rod through each hole of a top rail and a bottom rail, the rails' inner ends (the screw's pilot) all at the same end; the rods stand 2 mm past each rail's outer face. A drop of CA glue (super glue) at each hole holds them square.",
+      "2. Put one post over the arm at the vertex (the two bolt holes across it, behind the dipole's arm), the other under it, and bolt each to the arm with two M3 x 30 bolts and nuts, side to side through its saddle.",
       "3. Slide each reflector's rails into the posts' sockets, top and bottom, and screw an M3 x 12 down through each block into the rail.",
-      "4. The dipole: its halves through the arm's window and holes, the coax soldered across the gap (centre to one half, braid to the other), with a ferrite choke on the coax where it leaves the arm. Seal the window with its cap on neutral cure silicone after sweeping.",
+      "4. The dipole: its halves through the arm's window and holes, the coax soldered across the gap (center to one half, braid to the other), with a ferrite choke on the coax where it leaves the arm. Seal the window with its cap on neutral cure silicone after sweeping.",
       "", "Then: mount the arm's tail as any Yagi Studio boom's, sweep at the connector, and trim the dipole's tips (0.5 mm a time) if the valley is low.");
     return L.join("\n");
   }
 
-  YS.CORNER_PARTS = { armDesign, build, notes, post, rail, railFits, layoutOf, levels, alterArm, RAIL, POST, SOCKET, LAP, FIT };
+  YS.CORNER_PARTS = { armDesign, build, notes, post, rail, railFits, layoutOf, levels, alterArm, RAIL, POST, SOCKET, LAP, FIT, fasteners };
 })(typeof self !== "undefined" ? self : globalThis);

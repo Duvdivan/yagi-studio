@@ -9,7 +9,7 @@
  * is at least 1/50 S, which needs a resistance under 50 ohm, and shortening a lone dipole far enough to get there makes its
  * reactance grow faster than its resistance falls (checked: its conductance stays under 0.71/50 S at every length). So it takes
  * two parts, an L network with the shunt part next to the load, as a feed over 50 ohm needs: a hairpin across the feed, then a
- * capacitor in series with the coax's centre conductor (solver.js's feedMatch, which already models both, in that order). The
+ * capacitor in series with the coax's center conductor (solver.js's feedMatch, which already models both, in that order). The
  * capacitor is a standard value, and the rod's length and the hairpin's are sized together around it; the hairpin stays
  * adjustable after the build, by moving its short.
  *
@@ -29,6 +29,18 @@
   const CAPS = [3.3, 3.9, 4.7, 5.6];        // pF: standard (E12) values that suit a 50 ohm match at these frequencies, from the search
   const PIN = { spacing: 6, d: 1.0 };       // mm: the hairpin's two legs, apart and thick (1 mm copper wire)
   const PIN_RANGE = [6, 30];                // mm: the hairpin's length, short enough to lie in the boom's window, long enough to solder
+  const E12 = [1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2];      // the standard values, per decade
+  const REF = 910.525;                      // MHz: what the values and lengths here were settled at
+  /** On another band the same reactances need parts that much bigger: the standard values in the same range, scaled. */
+  const bandScale = (f0) => (Math.abs(REF / f0 - 1) < 0.1 ? 1 : REF / f0);
+  function capsAt(list, f0) {
+    const k = bandScale(f0);
+    if (k === 1) return list;
+    const lo = list[0] * k / 1.08, hi = list[list.length - 1] * k * 1.08, out = [];
+    for (let e = -1; e < 4; e++) for (const v of E12) { const pF = +(v * Math.pow(10, e)).toPrecision(3); if (pF >= lo && pF <= hi) out.push(pF); }
+    return out;
+  }
+  const pinRange = (f0) => PIN_RANGE.map((v) => v * bandScale(f0));
   const SPAN = [0.40, 0.53];                // the rod's length, in wavelengths
   const BAND_POINTS = 9;                    // frequencies across the band that the match is judged on
 
@@ -103,7 +115,7 @@
   }
 
   /** What size() tries for a choice: "auto" each standard capacitor, "stub:rg178" (and so on) a stub in place of each. */
-  const triesFor = (cap) => (cap === "auto" ? CAPS : typeof cap === "string" && cap.indexOf("stub:") === 0 ? CAPS.map((pF) => ({ stub: cap.slice(5), pF })) : [cap]);
+  const triesFor = (cap, f0) => (cap === "auto" ? capsAt(CAPS, f0) : typeof cap === "string" && cap.indexOf("stub:") === 0 ? capsAt(CAPS, f0).map((pF) => ({ stub: cap.slice(5), pF })) : [cap]);
 
   /**
    * Sizes the rod and its match for the design's band, mast and gap, in place: the rod's length, and, with a capacitor, the
@@ -118,8 +130,9 @@
     // a sleeve dipole's tube is held at its choke's length: only the rod above changes, near a quarter wave (0.21 to 0.28
     // wavelengths), so the halves stay about even: much shorter matches too, but as a shortened dipole, its gain down and its
     // beam tilted
-    const lo = [sl ? sl.length + 0.21 * lam : SPAN[0] * lam, PIN_RANGE[0]], hi = [sl ? sl.length + 0.28 * lam : SPAN[1] * lam, PIN_RANGE[1]];
-    const tries = triesFor(cap);
+    const pins = pinRange(design.f0), mm = bandScale(design.f0);
+    const lo = [sl ? sl.length + 0.21 * lam : SPAN[0] * lam, pins[0]], hi = [sl ? sl.length + 0.28 * lam : SPAN[1] * lam, pins[1]];
+    const tries = triesFor(cap, design.f0);
     let best = null;
     for (const c of tries) {
       if (!(c > 0) && !(c && c.stub)) {
@@ -141,8 +154,8 @@
       const cost = (x) => { rod.L = x[0]; design.hairpin = Object.assign({}, pin, { length: x[1] }); const j = judge(design); return j.worst + 0.1 * j.atF0; };
       // a coarse look first, as the best length moves a lot with the capacitor and the mast, then the polish
       let start = null;
-      for (let L = lo[0]; L <= hi[0]; L += lam * 0.01) for (let h = lo[1]; h <= hi[1]; h += 3) { const v = cost([L, h]); if (!start || v < start.c) start = { x: [L, h], c: v }; }
-      const r = search(cost, start.x, [lam * 0.005, 2], lo, hi, 160);
+      for (let L = lo[0]; L <= hi[0]; L += lam * 0.01) for (let h = lo[1]; h <= hi[1]; h += 3 * mm) { const v = cost([L, h]); if (!start || v < start.c) start = { x: [L, h], c: v }; }
+      const r = search(cost, start.x, [lam * 0.005, 2 * mm], lo, hi, 160);
       rod.L = Math.round(r.x[0] * 10) / 10;
       design.hairpin = Object.assign({}, pin, { length: Math.round(r.x[1] * 10) / 10 });
       const j = judge(design);
@@ -156,7 +169,7 @@
   /*
    * The collinear (the owner's choice, 2026-11-18): the sleeve dipole with more sections stacked above it, each joint a
    * shorted stub of wire folded down beside the rod below (the owner's choice, over one straight out sideways), its legs
-   * side by side, modelled as real wire: the rods and the stubs are one wire along their path (crooked.js
+   * side by side, modeled as real wire: the rods and the stubs are one wire along their path (crooked.js
    * buildCollinearWire), so its coupling to the rod is in. An ideal line in its place came out about 7 mm wrong even
    * straight out sideways, in nec2++ with real wires. A quarter-wave stub nearly stops the current at its joint and leaves the section above in antiphase; the
    * best are about 40 mm, an inductance, with sections longer than a half wave (about 0.6 to 0.7 wavelengths), as commercial
@@ -190,7 +203,7 @@
   }
 
   /** The matches size() tries on a collinear for a choice of cap: as triesFor, over COLIN_CAPS. */
-  const colinTries = (cap) => (cap === "auto" ? COLIN_CAPS : typeof cap === "string" && cap.indexOf("stub:") === 0 ? COLIN_CAPS.map((pF) => ({ stub: cap.slice(5), pF })) : [cap]);
+  const colinTries = (cap, f0) => (cap === "auto" ? capsAt(COLIN_CAPS, f0) : typeof cap === "string" && cap.indexOf("stub:") === 0 ? capsAt(COLIN_CAPS, f0).map((pF) => ({ stub: cap.slice(5), pF })) : [cap]);
 
   /**
    * The best hairpin and capacitor (or stub) for a feed's impedances zs at fs (the band's points, then f0): least excess over
@@ -198,7 +211,8 @@
    */
   function colinMatch(zs, fs, f0, cap) {
     let best = null;
-    for (const c of colinTries(cap)) {
+    const pins = pinRange(f0), mm = bandScale(f0);
+    for (const c of colinTries(cap, f0)) {
       if (!(c > 0) && !(c && c.stub)) {
         const sw = zs.map((z) => YS.swrOf(z[0], z[1], 50)), w = Math.max.apply(null, sw.slice(0, -1)), a = sw[sw.length - 1];
         const r = { cost: 0, worst: w, atF0: a, cap: 0, stub: null, pin: null };
@@ -206,7 +220,7 @@
         continue;
       }
       const stub = c.stub ? stubFor(c.pF, c.stub, f0) : null;
-      for (let h = PIN_RANGE[0]; h <= PIN_RANGE[1] + 1e-9; h += 0.25) {
+      for (let h = pins[0]; h <= pins[1] + 1e-9; h += 0.25 * mm) {
         const pin = Object.assign({}, PIN, { length: h }), m = { hairpin: pin };
         if (stub) m.stub = stub; else m.cap = c;
         const sw = zs.map((z, i) => { const q = YS.feedMatch(z, m, fs[i]); return YS.swrOf(q[0], q[1], 50); });
@@ -222,7 +236,7 @@
   function colinEval(design, x, cap, points) {
     const lam = lambda(design.f0), n = design.elements[0].colin.sections.length;
     const lim = (v, r) => v >= r[0] * lam && v <= r[1] * lam;
-    if (!lim(x[0], COLIN.first) || (n > 2 && !lim(x[1], COLIN.rest)) || !lim(x[2], COLIN.rest) || x[3] < COLIN.stubLen[0] || x[3] > COLIN.stubLen[1]) return { cost: 99 };
+    if (!lim(x[0], COLIN.first) || (n > 2 && !lim(x[1], COLIN.rest)) || !lim(x[2], COLIN.rest) || x[3] < COLIN.stubLen[0] * bandScale(design.f0) || x[3] > COLIN.stubLen[1] * bandScale(design.f0)) return { cost: 99 };
     const d = JSON.parse(JSON.stringify(design));
     setColin(d, x);
     d.hairpin = null; d.seriesC = 0; d.seriesStub = null; d.coil = 0;
@@ -262,7 +276,7 @@
    */
   function sizeColin(design, tr) {
     const lam = lambda(design.f0), n = design.elements[0].colin.sections.length, cap = tr.cap === undefined ? "auto" : tr.cap;
-    const starts = tr.start === undefined ? COLIN.starts : [tr.start];
+    const mm = bandScale(design.f0), starts = (tr.start === undefined ? COLIN.starts : [tr.start]).map((v) => v * mm);
     const cost = (x) => colinEval(design, x, cap, COLIN.searchPoints).cost;     // a smooth curve: fewer points while searching
     const span = (r, k) => Array.from({ length: k }, (_, i) => (r[0] + (r[1] - r[0]) * (i + 0.5) / k) * lam);
     let best = null;
@@ -272,7 +286,7 @@
         if (!best || c < best.c) best = { x: [a, b, t, sl], c };
       }
     }
-    const r = simplex(cost, best.x, [0.02 * lam, 0.03 * lam, 0.03 * lam, 4], 90);
+    const r = simplex(cost, best.x, [0.02 * lam, 0.03 * lam, 0.03 * lam, 4 * mm], 90);
     const res = colinEval(design, r.x, cap);
     setColin(design, r.x);
     const m = res.match;
@@ -338,7 +352,8 @@
       const all = await Promise.all(COLIN.starts.map((start) => pool.run("dipoleSize", { design, cap: { cap, start } })));
       return all.reduce((b, r) => (!b || r.cost < b.cost ? r : b), null);
     }
-    const res = await Promise.all(triesFor(cap).map((c) => pool.run("dipoleSize", { design, cap: c })));
+    // "whichever suits best" can be none at all, where no standard value does better than the bare rod
+    const res = await Promise.all(triesFor(cap, design.f0).concat(cap === "auto" ? [0] : []).map((c) => pool.run("dipoleSize", { design, cap: c })));
     return res.reduce((b, r) => (!b || r.worst + 0.1 * r.atF0 < b.worst + 0.1 * b.atF0 ? r : b), null);
   }
 

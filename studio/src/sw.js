@@ -25,5 +25,6 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   const wanted = e.request.mode === "navigate" ? "index.html" : e.request;
-  e.respondWith(caches.open(CACHE).then((c) => c.match(wanted, { ignoreSearch: true })).then((hit) => hit || fetch(e.request)));
+  // where the browser won't give it its cache (storage blocked, or cleared under it), the network still does
+  e.respondWith(caches.open(CACHE).then((c) => c.match(wanted, { ignoreSearch: true })).catch(() => null).then((hit) => hit || fetch(e.request)));
 });

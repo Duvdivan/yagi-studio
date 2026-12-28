@@ -19,6 +19,7 @@ for (const f of ["solver", "crooked", "rf", "dipole", "guide", "pole-socket", "m
 const YS = globalThis.YS, BQ = YS.biquad;
 const NEC_EXE = process.env.NEC2PP || path.join(os.homedir(), "Tools", "yagicad_dl", "yc633", "nec2++.exe");
 let bad = 0;
+const ONLY = process.argv[2];      // "solver" (parts 1 to 3) or "parts" (part 4), to run the two side by side; both without it
 const truth = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "FAIL"}  ${n}${d !== undefined ? ": " + d : ""}`); };
 const swrOf = (z) => { const g = Math.hypot(z[0] - 50, z[1]) / Math.hypot(z[0] + 50, z[1]); return (1 + g) / (1 - g); };
 const KEYS = []; for (const s of Object.keys(BQ.SIZES)) for (const f of Object.keys(BQ.FEEDS)) KEYS.push([s, f]);
@@ -54,7 +55,7 @@ function nec(b, d, freqs, seg, rodSeg) {
 }
 
 console.log("1. The solver's biquad against nec2++ on thin wire (0.3 mm), the real junction in nec2++");
-if (process.env.SKIP_NEC) console.log("skip  SKIP_NEC is set");
+if (process.env.SKIP_NEC || ONLY === "parts") console.log("skip  " + (ONLY === "parts" ? "only the parts" : "SKIP_NEC is set"));
 else if (!fs.existsSync(NEC_EXE)) console.log("skip  nec2++ not found at " + NEC_EXE);
 else {
   const F = [895.525, 910.525, 925.525], d = 0.3;
@@ -79,7 +80,7 @@ else {
 
 console.log("2. Each preset gives what src/biquad.js says, on a 42 mm mast and with none");
 const F0 = BQ.F_REF, band = [F0 * 0.992, F0 * 1.008];
-for (const [size, feed] of KEYS) {
+for (const [size, feed] of ONLY === "parts" ? [] : KEYS) {
   const p = BQ.PRESETS[size + "-" + feed];
   if (!p || p.gain === undefined) { truth(`${size}, ${feed}: tuned (tests/biquad_presets.js)`, false, "no figures yet"); continue; }
   for (const [md, want] of [[42, p], [0, p.noMast]]) {
@@ -92,7 +93,7 @@ for (const [size, feed] of KEYS) {
 }
 
 console.log("3. The design");
-for (const [size, feed] of KEYS) {
+for (const [size, feed] of ONLY === "parts" ? [] : KEYS) {
   const d = YS.makeDesign(BQ.make({ size, feed })), b = d.biquad, ys = BQ.rodsOf(b), s = YS.toSolver(d);
   truth(`${size}, ${feed}: the rods ${b.sp} mm apart, half a pitch off the middle, none past half the width`,
     ys.every((y, i) => i === 0 || Math.abs(y - ys[i - 1] - b.sp) < 1e-9) && Math.abs(ys[ys.length / 2] - b.sp / 2) < 1e-9 && Math.max(...ys) <= b.W / 2 + 1e-6, `${ys.length} rods`);
@@ -104,6 +105,7 @@ for (const [size, feed] of KEYS) {
 }
 
 (async () => {
+  if (ONLY === "solver") { console.log(bad ? `${bad} FAILED` : "all passed"); process.exit(bad ? 1 : 0); }
   console.log("4. The printed parts");
   const Module = (await import("file:///" + path.join(__dirname, "..", "src", "vendor", "manifold.js").split(path.sep).join("/"))).default, wasm = await Module();
   if (wasm.setup) wasm.setup();
@@ -123,7 +125,7 @@ for (const [size, feed] of KEYS) {
   const tube = (pts, r) => Manifold.union(pts.slice(1).map((p, i) => line(pts[i], p, r)));
   const meets = (A, B) => A.intersect(B).volume() > 1e-3;
   const BED = { x: 256, y: 256, z: 256 }, P = YS.BIQUAD_PARTS;
-  for (const [size, feed] of [["big", "flat"], ["big", "upright"], ["small", "flat"]]) {
+  for (const [size, feed] of [["big", "flat"], ["big", "upright"], ["small", "flat"], ["small", "upright"]]) {
     const d = YS.makeDesign(BQ.make({ size, feed })), b = d.biquad, wd = d.elements[0].d, X = BQ.REFL_IN;
     const R = P.build(wasm, d, { mount: "mast", bed: BED, nut: "hex" });
     truth(`${size}, ${feed}: every part is one solid and fits the bed`, R.parts.every((p) => p.volume > 0 && p.genus >= 0 && p.place && p.place.fits), R.parts.map((p) => `${p.name} ${p.size.map((v) => v.toFixed(0)).join("x")}`).join("; "));
@@ -150,6 +152,11 @@ for (const [size, feed] of KEYS) {
     const rods = Manifold.union(BQ.rodsOf(b).map((y) => line([X, y, -b.H / 2], [X, y, b.H / 2], BQ.ROD.d / 2 - 0.03)));
     truth(`${size}, ${feed}: the posts clear of the arm and of the rods (the first rods through their blocks)`, !meets(post, arm) && !meets(post2, arm) && !meets(post, rods) && !meets(post2, rods),
       ["arm", "rods"].filter((k, i) => meets(post, i ? rods : arm) || meets(post2, i ? rods : arm)).join(", "));
+    // the spreader's bar leaves the arm just ahead of the posts' saddles: on both upright arms it ran into them (found 2026-12-27)
+    truth(`${size}, ${feed}: the posts clear of the spreader`, !meets(post, sps) && !meets(post2, sps), meets(post, sps) ? `${post.intersect(sps).volume().toFixed(1)} mm3` : "");
+    // an M3 through each saddle hole, its head and nut too, clear of everything it passes
+    const lay = P.layout(d), z1 = I.plan.sizes.h / 4 - 1, bolts = lay.bolts.map((x) => line([X + x, -30, z1], [X + x, 30, z1], 1.45)), heads = lay.bolts.flatMap((x) => [-1, 1].map((sy) => line([X + x, sy * (I.plan.sizes.w / 2 + 3.3), z1], [X + x, sy * (I.plan.sizes.w / 2 + 6.5), z1], 3.2)));
+    truth(`${size}, ${feed}: the posts' bolts straight through saddle and arm, their heads and nuts clear of the spreader and the rods`, bolts.every((m) => !meets(m, post) && !meets(m, arm)) && heads.every((m) => !meets(m, sps) && !meets(m, rods)), lay.bolts.map((x) => x.toFixed(1)).join(" and ") + " mm from the reflector");
     // the hammerhead's underside level with the tail's, so both lie on the bed and nothing hangs over air
     const M0 = P.marks(d, I.plan || R.plan);
     if (feed === "flat") {

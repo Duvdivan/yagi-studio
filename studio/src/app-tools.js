@@ -36,6 +36,23 @@
     return DIP;
   }
 
+  /*
+   * What was asked for stays in the design (design.goals), so it's there after a save, a rename or a reload, and each design has its
+   * own. OPT.goals and FIND are the working copies, for the design that's open. A design nobody set goals for starts from what its
+   * number of rods can do (engine.js GAIN_TOPS), 10 dBd at the most, not from the last design's.
+   */
+  const KEPT_GOALS = ["fbMin", "swrMax", "margin", "favor", "minGap", "changeLengths", "changeSpacing", "range", "effort", "locks"];
+  const usualGain = (d) => Math.min(10, Math.floor(2 * (YS.GAIN_TOPS[Math.max(3, d.elements.length)] || 10)) / 2);
+  function keepGoals(commit) {
+    const g = goals(), q = { target: FIND.target };
+    if (FIND.gainTo) q.gainTo = FIND.gainTo;
+    if (FIND.boomTop) q.boomTop = FIND.boomTop;
+    KEPT_GOALS.forEach((k) => { q[k] = g[k]; });
+    if (g.boomTyped) q.boomMax = g.boomMax;
+    S.design.goals = JSON.parse(JSON.stringify(q));
+    if (commit !== false) A.commit();
+  }
+
   function goals() {
     const d = S.design;
     if (OPT.goals && OPT.goals.forDesign === d.name && OPT.goals.bandWas !== d.f0 + ":" + d.band) {
@@ -47,7 +64,12 @@
       OPT.goals = { forDesign: d.name, band: d.band.slice(), bandWas: d.f0 + ":" + d.band, fbMin: 15, swrMax: 1.5, margin: YS.marginFor(d.f0), boomMax: Math.round(YS.boomLength(d)), limitBoom: true,
         favor: "gain", changeLengths: true, changeSpacing: true, minGap: Math.round(0.05 * 299792.458 / d.f0), range: "near", effort: "normal", locks: {},
         rodsFrom: 4, rodsTo: 8, boomFrom: Math.round(0.4 * 299792.458 / d.f0), boomTo: Math.round(2 * 299792.458 / d.f0), boomSteps: 6 };
+      const was = d.goals || {};
+      KEPT_GOALS.forEach((k) => { if (was[k] !== undefined && was[k] !== null) OPT.goals[k] = JSON.parse(JSON.stringify(was[k])); });
+      if (was.boomMax > 0) Object.assign(OPT.goals, { boomMax: was.boomMax, boomTyped: true });
+      Object.assign(FIND, { target: was.target > 0 ? was.target : usualGain(d), gainTo: was.gainTo || 0, boomTop: was.boomTop || 0 });
     }
+    if (!OPT.goals.boomTyped) OPT.goals.boomMax = Math.round(YS.boomLength(d));      // the boom as it is now, unless a limit was typed: a director added used to be polished back onto the old one
     return OPT.goals;
   }
 
@@ -120,7 +142,7 @@
             <div class="field-grid three">
               <div class="field"><label for="w-gain">Gain at least, dBd ${A.help("gain")}</label><input class="num" id="w-gain" inputmode="decimal"></div>
               <div class="field"><label for="w-to">up to, if it matters</label><input class="num" id="w-to" inputmode="decimal" placeholder="any"></div>
-              <div class="field"><label for="w-favor">Then make the best of ${A.help("favor")}</label>${plainSelect("w-favor", [["gain", "Shortest boom"], ["swr", "Lowest SWR"], ["fb", "Highest F/B"], ["both", "Both SWR and F/B"]])}</div>
+              <div class="field full-small"><label for="w-favor">Then make the best of ${A.help("favor")}</label>${plainSelect("w-favor", [["gain", "Shortest boom"], ["swr", "Lowest SWR"], ["fb", "Highest F/B"], ["both", "Both SWR and F/B"]])}</div>
             </div>
             <h3 class="plan-h">3. Limits it must keep</h3>
             <div class="field-grid plan-four">
@@ -128,7 +150,7 @@
               <div class="field"><label for="w-fb">F/B over, dB ${A.help("fb")}</label><input class="num" id="w-fb" inputmode="decimal"></div>
               <div class="field"><label for="w-margin">and past the band, ± MHz ${A.help("margin")}</label><input class="num" id="w-margin" inputmode="decimal"></div>
               <div class="field" id="w-top-wrap"><label for="w-top">Longest boom, mm</label><input class="num" id="w-top" inputmode="decimal" placeholder="any"></div>
-              <div class="field"><label for="w-gap">Closest rods, mm</label><input class="num" id="w-gap" inputmode="decimal"></div>
+              <div class="field"><label for="w-gap">Least gap between rods, mm</label><input class="num" id="w-gap" inputmode="decimal"></div>
             </div>
             <h3 class="plan-h">4. What you'll build it from</h3>
             <div class="field-grid plan-four">
@@ -147,7 +169,7 @@
               <div class="field" id="w-mastd-wrap"><label for="w-mastd">Its diameter, mm</label><input class="num" id="w-mastd" inputmode="decimal"></div>
               <div class="field" id="w-tube-wrap"><label for="w-tube">The sleeve</label>${plainSelect("w-tube", [["k14", "1/4 in brass tube (K&S)"]])}</div>
               <div class="field" id="w-coax-wrap"><label for="w-coax">The coax up inside it</label>${plainSelect("w-coax", [["rg316", "RG316"], ["rg178", "RG178"]])}</div>
-              <div class="field" id="w-sec-wrap"><label for="w-sec">Sections ${A.help("collinear")}</label>${plainSelect("w-sec", [["1", "One: a sleeve dipole, about 2.2 dBi"], ["2", "Two: a collinear, about 0.41 m tall, 4.7 dBi"], ["3", "Three: a collinear, about 0.66 m tall, 5.7 dBi"]])}</div>
+              <div class="field" id="w-sec-wrap"><label for="w-sec">Sections ${A.help("collinear")}</label>${plainSelect("w-sec", [["1", "One: a sleeve dipole, about 2.2 dBi"], ["2", "Two: a collinear, about 0.41 m tall, 4.7 dBi"], ["3", "Three: a collinear, about 0.65 m tall, 5.9 dBi"]])}</div>
             </div>
             <div class="field-grid three">
               <div class="field" id="w-arm-wrap"><label for="w-arm">From the mast's middle to the dipole, mm</label><input class="num" id="w-arm" inputmode="decimal"></div>
@@ -200,7 +222,7 @@
       </section>
       <div class="plan-wrap">
         <section class="card plan-main" aria-label="Designs">
-          <div class="body"><div class="scroll-x"><table class="tbl plan-table" id="r-table"></table></div><div class="row" style="margin-top:8px"><button class="btn primary" id="r-open-best" hidden></button></div><p class="note" id="r-note" style="margin-top:8px"></p></div>
+          <div class="body"><div class="run-wait" id="r-wait" hidden><b id="r-wait-title"></b><p id="r-wait-note"></p></div><div class="scroll-x"><table class="tbl plan-table" id="r-table"></table></div><div class="row" style="margin-top:8px"><button class="btn primary" id="r-open-best" hidden></button></div><p class="note" id="r-note" style="margin-top:8px"></p></div>
         </section>
         <section class="card plan-side" aria-label="Watching the polish">
           <div class="head"><h2 id="r-watch-name">Watching</h2><span class="note">live</span></div>
@@ -216,9 +238,11 @@
   }
 
   function setStage(stage) {
+    const moved = OPT.stage !== stage;
     OPT.stage = stage;
     const plan = $("#plan-host"), design = $("#view-design");
     if (!plan || !design) return;
+    if (moved) { plan.scrollTop = 0; if (S.view === "design") root.scrollTo && root.scrollTo(0, 0); }      // each screen starts at its top, wherever the last one was left
     design.hidden = stage !== "antenna";
     plan.hidden = stage === "antenna";
     $("#plan-goals").hidden = stage !== "goals";
@@ -232,33 +256,46 @@
   A.planStage = () => OPT.stage;
 
   let runLayout = null;
+  /** A new target, and the band round it in proportion, as a network's is: 14 MHz is a narrow band at 910 and a wide one at 146. The Tune tab follows. */
+  A.retarget = (f) => {
+    const d = S.design, k = f / d.f0;
+    d.band = d.band.map((q) => Math.round(q * k * 1000) / 1000);
+    if (S.cursor === d.f0) S.cursor = f;
+    d.f0 = f;
+    if (d.tune) d.tune.target = null;
+  };
+  /** The band asked for on the goals screen is the design's own: one band, wherever it's set. */
+  function keepBand() {
+    const g = goals();
+    if (!(g.band[1] > g.band[0])) return;
+    S.design.band = g.band.slice(); g.bandWas = S.design.f0 + ":" + S.design.band;
+    A.commit(); A.designChanged(false);
+  }
   A.mountPlan = (host) => {
     host.innerHTML = planTemplate();
     const g = () => goals();
     A.bindNum($("#w-f0"), { get: () => S.design.f0, min: 1, max: 30000, decimals: 3, set: (v, c) => {
-      const d = S.design, dl = v - d.f0;
-      d.band = [d.band[0] + dl, d.band[1] + dl]; d.f0 = v; S.cursor = v;
-      if (c) A.commit();
-      A.designChanged(false);
+      A.retarget(v);
+      if (c) { A.commit(); A.designChanged(false); }
       $("#w-lo")._refresh(); $("#w-hi")._refresh();
     } });
-    A.bindNum($("#w-lo"), { get: () => g().band[0], decimals: 3, min: 1, set: (v) => { g().band[0] = v; } });
-    A.bindNum($("#w-hi"), { get: () => g().band[1], decimals: 3, min: 1, set: (v) => { g().band[1] = v; } });
+    A.bindNum($("#w-lo"), { get: () => g().band[0], decimals: 3, min: 1, set: (v, c) => { g().band[0] = v; if (c) keepBand(); } });
+    A.bindNum($("#w-hi"), { get: () => g().band[1], decimals: 3, min: 1, set: (v, c) => { g().band[1] = v; if (c) keepBand(); } });
     $("#w-network").onclick = () => A.radio.open();
-    A.bindNum($("#w-gain"), { get: () => FIND.target, min: 0.5, max: 30, decimals: 2, set: (v) => { FIND.target = v; } });
-    A.bindNum($("#w-to"), Object.assign(optionalNum(() => FIND.gainTo, (v) => { FIND.gainTo = v; }), { decimals: 2 }));
-    $("#w-favor").onchange = (e) => { g().favor = e.target.value; syncGoals(); };
-    A.bindNum($("#w-swr"), { get: () => g().swrMax, min: 1.01, max: 20, decimals: 2, set: (v) => { g().swrMax = v; } });
-    A.bindNum($("#w-fb"), { get: () => g().fbMin, min: 0, max: 60, decimals: 1, set: (v) => { g().fbMin = v; } });
-    A.bindNum($("#w-margin"), { get: () => g().margin, min: 0, max: 100, decimals: 1, set: (v) => { g().margin = v; } });
-    A.bindNum($("#w-top"), Object.assign(optionalNum(() => FIND.boomTop, (v) => { FIND.boomTop = v; }), { decimals: 0 }));
-    A.bindNum($("#w-gap"), { get: () => g().minGap, min: 1, decimals: 0, set: (v) => { g().minGap = v; } });
+    A.bindNum($("#w-gain"), { get: () => FIND.target, min: 0.5, max: 30, decimals: 2, set: (v, c) => { FIND.target = v; if (c) keepGoals(); } });
+    A.bindNum($("#w-to"), Object.assign(optionalNum(() => FIND.gainTo, (v, c) => { FIND.gainTo = v; if (c) keepGoals(); }), { decimals: 2 }));
+    $("#w-favor").onchange = (e) => { g().favor = e.target.value; keepGoals(); syncGoals(); };
+    A.bindNum($("#w-swr"), { get: () => g().swrMax, min: 1.01, max: 20, decimals: 2, set: (v, c) => { g().swrMax = v; if (c) keepGoals(); } });
+    A.bindNum($("#w-fb"), { get: () => g().fbMin, min: 0, max: 60, decimals: 1, set: (v, c) => { g().fbMin = v; if (c) keepGoals(); } });
+    A.bindNum($("#w-margin"), { get: () => g().margin, min: 0, max: 100, decimals: 1, set: (v, c) => { g().margin = v; if (c) keepGoals(); } });
+    A.bindNum($("#w-top"), Object.assign(optionalNum(() => FIND.boomTop, (v, c) => { FIND.boomTop = v; if (c) keepGoals(); }), { decimals: 0 }));
+    A.bindNum($("#w-gap"), { get: () => g().minGap, min: 1, decimals: 0, set: (v, c) => { g().minGap = v; if (c) keepGoals(); } });
     A.bindNum($("#w-rod"), { get: rodSize, min: 0.1, max: 100, decimals: 3, set: (v) => { FIND.rod = v; FIND.rodFor = S.design.name; } });
     A.bindNum($("#w-driven"), { get: drivenSize, min: 0.1, max: 100, decimals: 3, set: (v) => { FIND.driven = v; FIND.drivenFor = S.design.name; } });
     $("#w-metal").onchange = (e) => { FIND.metal = e.target.value; FIND.rodFor = S.design.name; };
     $("#w-dmetal").onchange = (e) => { FIND.drivenMetal = e.target.value; FIND.drivenFor = S.design.name; };
     $("#w-wire").onchange = (e) => { S.design.feedWire = e.target.checked ? (S.lastWire || 0.3) : 0; A.commit(); A.designChanged(false); };
-    $("#w-effort").onchange = (e) => { g().effort = e.target.value; };
+    $("#w-effort").onchange = (e) => { g().effort = e.target.value; keepGoals(); };
     $("#w-run").onclick = () => (A.kind() === "dipole" ? designDipole() : designIt());
     $("#w-mast").onchange = (e) => { DIP.mast = e.target.value; syncGoals(); };
     $("#w-mount").onchange = (e) => { DIP.mount = e.target.value; syncGoals(); };
@@ -318,17 +355,39 @@
   }
 
   /* ---------- finding, then polishing each one ---------- */
-  function polishGoals(boom, range) {
-    const g = goals(), favoured = g.favor !== "gain";
+  /** of: the goals to polish to, where they aren't the open design's (a search goes on with those it began with); ask: its gain. */
+  function polishGoals(boom, range, of, ask) {
+    const g = of || goals(), want = ask || FIND, favoured = g.favor !== "gain";
     return Object.assign({}, g, { range: range || "near", locks: range ? g.locks : {}, changeLengths: range ? g.changeLengths : true, changeSpacing: range ? g.changeSpacing : true,
-      boomMax: boom, limitBoom: true, gainMin: FIND.target + 0.02, gainMax: favoured ? FIND.gainTo : 0 });
+      boomMax: boom, limitBoom: true, gainMin: want.target + 0.02, gainMax: favoured ? want.gainTo : 0 });
+  }
+
+  const BUILDS_EACH = 40;      // builds a worker does at a time: a fraction of a second, so a check that's no longer wanted stops soon
+  /**
+   * Random builds, shared out a few at a time: the same ones on any number of cores. stop(): true when they're no longer wanted, as
+   * the design has changed; it then ends at once, with null. onDone(n) as they come.
+   */
+  async function randomBuilds(design, tol, count, stop, onDone) {
+    const solver = YS.toSolver(design), W = Math.max(1, A.pool.batchCount), each = Math.max(1, Math.min(BUILDS_EACH, Math.ceil(count / W))), out = new Array(count);
+    let next = 0, done = 0, off = false;
+    const lane = async () => {
+      while (next < count && !off) {
+        const first = next, n = Math.min(each, count - first);
+        next += n;
+        const got = await A.pool.run("monteCarlo", { solver, tol: Object.assign({}, tol, { first, count: n, f0: design.f0 }) });
+        if (off || (stop && stop())) { off = true; return; }
+        got.forEach((g, i) => { out[first + i] = g; });
+        done += n;
+        if (onDone) onDone(done);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(W, Math.ceil(count / each)) }, lane));
+    return off ? null : out;
   }
 
   /** A short build check: of builds with rods cut and placed a little off, and the driven element trimmed on a VNA, how many keep SWR under the limit at the target. */
-  async function forgivingOf(design) {
-    const solver = YS.toSolver(design), chunks = Math.max(1, A.pool.batchCount), each = Math.ceil(FORGIVING.builds / chunks), jobs = [];
-    for (let i = 0; i < chunks; i++) jobs.push(A.pool.run("monteCarlo", { solver, tol: { rod: FORGIVING.rod, pos: FORGIVING.pos, bend: 0, trim: true, count: each, seed: 500 + i * 31, f0: design.f0 } }));
-    const res = (await Promise.all(jobs)).flat(), good = res.filter((r) => r.swr <= goals().swrMax).length, share = good / res.length;
+  async function forgivingOf(design, swrMax) {
+    const res = await randomBuilds(design, { rod: FORGIVING.rod, pos: FORGIVING.pos, bend: 0, trim: true, seed: 500 }, FORGIVING.builds), good = res.filter((r) => r.swr <= swrMax).length, share = good / res.length;
     return { good, n: res.length, word: share >= 0.9 ? "Yes" : share >= 0.6 ? "Mostly" : "Fussy" };
   }
 
@@ -358,7 +417,8 @@
 
   async function designIt() {
     if (OPT.running) return;
-    const g = goals(), d = S.design;
+    // as they are now: another design may be opened, with goals of its own, before it's done
+    const g = JSON.parse(JSON.stringify(goals())), d = S.design, ask = OPT.ask = { target: FIND.target, gainTo: FIND.gainTo, boomTop: FIND.boomTop, goals: g };
     if (!(g.band[1] > g.band[0])) { $("#w-status").textContent = "Check the band: its top should be above its bottom."; return; }
     if (FIND.gainTo && FIND.gainTo <= FIND.target) { $("#w-status").textContent = "Check the gain: the second number should be above the first."; return; }
     OPT.running = true; OPT.cancel = false; OPT.list = []; OPT.watch = -1; OPT.watchPicked = false;
@@ -391,7 +451,7 @@
         if (!OPT.watchPicked || OPT.list[OPT.watch].state !== "polishing") { OPT.watch = i; OPT.watchPicked = false; }
         FIND.status = `Found ${OPT.list.length} design${OPT.list.length > 1 ? "s" : ""} in ${fmt(found, 0)} s. Polishing them now: ${i} done, 1 under way.`;
         renderRun();
-        const out = await YS.optimise(A.pool, entry.rough.design, polishGoals(entry.rough.boom), effort, {
+        const out = await YS.optimise(A.pool, entry.rough.design, polishGoals(entry.rough.boom, null, g, ask), effort, {
           cancelled: () => OPT.cancel,
           onProgress: (p) => {
             entry.pct = Math.min(1, p.gen / p.gens);
@@ -402,7 +462,7 @@
           },
         });
         entry.polished = out; entry.live = out.design; entry.state = OPT.cancel ? "stopped" : "polished";
-        if (!OPT.cancel) entry.forgiving = await forgivingOf(out.design).catch(() => null);
+        if (!OPT.cancel) entry.forgiving = await forgivingOf(out.design, g.swrMax).catch(() => null);
         renderRun();
       }
       OPT.list.forEach((e) => { if (e.state === "polishing") e.state = "stopped"; });
@@ -450,10 +510,13 @@
         num(YS.boomLength(design), 0, rough) + num(p && p.worstGain, 2, rough) + num(p && p.worstSwr, 2, rough) + num(p && p.minFb, 1, rough) + forgiving +
         `<td><button class="btn small${i === best ? " primary" : ""}" data-open="${i}" ${canOpen ? "" : "disabled"} aria-label="Open the ${e.rough.rods}-rod design">Open</button></td></tr>`;
     }).join("") + "</tbody>" : "";
+    $("#r-wait").hidden = !!list.length;
+    $("#r-wait-title").textContent = OPT.running ? "Looking for designs" : "Nothing to show";
+    $("#r-wait-note").textContent = OPT.running ? "Each number of rods that meets your goals gets a row here once it's found. Then each one is polished." : "Press Change to loosen your goals, then try again.";
     // the table scrolls sideways on a phone, so the best fit's Open is also under it, in reach
     $("#r-open-best").hidden = best < 0;
     if (best >= 0) $("#r-open-best").textContent = `Open the best fit: ${list[best].rough.rods} rods, ${fmt(YS.boomLength(list[best].polished.design), 0)} mm`;
-    $("#r-note").textContent = list.length ? "Grey numbers are rough and will change as it polishes. Forgiving: a short Build check of each polished design, with rods cut and placed ±0.3 mm and the driven element trimmed on a VNA." : "";
+    $("#r-note").textContent = list.length ? "Gray numbers are rough and will change as it polishes. Forgiving: a short Build check of each polished design, with rods cut and placed ±0.3 mm and the driven element trimmed on a VNA." : "";
     drawWatch();
   }
 
@@ -470,24 +533,29 @@
       series: e && e.history && e.history.length ? [{ name: "Best", color: T.s1, pts: e.history }] : [] });
   }
 
-  function designName(rods) { return `${rods}-element ${Math.round(S.design.f0)} MHz, ${fmt(FIND.target, 2)} dBd`; }
+  const designName = (rods, f0, target) => `${rods}-element ${Math.round(f0)} MHz, ${fmt(target, 2)} dBd`;
 
   function openEntry(e) {
-    const g = goals(), design = e.polished ? e.polished.design : e.rough.design;
-    const name = designName(e.rough.rods);
-    const next = Object.assign(JSON.parse(JSON.stringify(design)), { name, band: g.band.slice() });
+    // its own frequency and band, and the goals it was found for, which the design open now may not share
+    const design = e.polished ? e.polished.design : e.rough.design, ask = OPT.ask || Object.assign({ goals: goals() }, FIND);
+    const name = designName(e.rough.rods, design.f0, ask.target);
+    const next = Object.assign(JSON.parse(JSON.stringify(design)), { name });
     delete next.tune;      // any readings were of the antenna this replaces
-    const keep = Object.assign({}, g);
+    next.goals = { target: ask.target };
+    if (ask.gainTo) next.goals.gainTo = ask.gainTo;
+    if (ask.boomTop) next.goals.boomTop = ask.boomTop;
+    KEPT_GOALS.forEach((k) => { next.goals[k] = ask.goals[k]; });
+    next.goals.locks = {};
     FIND.rodFor = name; FIND.drivenFor = name;
+    OPT.goals = null;
     A.loadDesign(next, true);
-    OPT.goals = Object.assign(keep, { forDesign: name, bandWas: next.f0 + ":" + next.band, boomMax: Math.round(YS.boomLength(next)) });
     setStage("antenna");
-    A.toast(e.polished ? "Design opened. Undo brings the old one back." : "Opened as the quick search found it, not polished. Polish it on the right. Undo brings the old one back.");
+    A.toast(e.polished ? "Design opened. Undo brings the old one back." : "Opened as the quick search found it, not polished. Press Polish it to finish it. Undo brings the old one back.");
   }
 
   /* ---------- the cards on the antenna screen: the goals, and polishing a design again ---------- */
   A.planCards = () => `
-    <section class="card" aria-label="Your goals">
+    <section class="card c-goals" aria-label="Your goals">
       <div class="head"><h2>Your goals</h2><button class="btn small" id="gc-change">Change</button></div>
       <div class="body stack">
         <p class="note" id="gc-text"></p>
@@ -498,7 +566,7 @@
     </section>`;
 
   A.polishCard = () => `
-    <section class="card" aria-label="Polish this design" id="pc-card">
+    <section class="card c-polish" aria-label="Polish this design" id="pc-card">
       <div class="head"><h2 id="pc-title">Polish this design</h2></div>
       <div class="body stack">
         <p class="note" id="pc-why"></p>
@@ -531,11 +599,11 @@
     $("#gc-explore").onclick = openExplorer;
     $("#pc-run").onclick = () => (YS.dipole.isDipole(S.design) ? matchAgain() : polishAgain());
     $("#pc-stop").onclick = () => { OPT.cancel = true; };
-    $("#pc-range").onchange = (e) => { goals().range = e.target.value; };
-    $("#pc-effort").onchange = (e) => { goals().effort = e.target.value; };
-    $("#pc-len").onchange = (e) => { goals().changeLengths = e.target.checked; };
-    $("#pc-spc").onchange = (e) => { goals().changeSpacing = e.target.checked; };
-    A.bindNum($("#pc-boom"), { get: () => goals().boomMax, min: 1, decimals: 0, set: (v) => { goals().boomMax = v; } });
+    $("#pc-range").onchange = (e) => { goals().range = e.target.value; keepGoals(); };
+    $("#pc-effort").onchange = (e) => { goals().effort = e.target.value; keepGoals(); };
+    $("#pc-len").onchange = (e) => { goals().changeLengths = e.target.checked; keepGoals(); };
+    $("#pc-spc").onchange = (e) => { goals().changeSpacing = e.target.checked; keepGoals(); };
+    A.bindNum($("#pc-boom"), { get: () => goals().boomMax, min: 1, decimals: 0, set: (v, c) => { const g = goals(); if (v !== g.boomMax) { g.boomMax = v; g.boomTyped = true; } if (c && g.boomTyped) keepGoals(); } });
   };
 
   /** The goals card and the polish card, as the design open now stands. */
@@ -546,13 +614,14 @@
     if (dip) return dipoleCards();
     const g = goals(), c = currentParts(), short = shortfalls(c);
     $("#gc-text").textContent = goalsLine();
-    $("#gc-status").innerHTML = !c ? "" : short.length ? `<span class="pill warn">Not yet</span> <span class="note">${esc(short.join("; "))}.</span>` : `<span class="pill good">Meets them all</span>`;
+    const here = S.rows && S.rows.length ? A.interp(S.rows, S.design.f0, "swr") : NaN, fine = here <= Math.min(1.5, g.swrMax);
+    $("#gc-status").innerHTML = !c ? "" : short.length ? `${fine ? `<span class="pill good">Good at your target</span> <span class="note">SWR ${fmt(here, 2)} at ${fmt(S.design.f0, 3)} MHz.</span><br>` : ""}<span class="pill warn">Not yet${fine ? " across the band" : ""}</span> <span class="note">${esc(short.join("; ").replace(/^./, (q) => q.toUpperCase()))}.</span>` : `<span class="pill good">Meets them all</span>`;
     const n = (OPT.list || []).length;
     $("#gc-back").hidden = !n;
     $("#gc-back").textContent = `Back to the ${n} design${n > 1 ? "s" : ""} it found`;
     $("#gc-design").disabled = OPT.running && !OPT.polishing;
     if (!OPT.polishing && !OPT.result) {
-      $("#pc-title").textContent = short.length ? "Polish this design" : "Polish this design";
+      $("#pc-title").textContent = "Polish this design";
       $("#pc-why").textContent = !c ? "" : short.length ? `Against your goals, ${short.join("; ")}. Polishing tunes the rods to bring it back within them, close to how it is now.` : "It meets your goals. Polishing may still improve it, and you choose whether to keep what it finds.";
     }
     $("#pc-run").disabled = OPT.running;
@@ -568,6 +637,7 @@
       cb.onchange = () => {
         const id = cb.closest("tr").dataset.id, l = g.locks[id] || (g.locks[id] = {});
         l[cb.dataset.k] = cb.checked;
+        keepGoals();
       };
     });
   };
@@ -612,6 +682,7 @@
     $("#pc-status").textContent = "Sizing its match across the band…";
     try {
       const r = await YS.dipole.sizeOn(A.pool, d, cap);
+      if (S.design !== d) throw new Error("Stopped, as another design was opened, or a change undone, before it finished.");
       A.commit();
       S.design.elements[0].L = r.design.elements[0].L; S.design.hairpin = r.design.hairpin; S.design.seriesC = r.design.seriesC; S.design.seriesStub = r.design.seriesStub || null;
       if (r.design.elements[0].colin) S.design.elements[0].colin = r.design.elements[0].colin;
@@ -627,7 +698,7 @@
   /** Polishes the design open now, from where it is, and shows the rods move in the drawing as it works. Nothing changes until it's accepted. */
   async function polishAgain() {
     if (OPT.running) return;
-    const g = goals(), started = performance.now(), from = S.design, startGain = currentParts() ? currentParts().worstGain : NaN;
+    const g = goals(), started = performance.now(), open = S.design, from = JSON.parse(JSON.stringify(open)), startGain = currentParts() ? currentParts().worstGain : NaN;
     OPT.running = true; OPT.polishing = true; OPT.cancel = false; OPT.result = null;
     $("#pc-result").innerHTML = "";
     $("#pc-live").hidden = false; $("#pc-chart-box").hidden = false;
@@ -649,8 +720,9 @@
           if (A.views.design.preview) A.views.design.preview(YS.applyToDesign(from, p.solver));
         },
       });
+      if (S.design !== open) throw new Error("Stopped, as another design was opened or a change undone.");
       res.seconds = (performance.now() - started) / 1000;
-      OPT.result = res;
+      OPT.result = res; OPT.from = from;
       show(res.parts.worstGain, res.history);
       $("#pc-bar").style.width = "100%";
       const favoured = g.favor !== "gain", shortGain = favoured && res.parts.worstGain < FIND.target - 0.01 ? ` It couldn't hold ${fmt(FIND.target, 2)} dBd here, so its gain is what it could reach. A longer boom or another rod may help.` : "";
@@ -683,22 +755,35 @@
       </tbody></table></div>
       <div class="row">
         <button class="btn primary" id="opt-apply">Use this design</button>
-        <button class="btn" id="opt-apply-pin">Use it and pin mine</button>
+        <button class="btn" id="opt-apply-pin">Use it, and compare with mine</button>
         <button class="btn" id="opt-keep">Keep mine</button>
       </div>
+      <p class="note" id="opt-since" hidden></p>
       <p class="note">${R.evals.toLocaleString()} designs tried in ${fmt(R.seconds, 1)} s, then finished at higher accuracy. Lengths are rounded to 0.1 mm.</p>`;
     $("#opt-apply").onclick = () => applyResult(false);
     $("#opt-apply-pin").onclick = () => applyResult(true);
     $("#opt-keep").onclick = () => { OPT.result = null; host.innerHTML = ""; hideLive(); if (A.views.design.preview) A.views.design.preview(null); A.renderPlanCards(); };
+    sinceNote();
+  }
+
+  /** What's been changed by hand since the polish began: its rods replace the ones here, and everything else stays as it is now. */
+  function sinceNote() {
+    const el = $("#opt-since"), R = OPT.result, was = OPT.from, d = S.design;
+    if (!el || !R || !was) return;
+    const j = JSON.stringify, rods = j(was.elements) !== j(d.elements), rest = ["gap", "z0", "f0", "band", "mast", "polarization", "hairpin", "coil", "seriesC", "feedWire"].some((k) => j(was[k]) !== j(d[k]));
+    el.hidden = !rods && !rest;
+    el.textContent = [rods ? "You've changed rods since this began: using it puts the polished rods in their place." : "", rest ? "You've changed more than the rods since this began, so its figures are for the antenna as it was: using it keeps your changes, and polishing again takes them in." : ""].filter(Boolean).join(" ");
   }
 
   function hideLive() { $("#pc-live").hidden = true; $("#pc-chart-box").hidden = true; $("#pc-bar").style.width = "0%"; $("#pc-status").textContent = ""; }
 
   function applyResult(pin) {
-    const d = OPT.result.design;
+    // the polish changes rods; the name, the feed and all else are as they are now, not as they were when it began
+    const d = JSON.parse(JSON.stringify(S.design));
     if (pin && S.rows) S.pinned = { name: S.design.name + " (before)", rows: S.rows };
-    d.tune = S.design.tune;
-    S.design = JSON.parse(JSON.stringify(d));
+    d.elements = JSON.parse(JSON.stringify(OPT.result.design.elements));
+    d.tune = A.emptyTune();      // the readings, and the rods measured, were of the antenna this replaces
+    S.design = d;
     OPT.result = null;
     $("#pc-result").innerHTML = "";
     hideLive();
@@ -730,7 +815,9 @@
       b.querySelector(".modal").classList.add("wide");
       const set = (key, q) => A.bindNum($(q, b), { get: () => goals()[key], set: (v) => { goals()[key] = v; }, min: key.startsWith("rods") ? 3 : 1, max: key.startsWith("rods") ? 30 : 1e6, decimals: 0 });
       set("rodsFrom", "#x-rods-a"); set("rodsTo", "#x-rods-b"); set("boomFrom", "#x-boom-a"); set("boomTo", "#x-boom-b");
-      const shut = () => { if (OPT.exploring) OPT.cancel = true; close(); };
+      const shut = close, of = S.design.f0 + ":" + S.design.band;
+      b.onclosed = () => { if (OPT.exploring) OPT.cancel = true; };      // however it's closed: it went on unseen, with Polish and Design greyed out
+      if (OPT.exploreFor !== of) { OPT.explore = null; OPT.exploreFor = of; }      // the last points were for another frequency
       $("#x-close", b).onclick = shut;
       $("#x-run", b).onclick = runExplore;
       $("#x-stop", b).onclick = () => { OPT.cancel = true; };
@@ -814,10 +901,20 @@
     A.renderPlanCards();
   }
 
-  A.plan = { setStage, retheme() { drawWatch(); drawExplorer(); if (runLayout) runLayout.draw(); }, refresh() { if (OPT.stage === "goals") syncGoals(); if (OPT.stage === "run") renderRun(); A.renderPlanCards(); } };
+  A.plan = { setStage,
+    /** Another design is open: a polish of the last one stops, and what it found isn't offered on this one. */
+    opened() {
+      if (OPT.polishing) OPT.cancel = true;
+      if (!OPT.result) return;
+      OPT.result = null;
+      const h = $("#pc-result");
+      if (h) { h.innerHTML = ""; hideLive(); A.renderPlanCards(); }
+    }, retheme() { drawWatch(); drawExplorer(); if (runLayout) runLayout.draw(); }, refresh() { if (OPT.stage === "goals") syncGoals(); if (OPT.stage === "run") renderRun(); A.renderPlanCards(); sinceNote(); } };
 
   /* ==================== Build check ==================== */
-  const CHK = { tol: { rod: 0.3, pos: 0.3, bend: 0, count: 400, trim: true, pin: 0.5, cap: 0.25, stub: 0.3 }, res: null, sens: null, metric: "valley", running: false, trimFor: null };
+  const CHK = { tol: { rod: 0.3, pos: 0.3, bend: 0, count: 400, trim: true, pin: 0.5, cap: 0.25, stub: 0.3 }, res: null, sens: null, metric: "valley", running: false, trimFor: null, of: "", sensOf: "" };
+  /* What a build check was run on. Its results are only ever shown for that: a design changed on another tab has its own run again. */
+  const checked = () => { const d = S.design; return A.kindT() ? JSON.stringify([A.kindCheck.key(), CHK.tol.count, CHK.tol.trim]) : JSON.stringify([d.elements, d.gap, d.f0, d.z0, d.mast, d.coil, d.hairpin, d.seriesC, d.seriesStub, d.feedWire, d.endCap, d.polarization, CHK.tol]); };
 
   function chkTemplate() {
     return `
@@ -827,8 +924,10 @@
           <div class="head"><h2>How forgiving is this design?</h2></div>
           <div class="body stack">
             <p class="note">Simulates many builds with random errors, to show what you can expect from real parts.</p>
+            <p class="note" data-for="kinds">Each box is a typical error, not the most: two builds in three come out within it. ${A.help("sigma")}</p>
+            <div class="field-grid" id="t-kind" data-for="kinds"></div>
             <div class="field-grid">
-              <div class="field"><label for="t-rod">Rod cutting ± mm ${A.help("sigma")}</label><input class="num" id="t-rod" inputmode="decimal"></div>
+              <div class="field" data-for="yagi dipole"><label for="t-rod">Rod cutting ± mm ${A.help("sigma")}</label><input class="num" id="t-rod" inputmode="decimal"></div>
               <div class="field" data-for="yagi"><label for="t-pos">Hole position ± mm</label><input class="num" id="t-pos" inputmode="decimal"></div>
               <div class="field" data-for="yagi"><label for="t-bend">Rod bends ± degrees ${A.help("bends")}</label><input class="num" id="t-bend" inputmode="decimal"></div>
               <div class="field"><label for="t-n">Builds</label><input class="num" id="t-n" inputmode="numeric"></div>
@@ -838,7 +937,7 @@
               <div class="field" id="t-cap-f"><label for="t-cap">Capacitor ± pF</label><input class="num" id="t-cap" inputmode="decimal"></div>
               <div class="field" id="t-stub-f"><label for="t-stub">Coax stub ± mm</label><input class="num" id="t-stub" inputmode="decimal"></div>
             </div>
-            <label class="check"><input type="checkbox" id="t-trim"> Trim the driven element on a VNA ${A.help("trim")}</label>
+            <label class="check" id="t-trim-wrap"><input type="checkbox" id="t-trim"> <span><span id="t-trim-text">Trim the driven element on a VNA</span> ${A.help("trim")}</span></label>
             <button class="btn primary" id="t-run">Simulate the builds</button>
             <p class="note" id="t-status"></p>
           </div>
@@ -851,12 +950,12 @@
       <div class="col">
         <div class="hist-grid" style="flex:1 1 auto">
           ${[["swr", "SWR at target"], ["gain", "Gain at target, dBd"], ["fb", "Front-to-back at target, dB"], ["valley", "Where the valley lands, MHz"]].map(([k, t]) => `
-          <section class="card" aria-label="${t}"${k === "gain" || k === "fb" ? ' data-for="yagi"' : ""}><div class="head"><h2>${t}</h2></div><div class="stat-line" id="h-${k}-s" style="padding:2px 12px 0">&nbsp;</div><div class="canvas-box" style="margin:4px;min-height:130px"><canvas id="h-${k}"></canvas></div></section>`).join("")}
+          <section class="card" aria-label="${t}"${k === "gain" || k === "fb" ? ' data-for="yagi kinds"' : ""}><div class="head"><h2 id="h-${k}-t">${t}</h2></div><div class="stat-line" id="h-${k}-s" style="padding:2px 12px 0">&nbsp;</div><div class="canvas-box" style="margin:4px;min-height:130px"><canvas id="h-${k}"></canvas></div></section>`).join("")}
         </div>
       </div>
-      <div class="col">
-        <section class="card" aria-label="What each rod does" data-for="yagi">
-          <div class="head"><h2>Which rods matter?</h2>
+      <div class="col" data-for="yagi kinds">
+        <section class="card" aria-label="What each rod does">
+          <div class="head"><h2 id="s-title">Which rods matter?</h2>
             <select class="sel" id="s-metric" aria-label="Measure" style="width:auto;min-height:24px;font-size:12px">
               <option value="valley">Valley, MHz per mm</option><option value="swr">SWR per mm</option><option value="gain">Gain, dB per mm</option><option value="fb">F/B, dB per mm</option>
             </select>
@@ -864,7 +963,7 @@
           <div class="body stack">
             <p class="note" id="s-sentence">Working it out…</p>
             <div style="position:relative;height:300px"><canvas id="s-chart" style="position:absolute;inset:0;width:100%;height:100%" aria-label="Effect of one millimeter on each rod, largest first"></canvas></div>
-            <p class="note">What 1 mm more does, at the target. A long bar means that rod needs the most care.</p>
+            <p class="note" id="s-note">What 1 mm more does, at the target. A long bar means that rod needs the most care.</p>
           </div>
         </section>
       </div>
@@ -874,27 +973,28 @@
   function pct(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(p / 100 * (sorted.length - 1))))]; }
 
   function drawHists() {
-    const R = CHK.res;
+    const R = CHK.res, T = YS.tokens();
     if (!R) return;
-    const T = YS.tokens();
     const stat = (k, dec, low) => {
       const v = R.map((r) => r[k]).filter(isFinite).sort((a, b) => a - b);
       const med = pct(v, 50), worst = low ? pct(v, 5) : pct(v, 95);
       $(`#h-${k}-s`).textContent = k === "valley"
         ? `Median ${fmt(med, 1)}, 9 in 10 between ${fmt(pct(v, 5), 1)} and ${fmt(pct(v, 95), 1)}`
         : `Median ${fmt(med, dec)}, 19 in 20 ${low ? "above" : "below"} ${fmt(worst, dec)}`;
-      YS.drawHistogram($(`#h-${k}`), v, { bins: Math.min(30, Math.max(10, Math.round(Math.sqrt(v.length)))), marks: k === "valley" ? [{ v: S.design.f0, color: T.ink2 }] : [] });
+      YS.drawHistogram($(`#h-${k}`), v, { bins: Math.min(30, Math.max(10, Math.round(Math.sqrt(v.length)))), marks: k === "valley" ? [{ v: S.design.f0, color: T.ink2, label: "target" }] : k === "swr" ? [{ v: 1.5, color: T.warn, label: "1.5" }] : [], good: k === "swr" ? 1.5 : undefined });
       return { med, worst };
     };
     const s = stat("swr", 2, false), g = stat("gain", 2, true), f = stat("fb", 1, true);
     stat("valley", 1, false);
     const fails = R.filter((r) => !r.trimmed).length;
     const [cls, word] = A.swrClass(s.worst);
-    const drv = R.map((r) => r.driven).sort((a, b) => a - b);
-    const sim = S.design.elements.find((e) => e.type === "driven");
+    const kw = A.kindT() && A.kindCheck.words(), drv = R.map((r) => (kw ? r.end : r.driven)).sort((a, b) => a - b);
+    const sim = kw ? { L: kw.was } : S.design.elements.find((e) => e.type === "driven");
+    const under = R.filter((q) => q.swr <= 1.5).length / R.length;
     $("#t-summary").innerHTML = `
-      <p><span class="pill ${cls}">${word}</span> 19 of 20 builds get SWR ${fmt(s.worst, 2)} or better at the target${A.kind() === "dipole" ? "." : `, and gain of at least ${fmt(g.worst, 2)} dBd.`}</p>
-      ${CHK.tol.trim ? `<p class="note" style="margin-top:6px">The driven element ends up between ${fmt(pct(drv, 5), 1)} and ${fmt(pct(drv, 95), 1)} mm tip to tip (designed: ${fmt(sim.L, 1)}). So cut it at least ${fmt(Math.max(pct(drv, 95) - sim.L, 0) + 1, 1)} mm long and trim down.${fails ? ` In ${fails} of ${R.length} builds, the driven element alone couldn't cancel the reactance, so the parasitic rods need closer tolerances.` : ""}</p>` : ""}`;
+      <div class="big-figure"><b>${under > 0.995 ? "Every one" : `${Math.min(99, Math.round(100 * under))}%`}</b><span>of these builds come${under > 0.995 ? "s" : ""} out under SWR 1.5 at your target</span></div>
+      <p><span class="pill ${cls}">${word}</span> 19 of 20 builds get SWR ${fmt(s.worst, 2)} or better at the target${A.kind() === "dipole" ? "." : `, and ${kw && kw.beams ? "at least" : "gain of at least"} ${fmt(g.worst, 2)} ${kw ? kw.unit : "dBd"}${kw && kw.beams ? " each way" : ""}.`}</p>
+      ${CHK.tol.trim && (!kw || kw.ends) ? `<p class="note" style="margin-top:6px">${kw ? kw.ends(fmt(pct(drv, 5), 1), fmt(pct(drv, 95), 1), fmt(sim.L, 1), fmt(Math.max(pct(drv, 95) - sim.L, 0) + (kw.fine ? 0.3 : 1), 1)) : `The driven element ends up between ${fmt(pct(drv, 5), 1)} and ${fmt(pct(drv, 95), 1)} mm tip to tip (designed: ${fmt(sim.L, 1)}). So cut it at least ${fmt(Math.max(pct(drv, 95) - sim.L, 0) + 1, 1)} mm too long, and trim down.`}${fails ? ` In ${fails} of ${R.length} builds the best match was further off than that kind of trimming reaches, so the other ${kw ? "sizes" : "rods"} need closer tolerances, or ${kw ? "it" : "the driven element"} another length to start from.` : ""}</p>` : ""}`;
   }
 
   function drawSens() {
@@ -909,32 +1009,59 @@
   }
 
   async function runSens() {
-    const solver = YS.toSolver(S.design);
-    const names = S.design.elements.slice().sort((a, b) => a.x - b.x).map((e) => e.name);
+    const key = checked();
+    if (CHK.sensOf === key && CHK.sens) { drawSens(); return; }
+    CHK.sensOf = key; CHK.sens = null;
+    $("#s-sentence").textContent = "Working it out…";
+    if (A.kindT()) {
+      try { const rows = await A.kindCheck.effects(); if (CHK.sensOf === key) { CHK.sens = { rows }; drawSens(); } } catch (e) { if (CHK.sensOf === key) { CHK.sensOf = ""; $("#s-sentence").textContent = e.message; } }
+      return;
+    }
+    const solver = YS.toSolver(S.design), names = S.design.elements.slice().sort((a, b) => a.x - b.x).map((e) => e.name);
     try {
-      CHK.sens = await A.pool.run("sensitivity", { solver, f0: S.design.f0, names });
+      // each rod's length and place is a change of its own, so they're shared out
+      const jobs = 2 * names.length - 1, share = Math.max(1, Math.min(A.pool.batchCount, jobs));
+      const got = await Promise.all(Array.from({ length: share }, (_, i) => A.pool.run("sensitivity", { solver, f0: S.design.f0, names, part: [i, share] })));
+      if (CHK.sensOf !== key) return;          // the design has changed since
+      CHK.sens = { rows: got.flatMap((q) => q.rows) };
       drawSens();
-    } catch (e) { $("#s-sentence").textContent = e.message; }
+    } catch (e) { if (CHK.sensOf === key) { CHK.sensOf = ""; $("#s-sentence").textContent = e.message; } }
   }
 
+  /** Runs the builds, unless what's on show is already this design at these errors. A change while it runs starts it again after. */
   async function runCheck() {
-    if (CHK.running) return;
-    CHK.running = true;
-    const started = performance.now(), btn = $("#t-run");
+    if (CHK.running) { CHK.again = true; return; }
+    CHK.running = true; CHK.again = false;
+    const key = checked(), started = performance.now(), btn = $("#t-run"), old = $("#view-check");
     btn.disabled = true;
+    old.classList.toggle("stale", !!CHK.res);
     $("#t-status").textContent = "Building them…";
     try {
-      const solver = YS.toSolver(S.design);
-      const chunks = Math.max(1, A.pool.batchCount), each = Math.ceil(CHK.tol.count / chunks), jobs = [];
-      for (let i = 0; i < chunks; i++) {
-        jobs.push(A.pool.run("monteCarlo", { solver, tol: { rod: CHK.tol.rod, pos: CHK.tol.pos, bend: CHK.tol.bend, trim: CHK.tol.trim, pin: CHK.tol.pin, cap: CHK.tol.cap, stub: CHK.tol.stub, count: each, seed: 1000 + i * 77, f0: S.design.f0 } }));
-      }
-      CHK.res = (await Promise.all(jobs)).flat();
-      $("#t-status").textContent = `${CHK.res.length.toLocaleString()} builds in ${fmt((performance.now() - started) / 1000, 1)} s.`;
-      drawHists();
+      const T = CHK.tol, count = T.count, got = A.kindT() ? await A.kindCheck.builds(count, T.trim, () => checked() !== key, (n, part) => { if (performance.now() - started > 700) $("#t-status").textContent = `Solving the antenna with each size changed: ${Math.round(100 * part)}%…`; }) : await randomBuilds(S.design, { rod: T.rod, pos: T.pos, bend: T.bend, trim: T.trim, pin: T.pin, cap: T.cap, stub: T.stub, seed: 1000 }, count,
+        () => checked() !== key, (n) => { if (performance.now() - started > 700) $("#t-status").textContent = `${n.toLocaleString()} of ${count.toLocaleString()} built…`; });
+      if (got && checked() === key) {
+        CHK.res = got; CHK.of = key; CHK.kind = A.kind();
+        $("#t-status").textContent = `${got.length.toLocaleString()} builds in ${fmt((performance.now() - started) / 1000, 1)} s.`;
+        old.classList.remove("stale");
+        drawHists();
+      } else CHK.again = true;
     } catch (e) { $("#t-status").textContent = e.message; }
     CHK.running = false;
     btn.disabled = false;
+    if (CHK.again && !A.ownView("check") && S.view === "check") runCheck();
+  }
+  /** The words that differ between a Yagi and the experimental kinds. */
+  function words() {
+    const w = A.kindT() ? A.kindCheck.words() : { gain: "Gain at target, dBd", fb: "Front-to-back at target, dB", title: "Which rods matter?", note: "What 1 mm more does, at the target. A long bar means that rod needs the most care.", metrics: [["valley", "Valley, MHz per mm"], ["swr", "SWR per mm"], ["gain", "Gain, dB per mm"], ["fb", "F/B, dB per mm"]] };
+    $("#h-gain-t").textContent = w.gain; $("#h-fb-t").textContent = w.fb; $("#s-title").textContent = w.title; $("#s-note").textContent = w.note;
+    w.metrics.forEach(([k, t]) => { $(`#s-metric option[value="${k}"]`).textContent = t; });
+    if (A.kindT()) A.kindCheck.fields(); else { $("#t-trim-wrap").hidden = false; $("#t-trim-text").textContent = "Trim the driven element on a VNA"; }
+  }
+  /** On show, or the design has changed: what's drawn is for this design, or it's run again. */
+  function freshCheck() {
+    if (CHK.res && CHK.kind !== A.kind()) { CHK.res = null; CHK.of = ""; ["swr", "gain", "fb", "valley"].forEach((k) => { $(`#h-${k}-s`).textContent = "\u00a0"; YS.drawHistogram($(`#h-${k}`), [], { bins: 10 }); }); $("#t-summary").innerHTML = `<p class="note">Results appear here.</p>`; }      // another kind's
+    matchTols(); words(); runSens();
+    if (CHK.res && CHK.of === checked()) { $("#view-check").classList.remove("stale"); drawHists(); } else runCheck();
   }
 
   A.views.check = {
@@ -955,8 +1082,8 @@
       const ro = new ResizeObserver(() => { drawHists(); drawSens(); });
       $$("#view-check canvas").forEach((c) => ro.observe(c));
     },
-    show() { matchTols(); runSens(); if (CHK.res) drawHists(); else runCheck(); },
-    refreshDesign() { CHK.res = null; matchTols(); runSens(); },
+    show: freshCheck,
+    refreshDesign: freshCheck,
     refreshResults() {},
     retheme() { drawHists(); drawSens(); },
   };
@@ -966,12 +1093,13 @@
   const d0 = () => S.design;
   function matchTols() {
     const st = d0().seriesStub && d0().seriesStub.length > 0, d = S.design, has = (d.hairpin && d.hairpin.length > 0) || d.seriesC > 0 || st;
-    $("#t-match").hidden = !has; $("#t-stub-f").hidden = !st; $("#t-cap-f").hidden = st;
+    $("#t-match").hidden = !has || !!A.kindT(); $("#t-stub-f").hidden = !st; $("#t-cap-f").hidden = st;
     if (YS.dipole.isDipole(d) && CHK.trimFor !== d.name) { CHK.trimFor = d.name; CHK.tol.trim = false; $("#t-trim").checked = false; }
+    else if (!YS.dipole.isDipole(d) && CHK.trimFor) { CHK.trimFor = null; CHK.tol.trim = true; $("#t-trim").checked = true; }      // a Yagi's driven element is trimmed: a dipole looked at first mustn't turn that off
   }
 
   /* ==================== Cut list ==================== */
-  const CUT = { boomThick: 20, allowance: 4, inches: false };
+  const CUT = { boomKind: "printed", boomThick: 20, allowance: 4, inches: false };
 
   function cutTemplate() {
     return `
@@ -981,11 +1109,12 @@
           <div class="head"><h2>Settings</h2></div>
           <div class="body stack">
             <div class="field-grid">
-              <div class="field" data-for="yagi"><label for="c-boom">Boom thickness, mm</label><input class="num" id="c-boom" inputmode="decimal"></div>
+              <div class="field full-small" data-for="yagi"><label for="c-boom-kind">Your boom</label><select class="sel" id="c-boom-kind"><option value="printed">The 3D print tab's</option><option value="straight">Another, straight</option></select></div>
+              <div class="field" data-for="yagi" id="c-boom-f"><label for="c-boom">Its thickness, mm</label><input class="num" id="c-boom" inputmode="decimal"></div>
               <div class="field"><label for="c-allow"><span data-for="yagi">Driven: cut long by, mm</span><span data-for="dipole">Dipole: cut long by, mm</span></label><input class="num" id="c-allow" inputmode="decimal"></div>
             </div>
             <label class="check"><input type="checkbox" id="c-in"> Show inches too</label>
-            <button class="btn" id="c-print" hidden>Print this sheet</button>
+            <button class="btn primary" id="c-print" hidden>Print this sheet</button>
           </div>
         </section>
         <section class="card" aria-label="Files">
@@ -1003,6 +1132,55 @@
     </div>`;
   }
 
+  /** How far each rod sticks out of the 3D print tab's boom, above and below: it's taller toward the back, so it isn't L less one thickness. */
+  function overhangs(d) {
+    try {
+      const P = YS.planParts(d, printOptions()), T = P.taper;
+      return new Map(P.rods.map((q) => [q.name, { up: q.L / 2 - T.zt(q.x), low: q.L / 2 + T.zb(q.x) }]));
+    } catch (e) { return null; }      // a boom that can't be printed as things stand
+  }
+  const dia = (v) => String(+(+v).toFixed(3));      // 3, 3.175: a rod's size as it's sold, not rounded into another
+
+  /** The antenna from the side, to scale, with what's needed at the bench on it: each rod's name and length, the gaps, and where it stands. */
+  function sheetDrawing(d, sorted, half) {
+    // as wide as the sheet, so its words are the page's own size on a phone too
+    const W = Math.max(330, Math.min(1000, Math.round($("#c-sheet").clientWidth) || 1000)), side = W < 560 ? 26 : 58, x0 = sorted[0].x, span = Math.max(sorted[sorted.length - 1].x - x0, 1), most = Math.max(...sorted.map((e) => e.L));
+    const k = Math.min((W - 2 * side) / span, (W < 560 ? 210 : 300) / most), left = (W - span * k) / 2, X = (x) => left + (x - x0) * k, top = W < 560 ? 74 : 48, cy = top + most * k / 2, low = top + most * k, H = low + 90;
+    const metal = { aluminium: "var(--pin)", steel: "var(--pin)", brass: "#b98a2c", copper: "#b8663c", perfect: "var(--ink2)" };
+    let boom = `<rect x="${X(x0) - 14}" y="${cy - 5}" width="${span * k + 28}" height="10" rx="4" class="sd-boom"/>`;
+    if (CUT.boomKind === "printed") {
+      try {
+        const P = YS.planParts(d, printOptions()), T = P.taper, dx = P.rods[0].x, back = P.sections[0].x0, end = P.sections[P.sections.length - 1].x1, n = 60, at = (i) => back + (end - back) * i / n, px = (x) => X(x0 + x - dx).toFixed(1);
+        const line = (f) => Array.from({ length: n + 1 }, (_, i) => `${px(at(i))},${(cy - f(at(i)) * k).toFixed(1)}`);
+        boom = `<polygon points="${line(T.zt).concat(line(T.zb).reverse()).join(" ")}" class="sd-boom"/>` + P.sections.slice(0, -1).map((q) => `<line x1="${px(q.next ? q.next.t : q.x1)}" x2="${px(q.next ? q.next.t : q.x1)}" y1="${cy - T.zt(q.x1) * k - 4}" y2="${cy - T.zb(q.x1) * k + 4}" class="sd-joint"/>`).join("");
+      } catch (e) { /* the plain bar, then */ }
+    }
+    const rods = sorted.map((e) => {
+      const x = X(e.x), h = e.L * k / 2, w = Math.max(2.5, e.d * k), c = metal[e.material || d.material] || "var(--pin)", drv = e.type === "driven", g = Math.max(d.gap * k / 2, 1.5);
+      const bar = (a, b) => `<line x1="${x}" x2="${x}" y1="${a}" y2="${b}" stroke="${drv ? "var(--s2)" : c}" stroke-width="${w}" stroke-linecap="butt"/>`;
+      return drv ? bar(cy - h, cy - g) + bar(cy + g, cy + h) : bar(cy - h, cy + h);
+    }).join("");
+    // names and lengths over the rods; where two would run together, the second goes a line higher
+    let last = -1e9, up = false;
+    const names = sorted.map((e) => {
+      const x = X(e.x), name = e.type === "reflector" ? "R" : e.type === "driven" ? "DE" : e.name, len = e.type === "driven" ? `2 × ${fmt(half, 1)}` : fmt(e.L, 1), w = Math.max(len.length * 8.4, 40);
+      up = x - last < w + 6 ? !up : false; last = x;
+      const y = cy - e.L * k / 2 - (up ? 39 : 8);
+      return `<text x="${x}" y="${y - 14}" class="sd-name">${esc(name)}</text><text x="${x}" y="${y}" class="sd-len">${len}</text>`;
+    }).join("");
+    const tight = sorted.slice(0, -1).some((e, i) => X(sorted[i + 1].x) - X(e.x) <= fmt(sorted[i + 1].x - e.x, 1).length * 7.4 + 14);      // a gap too narrow for its figure has it under the line
+    const y1 = low + 26, y2 = low + (tight ? 74 : 58);
+    const gaps = sorted.slice(0, -1).map((e, i) => {
+      const a = X(e.x), b = X(sorted[i + 1].x), t = fmt(sorted[i + 1].x - e.x, 1), fits = b - a > t.length * 7.4 + 14;
+      return `<line x1="${a + 1}" x2="${b - 1}" y1="${y1}" y2="${y1}" class="sd-dim" marker-start="url(#sd-a)" marker-end="url(#sd-a)"/><text x="${(a + b) / 2}" y="${y1 + (fits ? -5 : 15)}" class="sd-gap">${t}</text>`;
+    }).join("");
+    const ticks = sorted.map((e) => `<line x1="${X(e.x)}" x2="${X(e.x)}" y1="${cy + e.L * k / 2 + 5}" y2="${y1 + 6}" class="sd-lead"/>`).join("");
+    const total = `<line x1="${X(x0) + 1}" x2="${X(x0 + span) - 1}" y1="${y2}" y2="${y2}" class="sd-dim" marker-start="url(#sd-a)" marker-end="url(#sd-a)"/><text x="${X(x0 + span / 2)}" y="${y2 - 5}" class="sd-gap">${fmt(span, 1)} between the end rods</text>`;
+    return `<svg class="sheet-drawing" viewBox="0 0 ${W} ${Math.ceil(H)}" role="img" aria-label="The antenna from the side, to scale, with each rod's length and the gaps between them in millimeters">
+      <defs><marker id="sd-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1L7 4L0 7" class="sd-arrow"/></marker></defs>
+      ${boom}${rods}${ticks}${gaps}${total}${names}<text x="${W - 32}" y="14" class="sd-fwd">forward →</text></svg>`;
+  }
+
   function renderSheet() {
     const d = S.design, sorted = d.elements.slice().sort((a, b) => a.x - b.x);
     const m = S.detail && S.detail.metrics;
@@ -1010,23 +1188,34 @@
     const driven = sorted.find((e) => e.type === "driven");
     const half = (driven.L + CUT.allowance - d.gap) / 2, doneHalf = (driven.L - d.gap) / 2;
     const metalNames = { aluminium: "Aluminum", brass: "Brass", copper: "Copper", steel: "Stainless", perfect: "—" };
+    if ($("#c-boom-f")) $("#c-boom-f").hidden = CUT.boomKind === "printed";
     if (YS.dipole.isDipole(d)) return renderDipoleSheet(d, driven, half, doneHalf, m, inch, metalNames);
+    // its figures at the target, whatever frequency the Design tab's cursor is on
+    const at = S.rows && S.rows.length ? (k) => A.interp(S.rows, d.f0, k) : null, out = CUT.boomKind === "printed" ? overhangs(d) : null;
+    const sides = (e) => {
+      if (e.type === "driven") return "trim";
+      const q = out && out.get(e.name);
+      if (!q) return fmt((e.L - CUT.boomThick) / 2, 1);
+      return Math.abs(q.up - q.low) < 0.06 ? fmt(q.up, 1) : `${fmt(q.up, 1)} / ${fmt(q.low, 1)}`;
+    };
     $("#c-sheet").innerHTML = `
       <h1>${esc(d.name)}</h1>
-      <p class="note">${fmt(d.f0, 3)} MHz · ${sorted.length} rods · boom ${fmt(YS.boomLength(d), 1)} mm between the end rods${m ? ` · ${fmt(m.gainDbd, 2)} dBd · F/B ${fmt(m.fb, 1)} dB · SWR ${fmt(m.swr, 2)} predicted at ${fmt(m.f, 3)} MHz` : ""}</p>
-      <div class="scroll-x"><table class="tbl"><thead><tr><th>Rod</th><th>Cut to, mm</th><th>Each side of boom</th><th>From reflector</th><th>Gap to next</th><th>Diameter</th><th>Metal</th></tr></thead><tbody>
-      ${sorted.map((e, i) => `<tr><td>${esc(e.name)}</td>
-        <td>${e.type === "driven" ? `2 × ${fmt(half, 1)}` : fmt(e.L, 1)}${e.type === "driven" ? "" : inch(e.L)}</td>
-        <td>${e.type === "driven" ? "trim" : fmt((e.L - CUT.boomThick) / 2, 2)}</td>
-        <td>${fmt(e.x, 1)}${inch(e.x)}</td>
+      <p class="note">${fmt(d.f0, 3)} MHz · ${sorted.length} rods · boom ${fmt(YS.boomLength(d), 1)} mm between the end rods${at ? ` · predicted at ${fmt(d.f0, 3)} MHz: ${fmt(at("gainDbd"), 2)} dBd, F/B ${fmt(at("fb"), 1)} dB, SWR ${fmt(at("swr"), 2)}` : ""}</p>
+      ${sheetDrawing(d, sorted, half)}
+      <div class="scroll-x"><table class="tbl cut-table"><thead><tr><th>Rod</th><th>Cut to, mm</th><th>Sticks out each side</th><th>From reflector</th><th>Gap to next</th><th>Diameter</th><th>Metal</th></tr></thead><tbody>
+      ${sorted.map((e, i) => `<tr${e.type === "driven" ? ' class="cut-driven"' : ""}><td>${esc(e.name)}</td>
+        <td><b>${e.type === "driven" ? `2 × ${fmt(half, 1)}` : fmt(e.L, 1)}</b>${inch(e.type === "driven" ? half : e.L)}</td>
+        <td>${sides(e)}</td>
+        <td>${fmt(e.x - sorted[0].x, 1)}${inch(e.x - sorted[0].x)}</td>
         <td>${i + 1 < sorted.length ? fmt(sorted[i + 1].x - e.x, 1) : "–"}</td>
-        <td>${fmt(e.d, 2)}${inch(e.d)}</td>
+        <td>${dia(e.d)}${inch(e.d)}</td>
         <td style="font-family:var(--sans)">${metalNames[e.material || d.material] || ""}</td></tr>`).join("")}
       </tbody></table></div>
-      <div class="stack" style="max-width:68ch">
+      <div class="stack" style="max-width:72ch">
         <p><b>Driven element.</b> Cut two rods at ${fmt(half, 1)} mm each. Set them ${fmt(d.gap, 1)} mm apart, which makes ${fmt(2 * half + d.gap, 1)} mm tip to tip, deliberately ${fmt(CUT.allowance, 1)} mm too long. Then file both outer tips equally on the VNA. The model expects about ${fmt(driven.L, 1)} mm tip to tip when it's right (about ${fmt(doneHalf, 2)} mm each), and the coax's leads in the gap usually make it finish a mm or more shorter, so go by the VNA. Set the gap before you trim.</p>
         ${A.radio.sheetLine()}
-        <p><b>Accuracy.</b> Cut the other rods to ±0.3 mm and file the ends square. Measure each one with calipers, and keep a note of what you got: the Tune tab can use it.</p>
+        <p><b>Accuracy.</b> Cut the other rods to ±0.3 mm and file the ends square. Wear eye protection, as cut-off ends fly. Measure each one with calipers, and keep a note of what you got: the Tune tab can use it.</p>
+        <p><b>Centering.</b> Slide each rod until both sides stick out alike. ${out ? "The figures are for the 3D print tab's boom, which gets taller toward the back." : `The figures are for a straight boom ${fmt(CUT.boomThick, 0)} mm thick.`}</p>
         <p><b>Before you mount it.</b> A roof or mast job needs care. Stay well clear of power lines, ground the mast and fit lightning protection as your local code asks, and check any permit rules first.</p>
       </div>`;
   }
@@ -1042,15 +1231,15 @@
       <h1>${esc(d.name)}</h1>
       <p class="note">${fmt(d.f0, 3)} MHz · vertical dipole${m ? ` · ${fmt(R ? R.max : m.gainDbi, 2)} dBi at its strongest · SWR ${fmt(m.swr, 2)} predicted at ${fmt(m.f, 3)} MHz` : ""} · ${d.mast.on ? `${Math.round(d.mast.behind)} mm from a ${fmt(d.mast.d, 0)} mm metal mast` : "on a pole that isn't metal"}</p>
       <p class="note"><b>Experimental: not built or tested yet.</b> This kind of antenna is designed and checked on the computer only. Sweep it before you trust it.</p>
-      <div class="scroll-x"><table class="tbl"><thead><tr><th>Part</th><th>Size, mm</th><th>Made of</th></tr></thead><tbody>
-        <tr><td>Dipole</td><td>2 × ${fmt(half, 1)}${inch(half)}, ${fmt(d.gap, 1)} apart</td><td style="font-family:var(--sans)">${fmt(driven.d, 2)} mm ${(metalNames[driven.material || d.material] || "").toLowerCase()} rod</td></tr>
+      <div class="scroll-x"><table class="tbl cuts"><thead><tr><th>Part</th><th>Size, mm</th><th>Made of</th></tr></thead><tbody>
+        <tr><td>Dipole</td><td>2 × ${fmt(half, 1)}${inch(half)}, ${fmt(d.gap, 1)} apart</td><td style="font-family:var(--sans)">${dia(driven.d)} mm ${(metalNames[driven.material || d.material] || "").toLowerCase()} rod</td></tr>
         ${pin ? `<tr><td>Hairpin</td><td>${fmt(pin.length, 1)} long, legs ${fmt(pin.spacing, 1)} apart</td><td style="font-family:var(--sans)">${fmt(pin.d, 1)} mm bare copper wire</td></tr>` : ""}
         ${cap ? `<tr><td>Capacitor</td><td>${cap} pF</td><td style="font-family:var(--sans)">C0G (NP0) chip, 0805 or 0603, 50 V or more</td></tr>` : ""}
         ${st ? `<tr><td>Coax stub</td><td>cut ${fmt(st.length + 2, 1)}, trim to ${fmt(st.length, 1)}</td><td style="font-family:var(--sans)">${cable}, open at its far end</td></tr>` : ""}
       </tbody></table></div>
       <div class="stack" style="max-width:68ch">
         <p><b>The dipole.</b> Cut two rods at ${fmt(half, 1)} mm each. Set them ${fmt(d.gap, 1)} mm apart, upright, which makes ${fmt(2 * half + d.gap, 1)} mm tip to tip, deliberately ${fmt(CUT.allowance, 1)} mm too long. The model expects about ${fmt(driven.L, 1)} mm tip to tip when it's right (about ${fmt(doneHalf, 2)} mm each). Trim both outer tips equally, by the VNA.</p>
-        ${pin || cap || st ? `<p><b>The match.</b> ${pin ? `A U of wire across the feed, its legs soldered to the two halves ${fmt((pin.spacing - d.gap) / 2, 1)} mm out from their inner ends and running back along the arm, away from the dipole, shorted ${fmt(pin.length, 1)} mm along. ` : ""}${cap ? `The capacitor in series with the coax's centre conductor, to the upper half; the shield to the lower half. ` : ""}${st ? `In place of a capacitor, the open stub of ${cable} in series: the feed's centre conductor to the stub's braid, the stub's centre conductor to the upper half; the feed's shield to the lower half. Its braid isn't grounded, so lay it back beside the hairpin. Seal its open end, and trim it half a millimetre at a time on the VNA: the longer, the bigger a capacitor it is. ` : ""}A dipole is about 73 ohm; these bring it to 50. The hairpin's short can be moved to tune it: the Tune tab says which way.</p>` : `<p><b>No match.</b> A dipole is about 73 ohm, so on 50 ohm coax its SWR bottoms out near 1.45.</p>`}
+        ${pin || cap || st ? `<p><b>The match.</b> ${pin ? `A U of wire across the feed, its legs soldered to the two halves ${fmt((pin.spacing - d.gap) / 2, 1)} mm out from their inner ends and running back along the arm, away from the dipole, shorted ${fmt(pin.length, 1)} mm along. ` : ""}${cap ? `The capacitor in series with the coax's center conductor, to the upper half; the shield to the lower half. ` : ""}${st ? `In place of a capacitor, the open stub of ${cable} in series: the feed's center conductor to the stub's braid, the stub's center conductor to the upper half; the feed's shield to the lower half. Its braid isn't grounded, so lay it back beside the hairpin. Seal its open end, and trim it half a millimeter at a time on the VNA: the longer, the bigger a capacitor it is. ` : ""}A dipole is about 73 ohm; these bring it to 50. The hairpin's short can be moved to tune it: the Tune tab says which way.</p>` : `<p><b>No match.</b> A dipole is about 73 ohm, so on 50 ohm coax its SWR bottoms out near 1.45.</p>`}
         <p><b>The coax.</b> It leaves the dipole's middle at right angles, along the arm to the mast: keep it so, with a ferrite choke where it leaves the arm.</p>
         ${R ? `<p><b>Its pattern.</b> ${d.mast.on ? `With the mast ${Math.round(d.mast.behind)} mm away, it's ${fmt(R.max, 1)} dBi at its strongest and ${fmt(R.min, 1)} dBi at its weakest round it: ${fmt(R.ripple, 1)} dB from one to the other.` : `All round, within ${fmt(R.ripple, 1)} dB.`}</p>` : ""}
         ${A.radio.sheetLine()}
@@ -1087,9 +1276,9 @@
       <h1>${esc(d.name)}</h1>
       <p class="note">${fmt(d.f0, 3)} MHz · collinear of ${n} sections on ${where}${m ? ` · ${fmt(m.gainDbi, 2)} dBi toward the horizon · SWR ${fmt(m.swr, 2)} predicted at ${fmt(m.f, 3)} MHz` : ""} · ${fmt(e.L, 0)} mm tip to tip</p>
       <p class="note"><b>Experimental: not built or tested yet.</b> This kind of antenna is designed and checked on the computer only. Sweep it before you trust it.</p>
-      <div class="scroll-x"><table class="tbl"><thead><tr><th>Part</th><th>Size, mm</th><th>Made of</th></tr></thead><tbody>
+      <div class="scroll-x"><table class="tbl cuts"><thead><tr><th>Part</th><th>Size, mm</th><th>Made of</th></tr></thead><tbody>
         <tr><td>Sleeve, below the feed</td><td>${fmt(h.low - d.gap / 2, 1)}${inch(h.low - d.gap / 2)}, as cut</td><td style="font-family:var(--sans)">${esc(tube.name)}</td></tr>
-        ${pcs.map((v, i) => `<tr><td>${name(i)}</td><td>${i === n - 1 ? `cut ${fmt(v + CUT.allowance, 1)}, trim to ${fmt(v, 1)}` : fmt(v, 1)}${inch(v)}</td><td style="font-family:var(--sans)">${fmt(e.d, 2)} mm ${metal} rod</td></tr>`).join("")}
+        ${pcs.map((v, i) => `<tr><td>${name(i)}</td><td>${i === n - 1 ? `cut ${fmt(v + CUT.allowance, 1)}, trim to ${fmt(v, 1)}` : fmt(v, 1)}${inch(v)}</td><td style="font-family:var(--sans)">${dia(e.d)} mm ${metal} rod</td></tr>`).join("")}
         <tr><td>Stubs, ${n - 1}</td><td>${fmt(co.stub.length, 1)} down beside the rod, legs ${fmt(co.stub.spacing, 1)} apart, ${fmt(co.stub.out, 1)} out (each from ${fmt(wire, 0)} of wire)</td><td style="font-family:var(--sans)">${fmt(co.stub.d, 1)} mm bare copper wire</td></tr>
         <tr><td>Coax up the sleeve</td><td>through it, and on down</td><td style="font-family:var(--sans)">${esc(coax.name)}</td></tr>
         ${pin ? `<tr><td>Hairpin</td><td>${fmt(pin.length, 1)} long, legs ${fmt(pin.spacing, 1)} apart</td><td style="font-family:var(--sans)">${fmt(pin.d, 1)} mm bare copper wire</td></tr>` : ""}
@@ -1100,8 +1289,8 @@
         <p><b>The sleeve.</b> Cut the tube to ${fmt(h.low - d.gap / 2, 1)} mm, square, and leave it at that: it's the choke, a quarter wave of the line it makes round the coax's braid inside (${fmt(ch.z0, 0)} ohm, velocity factor ${fmt(ch.vf, 3)}). Its top is at the gap's lower edge, ${fmt(d.gap, 1)} mm under the first rod.</p>
         <p><b>The rods.</b> ${n} pieces stand end to end above the feed: ${pcs.map((v) => fmt(v, 1)).join(", ")} mm from the bottom up, ${fmt(co.joint, 1)} mm apart at each joint. Cut them square; only the top one is cut long, ${fmt(CUT.allowance, 1)} mm, and trimmed at its tip on the VNA, as the Tune tab says. The sections it was sized as are ${co.sections.map((v) => fmt(v, 1)).join(", ")} mm, the feed's middle to the first joint's middle, joint to joint, and the last joint to the tip.</p>
         <p><b>The stubs.</b> At each joint, a U of ${fmt(co.stub.d, 1)} mm bare copper wire folded down beside the rod below, its two legs side by side, ${fmt(co.stub.spacing, 1)} mm apart and ${fmt(co.stub.out, 1)} mm out from the rod's middle, in the air beside the joint's sleeve. One leg goes straight in to the lower rod's top end, the other to the upper rod's bottom end, in the joint's window; the short, ${fmt(co.stub.length, 1)} mm below the lower rod's end, lies in the groove of the shelf at the joint's foot. Use the wire size given and keep the legs straight and parallel: the stub's wire and spacing set how far the section above lags, nearly as much as its length.</p>
-        <p><b>The coax.</b> Feed the ${esc(coax.name)} up through the tube from its open end. At the top, solder its braid all round the tube's top edge, and its centre conductor ${pin || cap || st ? "to the match" : "to the first rod"}. Below the tube it carries on down ${d.mount === "pod" ? "into the pod" : "the mast"}; clip a ferrite choke on it there too.</p>
-        ${pin || cap || st ? `<p><b>The match.</b> ${pin ? `A U of wire across the feed, one leg to the first rod's lower end and one to the tube's top, ${fmt(pin.spacing, 1)} mm apart and ${fmt(pin.length, 1)} mm long, out to the side, shorted at its far end. ` : ""}${cap ? "The capacitor in series between the coax's centre conductor and the first rod. " : ""}${st ? `In place of a capacitor, the open stub of ${cable} in series: the feed's centre conductor to the stub's braid, the stub's centre conductor to the first rod. Seal its open end. ` : ""}The hairpin's short can be moved to tune it.</p>` : `<p><b>No match.</b> The feed isn't 50 ohm: expect a high SWR.</p>`}
+        <p><b>The coax.</b> Feed the ${esc(coax.name)} up through the tube from its open end. At the top, solder its braid all round the tube's top edge, and its center conductor ${pin || cap || st ? "to the match" : "to the first rod"}. Below the tube it carries on down ${d.mount === "pod" ? "into the pod" : "the mast"}; clip a ferrite choke on it there too.</p>
+        ${pin || cap || st ? `<p><b>The match.</b> ${pin ? `A U of wire across the feed, one leg to the first rod's lower end and one to the tube's top, ${fmt(pin.spacing, 1)} mm apart and ${fmt(pin.length, 1)} mm long, out to the side, shorted at its far end. ` : ""}${cap ? "The capacitor in series between the coax's center conductor and the first rod. " : ""}${st ? `In place of a capacitor, the open stub of ${cable} in series: the feed's center conductor to the stub's braid, the stub's center conductor to the first rod. Seal its open end. ` : ""}The hairpin's short can be moved to tune it.</p>` : `<p><b>No match.</b> The feed isn't 50 ohm: expect a high SWR.</p>`}
         ${R ? `<p><b>Its pattern.</b> All round, within ${fmt(R.ripple, 1)} dB. Its beam is ${m && m.bwE ? `${fmt(m.bwE, 0)} degrees` : "flat"} from top to bottom: it reaches further level and less above and below than a dipole. What's under it, the ${d.mount === "pod" ? "pod" : "mast"} and the coax, isn't in the model, nor the stubs' own field.</p>` : ""}
         ${A.radio.sheetLine()}
         <p><b>Before you mount it.</b> At ${fmt(e.L / 1000, 2)} m it's tall and catches the wind: brace the mast. A roof or mast job needs care. Stay well clear of power lines, ground the mast and fit lightning protection as your local code asks, and check any permit rules first.</p>
@@ -1116,8 +1305,8 @@
       <h1>${esc(d.name)}</h1>
       <p class="note">${fmt(d.f0, 3)} MHz · sleeve dipole on ${where}${m ? ` · ${fmt(R ? R.max : m.gainDbi, 2)} dBi all round · SWR ${fmt(m.swr, 2)} predicted at ${fmt(m.f, 3)} MHz` : ""}</p>
       <p class="note"><b>Experimental: not built or tested yet.</b> This kind of antenna is designed and checked on the computer only. Sweep it before you trust it.</p>
-      <div class="scroll-x"><table class="tbl"><thead><tr><th>Part</th><th>Size, mm</th><th>Made of</th></tr></thead><tbody>
-        <tr><td>Rod above the feed</td><td>cut ${fmt(h.up - d.gap / 2 + CUT.allowance, 1)}, trim to ${fmt(h.up - d.gap / 2, 1)}${inch(h.up - d.gap / 2)}</td><td style="font-family:var(--sans)">${fmt(driven.d, 2)} mm ${(metalNames[driven.material || d.material] || "").toLowerCase()} rod</td></tr>
+      <div class="scroll-x"><table class="tbl cuts"><thead><tr><th>Part</th><th>Size, mm</th><th>Made of</th></tr></thead><tbody>
+        <tr><td>Rod above the feed</td><td>cut ${fmt(h.up - d.gap / 2 + CUT.allowance, 1)}, trim to ${fmt(h.up - d.gap / 2, 1)}${inch(h.up - d.gap / 2)}</td><td style="font-family:var(--sans)">${dia(driven.d)} mm ${(metalNames[driven.material || d.material] || "").toLowerCase()} rod</td></tr>
         <tr><td>Sleeve, below the feed</td><td>${fmt(h.low - d.gap / 2, 1)}${inch(h.low - d.gap / 2)}, as cut</td><td style="font-family:var(--sans)">${esc(tube.name)}</td></tr>
         <tr><td>Coax up the sleeve</td><td>through it, and on down</td><td style="font-family:var(--sans)">${esc(coax.name)}</td></tr>
         ${pin ? `<tr><td>Hairpin</td><td>${fmt(pin.length, 1)} long, legs ${fmt(pin.spacing, 1)} apart</td><td style="font-family:var(--sans)">${fmt(pin.d, 1)} mm bare copper wire</td></tr>` : ""}
@@ -1126,9 +1315,9 @@
       </tbody></table></div>
       <div class="stack" style="max-width:68ch">
         <p><b>The sleeve.</b> Cut the tube to ${fmt(h.low - d.gap / 2, 1)} mm, square, and leave it at that: it's the choke, a quarter wave of the line it makes round the coax's braid inside (${fmt(ch.z0, 0)} ohm, velocity factor ${fmt(ch.vf, 3)}), which keeps current from running on down the outside of the coax. Its top is at the gap's lower edge, ${fmt(d.gap, 1)} mm under the rod.</p>
-        <p><b>The coax.</b> Feed the ${esc(coax.name)} up through the tube from its open end. At the top, solder its braid all round the tube's top edge, and its centre conductor ${pin || cap || st ? "to the match" : "to the rod above"}. Below the tube it carries on down ${d.mount === "pod" ? "into the pod" : "the mast"}; clip a ferrite choke on it there too.</p>
+        <p><b>The coax.</b> Feed the ${esc(coax.name)} up through the tube from its open end. At the top, solder its braid all round the tube's top edge, and its center conductor ${pin || cap || st ? "to the match" : "to the rod above"}. Below the tube it carries on down ${d.mount === "pod" ? "into the pod" : "the mast"}; clip a ferrite choke on it there too.</p>
         <p><b>The rod above.</b> Cut it ${fmt(CUT.allowance, 1)} mm long and trim its tip on the VNA, as the Tune tab says. Only the rod is trimmed, never the tube.</p>
-        ${pin || cap || st ? `<p><b>The match.</b> ${pin ? `A U of wire across the feed, one leg to the rod's lower end and one to the tube's top, ${fmt(pin.spacing, 1)} mm apart and ${fmt(pin.length, 1)} mm long, out to the side, shorted at its far end. ` : ""}${cap ? "The capacitor in series between the coax's centre conductor and the rod. " : ""}${st ? `In place of a capacitor, the open stub of ${cable} in series: the feed's centre conductor to the stub's braid, the stub's centre conductor to the rod. Seal its open end. ` : ""}A dipole is about 73 ohm; these bring it to 50. The hairpin's short can be moved to tune it.</p>` : `<p><b>No match.</b> A dipole is about 73 ohm, so on 50 ohm coax its SWR bottoms out near 1.45.</p>`}
+        ${pin || cap || st ? `<p><b>The match.</b> ${pin ? `A U of wire across the feed, one leg to the rod's lower end and one to the tube's top, ${fmt(pin.spacing, 1)} mm apart and ${fmt(pin.length, 1)} mm long, out to the side, shorted at its far end. ` : ""}${cap ? "The capacitor in series between the coax's center conductor and the rod. " : ""}${st ? `In place of a capacitor, the open stub of ${cable} in series: the feed's center conductor to the stub's braid, the stub's center conductor to the rod. Seal its open end. ` : ""}A dipole is about 73 ohm; these bring it to 50. The hairpin's short can be moved to tune it.</p>` : `<p><b>No match.</b> A dipole is about 73 ohm, so on 50 ohm coax its SWR bottoms out near 1.45.</p>`}
         ${R ? `<p><b>Its pattern.</b> All round, within ${fmt(R.ripple, 1)} dB, as nothing stands beside it. What's under it, the ${d.mount === "pod" ? "pod" : "mast"} and the coax, isn't in the model.</p>` : ""}
         ${A.radio.sheetLine()}
         <p><b>Before you mount it.</b> A roof or mast job needs care. Stay well clear of power lines, ground the mast and fit lightning protection as your local code asks, and check any permit rules first.</p>
@@ -1146,7 +1335,7 @@
     const guide = YS.buildGuide(channels, cal ? cal.scale : 1);
     const bed = bedNow(), fits = YS.guideFits(guide, bed), lay = YS.placeOn(bed, guide.modelLength + 4, guide.modelWidth + 4, 0);
     box.innerHTML = `
-      <p class="note">A block with a channel for each rod. Lay a rod in its channel against the far stop, then cut it a little long and file it flush with the front.</p>
+      <p class="note">A block with a channel for each rod. Lay a rod in its channel against the far stop, then cut it a little long and file it flush with the front. Wear eye protection, as cut-off ends fly.</p>
       <div>
         <div style="font-weight:600;margin-bottom:3px">1. Calibrate your printer first</div>
         <p class="note">A printed guide is only as true as your printer. Plastic shrinks as it cools, and on a 150 mm rod a typical 0.4% is 0.6 mm, twice what these rods can take. So the guide is scaled to what your printer really does.</p>
@@ -1154,7 +1343,7 @@
           <li>Print the test bar flat, in the filament and slicer settings you'll use for the guide.</li>
           <li>Let it cool fully.</li>
           <li>Measure its length with calipers, on the flat sides, away from the bottom edge, which can flare.</li>
-          <li>Type that here. If your slicer already corrects for shrinkage, leave that on, and measure anyway.</li>
+          <li>Type that here. If your slicer corrects for shrinkage, print the bar with that on too, as you'll print the guide. A bar printed without it would correct twice.</li>
         </ol>
         <div class="row" style="align-items:flex-end">
           <button class="btn" id="${at}-bar">Download the test bar</button>
@@ -1185,13 +1374,19 @@
     };
     showCal(cal);
     input.onchange = () => {
-      const v = parseFloat(input.value);
+      const v = A.parseLen(input.value);
       save({ measured: v > 0 ? v : null });
       renderGuide(sel, at);
     };
-    bindBed(at, () => renderGuide(sel, at));
+    // the bed's size changes only whether the guide fits: making the whole card again here took the box being typed in with it ("250" gave 25)
+    bindBed(at, () => {
+      const b = bedNow(), ok = YS.guideFits(guide, b);
+      $(`#${at}-guide`).disabled = !(cal && ok);
+      if (cal) $(`#${at}-why`).textContent = !ok ? `It would be ${fmt(guide.modelLength, 0)} mm long, too long for a ${b.x} x ${b.y} mm bed. For rods this long, use a tape and a stop block instead.`
+        : `It's made ${fmt(guide.modelLength, 1)} mm long so that it prints at ${fmt(guide.length, 1)} mm. ${YS.partPlacing(YS.placeOn(b, guide.modelLength + 4, guide.modelWidth + 4, 0), b)}`;
+    });
     $(`#${at}-guide`).onclick = () => {
-      const name = `${S.design.name.replace(/[^\w-]+/g, "_")}_cutting_guide.stl`;
+      const name = `${YS.fileName(S.design.name)}_cutting_guide.stl`;
       A.download(name, YS.meshToStl(guide.mesh, "cutting-guide"), "model/stl");
     };
   }
@@ -1200,13 +1395,13 @@
   A.renderGuide = renderGuide;
 
   function renderFiles() {
-    const d = S.design, base = d.name.replace(/[^\w-]+/g, "_");
+    const d = S.design, base = YS.fileName(d.name);
     const files = [
       ["Design (JSON)", () => JSON.stringify(d, null, 1), base + ".json", "application/json"],
-      ["NEC deck, for nec2++ or 4nec2", () => YS.necDeck(d, { freqs: S.rows ? [S.rows[0].f, S.rows[1].f].concat([]).slice(0, 1) : [d.f0] }), base + ".nec"],
-      ...(A.kind() === "yagi" ? [["YagiCAD file (.YC6)", () => YS.yc6(d, S.detail && S.detail.metrics), base + ".YC6"]] : []),
+      ...(YS.dipole.isSleeve(d) ? [] : [["NEC deck, for nec2++ or 4nec2", () => YS.necDeck(d), base + ".nec"]]),      // (a sleeve dipole's tube and a collinear's stubs aren't plain wires)
+      ...(A.kind() === "yagi" ? [["YagiCAD file (.YC6)", () => YS.yc6(d, YS.sweep(YS.toSolver(d), [d.f0])[0]), base + ".YC6"]] : []),
       ["Sweep (CSV)", () => "MHz,SWR,gain_dBd,gain_dBi,FB_dB,R_ohm,X_ohm\n" + (S.rows || []).map((r) => [r.f.toFixed(3), r.swr.toFixed(3), r.gainDbd.toFixed(3), r.gainDbi.toFixed(3), r.fb.toFixed(2), r.z[0].toFixed(2), r.z[1].toFixed(2)].join(",")).join("\n") + "\n", base + "_sweep.csv", "text/csv"],
-      ["Simulated S11 (.s1p), for NanoVNA Saver", () => YS.toTouchstone(S.rows || [], d.z0, d.name + " simulated by Yagi Studio"), base + ".s1p"],
+      ["Simulated S11 (.s1p), for NanoVNA-Saver", () => YS.toTouchstone(S.rows || [], d.z0, d.name + " simulated by Yagi Studio"), base + ".s1p"],
     ];
     $("#c-files").innerHTML = files.map((f, i) => `<div><div style="font-weight:500;margin-bottom:3px">${esc(f[0])}</div><div class="row"><button class="btn small" data-dl="${i}">Download</button><button class="btn small" data-cp="${i}">Copy</button></div></div>`).join("") +
       `<p class="note">${root.ysNative || (root.ysWeb && root.ysWeb.ios) ? "Download asks where to save each file." : "If Download does nothing, this page is running somewhere that blocks downloads. Copy works everywhere."}</p>`;
@@ -1216,12 +1411,25 @@
   }
 
   /* ==================== 3D print: the boom, a mount and a coupon, from the design on screen ==================== */
-  const PRINT = { mount: "mast", nut: "hex", fit: YS.PARTS.FIT, gauge: true, notches: true, label: true, brand: true, lengths: true, pilot: YS.PARTS.SCREW.pilot, useBar: false, result: null, key: "", shown: 0, busy: false, status: "", yaw: -0.7, pitch: 0.6, pod: Object.assign({}, YS.POD.OPTIONS), radome: "none" };
+  const PRINT = { mount: "mast", nut: "hex", fit: YS.PARTS.FIT, gauge: true, notches: true, label: true, brand: true, lengths: true, pilot: YS.PARTS.SCREW.pilot, useBar: false, pod: Object.assign({}, YS.POD.OPTIONS), radome: "none" };
 
-  /* The printer's size, kept with the guide's settings. One stored number, from before there were three, means that much each way. */
+  /* What a coupon and a test bar taught you is true of the next boom too, so these choices are kept on this device beside the bed's size. */
+  const KEPT_PRINT = ["mount", "nut", "fit", "pilot", "useBar"];
+  { const kept = (A.storage.read().guide || {}).print || {}; KEPT_PRINT.forEach((k) => { if (kept[k] !== undefined && kept[k] !== null) PRINT[k] = kept[k]; }); if (!YS.PARTS.MOUNTS[PRINT.mount]) PRINT.mount = "mast"; }
+  const keepPrint = () => {
+    const now = Object.fromEntries(KEPT_PRINT.map((k) => [k, PRINT[k]])), st = A.storage.read().guide || {};
+    if (JSON.stringify(st.print) !== JSON.stringify(now)) A.storage.write({ guide: Object.assign({}, st, { print: now }) });
+  };
+
+  /*
+   * The printer's size, kept with the guide's settings. One stored number, from before there were three, means that much each way.
+   * Parts may lie corner to corner unless you've said no (the owner, 2026-12-28): the tested 10 dBd is two pieces that way, and three
+   * straight. Until then it was the other way about, under another name (bedCorner), and a "no" was stored with the bed's size whether
+   * anyone had chosen it or not, so that one isn't read.
+   */
   function bedNow() {
     const st = A.storage.read().guide || {}, x = st.bed || YS.GUIDE.BED_DEFAULT;
-    return { x, y: st.bedY || x, z: st.bedZ || x, corner: !!st.bedCorner };
+    return { x, y: st.bedY || x, z: st.bedZ || x, corner: !st.bedStraight };
   }
   const bedFields = (at) => `
     <div style="font-weight:500;margin-bottom:4px">Your printer's build size, mm</div>
@@ -1232,27 +1440,37 @@
     </div>
     <label class="check" style="margin-top:6px"><input type="checkbox" id="${at}-corner"> Allow printing corner to corner ${A.help("bedcorner")}</label>`;
   /* All three written out at the first change, so that widening X doesn't drag the other two along with it. */
-  const bedStored = () => { const b = bedNow(); return { bed: b.x, bedY: b.y, bedZ: b.z, bedCorner: b.corner }; };
+  const bedStored = () => { const b = bedNow(); return { bed: b.x, bedY: b.y, bedZ: b.z }; };
   function bindBed(at, changed) {
     const save = (o) => { A.storage.write({ guide: Object.assign({}, A.storage.read().guide, bedStored(), o) }); changed(); };
     A.bindNum($(`#${at}-bed`), { get: () => bedNow().x, min: 50, max: 2000, decimals: 0, set: (v) => save({ bed: v }) });
     A.bindNum($(`#${at}-bed-y`), { get: () => bedNow().y, min: 50, max: 2000, decimals: 0, set: (v) => save({ bedY: v }) });
     A.bindNum($(`#${at}-bed-z`), { get: () => bedNow().z, min: 10, max: 2000, decimals: 0, set: (v) => save({ bedZ: v }) });
     $(`#${at}-corner`).checked = bedNow().corner;
-    $(`#${at}-corner`).onchange = (e) => save({ bedCorner: e.target.checked });
+    $(`#${at}-corner`).onchange = (e) => save({ bedStraight: !e.target.checked });
   }
 
   function printOptions() {
+    keepPrint();
     const st = A.storage.read().guide || {}, cal = YS.guideScale(st.measured);
     const scale = PRINT.useBar && cal && !cal.suspicious ? cal.scale : 1;
     return { bed: bedNow(), scale, fit: PRINT.fit, allowance: CUT.allowance, gauge: PRINT.gauge, notches: PRINT.notches, label: PRINT.label, brand: PRINT.brand, lengths: PRINT.lengths, customText: S.design.boomText || "", mount: PRINT.mount, nut: PRINT.nut, screws: !!S.design.screws, pilot: PRINT.pilot, pod: Object.assign({}, PRINT.pod),
       radome: YS.dipole.isSleeve(S.design) && PRINT.mount === "mast" ? PRINT.radome : "none" };
   }
   /* the two-beam Yagi's 3D print tab (src/app-twobeam.js) has the same choices, kept in the same place, so they carry over */
-  A.printShared = { PRINT, printOptions, bedFields, bindBed, bedNow, saveGuide: (o) => A.storage.write({ guide: Object.assign({}, A.storage.read().guide, o) }) };
+  A.printShared = { PRINT, printOptions, bedFields, bindBed, bedNow, podFields, bindPod, syncPod, podMade, saveGuide: (o) => A.storage.write({ guide: Object.assign({}, A.storage.read().guide, o) }) };
 
-  /* What the files on show were made from: when this changes, they're out of date. */
-  const printKey = () => JSON.stringify([S.design.elements, S.design.polarization, S.design.gap, printOptions()]);
+  /* What the files depend on: the choices here, and everything in the design but its readings. (It was the rods alone, and a hairpin
+     or a mast changed on the Design tab left an arm's old window in the files.) */
+  const designKey = () => { const d = Object.assign({}, S.design); delete d.tune; delete d.notes; delete d.goals; return JSON.stringify(d); };
+  A.designKey = designKey;
+  let printable = false;      // whether planParts could plan them as things stand
+  const printPanel = A.partsPanel({ id: "p", options: printOptions, onMade: (made) => podMade("p", made), key: () => (printable ? designKey() + JSON.stringify(printOptions()) : null),
+    step: (mf, K) => YS.buildParts(mf, S.design, Object.assign(printOptions(), { stepKit: K })),
+    filesNote: () => (YS.dipole.isCollinear(S.design) ? "None of a collinear's parts has been printed or built yet: test-fit the rods in the hub and the joints, the hub on its foot, and the stub's legs in the joints' windows and grooves, before you solder."
+      : YS.dipole.isSleeve(S.design) ? "None of a sleeve dipole's parts has been printed or built yet: test-fit the rod and the tube in the hub, and the hub on its foot, before you solder."
+        : YS.dipole.isDipole(S.design) ? "The boom's tail and the mast clamp have been printed and tested on Yagis, and a dipole's arm has been printed. The dipole itself, its longer window and its match haven't been built yet."
+          : "Measure the check notches on every print, and test-fit a mount before you rely on it.") });
 
   function printTemplate() {
     return `
@@ -1261,89 +1479,121 @@
         <section class="card" aria-label="What to make">
           <div class="head"><h2>Parts for this design</h2></div>
           <div class="body stack">
-            <p class="note" id="p-tested-sleeve" hidden><span class="exp-badge">Experimental</span> <b>A sleeve dipole: not built yet.</b> Its hub, its cap or the pod's insert for it haven't been printed or built. Its model is checked against a full-surface model of its stepped rod, but the choke is taken as perfect and what's under it isn't in the model. Sweep it before you trust it.</p>
+            <p class="note" id="p-tested-sleeve" hidden><span class="exp-badge">Experimental</span> <b>A sleeve dipole: not built yet.</b> Its hub, its cap and the pod's insert for it haven't been printed or built. Its model is checked against a full-surface model of its stepped rod, but the choke is taken as perfect and what's under it isn't in the model. Sweep it before you trust it.</p>
             <p class="note" id="p-tested-colin" hidden><span class="exp-badge">Experimental</span> <b>A collinear: not built yet.</b> Its hub, its joints and its cap or insert haven't been printed or built. Its model, the rods and stubs as one wire, is checked against nec2++ where nec2++ holds, but the choke is taken as perfect and what's under it isn't in the model. Sweep it before you trust it.</p>
             <p class="note" id="p-tested-dipole" hidden><span class="exp-badge">Experimental</span> <b>A dipole's arm: not built yet.</b> Its tail and solder window are the tested boom's, and the mast clamp is the tested one, and the arm itself has been printed (it printed well), but the dipole on it, with its longer window and the hairpin and capacitor match, hasn't been built or swept. Sweep it before you trust it.</p>
-            <p class="note" id="p-tested"><span class="pill good">Boom printed and tested</span> A boom from this tab has been printed in ASA, built into a working antenna and tuned: the tapered boom, the fork-and-tongue joint, the gauge, the check notches and the screw holes. <span class="pill good">Mast clamp printed and tested</span> So is the boom's tail that goes in it, with its nut slots (loosened on 2026-12-02 and not reprinted yet). <span class="pill warn">The coax's way out not yet</span> Since December 23, 2026 the rods stand 10 mm further from the mount, and the coax stays inside the boom past the reflector, where it hardly affects the SWR, and comes out of the boom's side ahead of the mount. That hasn't been printed yet: try the coax in it before you solder. Every mount fits as before. <span class="pill warn">Other mounts not yet</span> The painter pole arm, hand grip and tripod mount haven't been printed, nor have the rod lengths on the boom's side. Test-fit those before you rely on them.</p>
-            <p class="note">Makes printable files from the design on the Design tab, here on your device.</p>
+            <div id="p-tested" class="proof">
+              <div><span class="pill good">Printed and tested</span><span>The boom, its joint, gauge, notches, screw holes and the rod lengths on its side, and the mast clamp: printed in ASA, built and tuned. The node pod: one, up on its pole. The coax's way out of the boom's side, past the reflector: printed (December 2026), and a cable goes through it well.</span></div>
+              <div><span class="pill warn">Not tried yet</span><span>The painter pole arm, hand grip and tripod mount, and the looser nut slots. Test-fit those before you rely on them.</span></div>
+            </div>
             <div>${bedFields("p")}</div>
             <p id="p-pieces" role="status" style="font-weight:600"></p>
             <div class="field-grid">
               <div class="field" id="p-radome-f" hidden><label for="p-radome">In a pipe ${A.help("radome")}</label><select class="sel" id="p-radome"><option value="none">No: in the open</option><option value="pvc125">1 1/4 in Schedule 40 PVC</option></select></div>
-              <p class="note" id="p-radome-exp" hidden><span class="exp-badge">Experimental</span> <b>The pipe isn't tried yet.</b> Its collars and socket haven't been printed, and what the plastic does to the tuning isn't modelled or measured: sweep the antenna bare and again in the pipe, and trim it in the pipe.</p>
+              <p class="note" id="p-radome-exp" hidden><span class="exp-badge">Experimental</span> <b>The pipe isn't tried yet.</b> Its collars and socket haven't been printed, and what the plastic does to the tuning isn't modeled or measured: sweep the antenna bare and again in the pipe, and trim it in the pipe.</p>
               <div class="field"><label for="p-mount">Mount</label><select class="sel" id="p-mount">${Object.keys(YS.PARTS.MOUNTS).map((k) => `<option value="${k}">${esc(YS.PARTS.MOUNTS[k].name)}</option>`).join("")}</select></div>
               <div class="field" id="p-nut-f"><label for="p-nut">Nuts in the boom's tail</label><select class="sel" id="p-nut">${Object.keys(YS.PARTS.NUTS).map((k) => `<option value="${k}">${esc(YS.PARTS.NUTS[k].name)}</option>`).join("")}</select></div>
-              <div class="field" id="p-fit-f"><label for="p-fit">Rod holes over the rod, mm ${A.help("printfit")}</label><input class="num" id="p-fit" inputmode="decimal"></div>
+              <div class="field" id="p-fit-f"><label for="p-fit">Rod holes, mm wider than the rod ${A.help("printfit")}</label><input class="num" id="p-fit" inputmode="decimal"></div>
               <div class="field"><label for="p-shrink">Shrinkage</label><select class="sel" id="p-shrink"><option value="slicer">My slicer handles it</option><option value="bar">Scale from a test bar</option></select></div>
               <div class="field" id="p-bar-wrap"><label for="p-bar">Test bar measures, mm</label><input class="num" id="p-bar" inputmode="decimal"></div>
             </div>
-            ${podFields()}
+            ${podFields("p")}
             <div class="stack" id="p-boom-opts">
-            <label class="check"><input type="checkbox" id="p-gauge"> <span><span data-for="yagi">Rod-cutting gauge on top of the boom</span><span data-for="dipole">Rod-cutting gauge on top of the arm</span> ${A.help("printgauge")}</span></label>
-            <label class="check"><input type="checkbox" id="p-notches"> <span>Check notches on top of the <span data-for="yagi">boom</span><span data-for="dipole">arm</span>, 100 mm apart ${A.help("printcheck")}</span></label>
+            <label class="check"><input type="checkbox" id="p-gauge"> <span>Rod-cutting gauge <span data-gauge-at>on top of the boom</span> ${A.help("printgauge")}</span></label>
+            <label class="check"><input type="checkbox" id="p-notches"> <span>Check notches <span data-gauge-at>on top of the boom</span>, 100 mm apart ${A.help("printcheck")}</span></label>
             <label class="check"><input type="checkbox" id="p-label"> <span>Up arrows on both sides of the <span data-for="yagi">boom</span><span data-for="dipole">arm</span>, and TOP on its top</span></label>
             <label class="check"><input type="checkbox" id="p-lengths"> <span><span data-for="yagi">Each rod's length on the boom's side, beside its hole</span><span data-for="dipole">The dipole's length on the arm's side, beside its hole</span></span></label>
             <label class="check"><input type="checkbox" id="p-brand"> <span>Yagi Studio's bee and name on the <span data-for="yagi">boom's</span><span data-for="dipole">arm's</span> side</span></label>
-            <div class="field"><label for="p-text">Your own text on the <span data-for="yagi">boom's</span><span data-for="dipole">arm's</span> side ${A.help("boomtext")}</label><input class="txt-in" id="p-text" maxlength="60" placeholder="Name, call sign, phone number, club…" autocomplete="off"></div>
+            <div class="field"><label for="p-text">Your own text on the <span data-for="yagi">boom's</span><span data-for="dipole">arm's</span> side ${A.help("boomtext")}</label><input class="txt-in" id="p-text" maxlength="40" placeholder="Name, call sign, phone number, club…" autocomplete="off"></div>
             <label class="check"><input type="checkbox" id="p-screws"> Holes for M3 screws to hold the rods ${A.help("printscrews")}</label>
             <div class="field-grid" id="p-pilot-wrap"><div class="field"><label for="p-pilot">Screw holes, mm</label><select class="sel" id="p-pilot">${YS.PARTS.SCREW.pilots.map((v) => `<option value="${v}">${v.toFixed(1)}</option>`).join("")}</select></div></div>
             </div>
-            <div class="row"><button class="btn primary" id="p-run">Make the files</button></div>
-            <p class="note" id="p-status" role="status"></p>
             <div class="stack" id="p-plan"></div>
           </div>
         </section>
-        <section class="card" aria-label="Files to download"><div class="head"><h2>Files</h2></div><div class="body stack" id="p-files"><p class="note">Make the files, and they'll be listed here.</p></div></section>
+        <section class="card" aria-label="Files to download"><div class="head"><h2>Files</h2></div><div class="body stack"><p class="note" id="p-status" role="status"></p><div class="stack" id="p-files"></div></div></section>
       </div>
       <div class="col">
-        <section class="card grow tall-md" aria-label="Preview">
-          <div class="head"><h2 id="p-title">Preview</h2><span class="note">Drag to turn, scroll to zoom, double-click for the whole part</span></div>
-          <div class="canvas-box" style="margin:4px"><canvas id="p-view" aria-label="A picture of the part, as it sits on the printer's bed"></canvas></div>
-        </section>
+        ${A.partsCard("p")}
       </div>
     </div>`;
   }
 
-  /* The node pod's own choices, shown when it's the mount (pod.js; node_pod.py is the reference). */
-  function podFields() {
-    const sel = (key, label) => `<div class="field" id="p-pod-${key}-f"><label for="p-pod-${key}">${label}</label><select class="sel" id="p-pod-${key}">${YS.POD.CHOICES[key].map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("")}</select></div>`;
-    const box = (key, label) => `<label class="check" id="p-pod-${key}-f"><input type="checkbox" id="p-pod-${key}"> ${label}</label>`;
+  /*
+   * The node pod's own choices, shown when it's the mount (pod.js; node_pod.py is the reference): all of a mast pod's (the owner, 2026-12-28).
+   * at: the ids' prefix, as every kind's 3D print tab has them; they're one set of choices, kept on this device.
+   */
+  const POD_SEL = ["board", "battery", "charger", "top", "mount", "back", "front", "sma"], POD_BOX = { socket: ["boom", "none"], switch: ["yes", "no"], hood: ["yes", "no"], lace: ["yes", "no"], marks: ["yes", "no"], labels: ["yes", "no"] };
+  function podFields(at) {
+    const sel = (key, label, help) => `<div class="field" id="${at}-pod-${key}-f"><label for="${at}-pod-${key}">${label}${help ? " " + A.help(help) : ""}</label><select class="sel" id="${at}-pod-${key}">${YS.POD.CHOICES[key].map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("")}</select></div>`;
+    const box = (key, label) => `<label class="check" id="${at}-pod-${key}-f"><input type="checkbox" id="${at}-pod-${key}"> <span>${label}</span></label>`;
     return `
-            <div class="stack" id="p-pod" hidden>
-              <p class="note"><span class="exp-badge">Experimental</span> <b>Not all printed yet.</b> The node pod: a sealed, upright housing for a Heltec V4 node and its battery, with this boom's socket on its front, so the antenna and the node go up the mast as one. An earlier version of its body, ring and finial has been printed and fits together, and the magnet base's feet are printed and work. This version's other parts haven't been printed. Its body prints on a brim.</p>
-              <div class="field-grid">
-                ${sel("battery", "Battery")}${sel("top", "Its top")}${sel("mount", "Its back")}${sel("back", "Port away from the antenna")}${sel("front", "Port toward the antenna")}
-                <div class="field"><label for="p-pod-label">Label on its nose</label><input class="txt-in" id="p-pod-label" maxlength="10" placeholder="For example DUVYAGI" autocomplete="off"></div>
-              </div>
+            <div class="stack pod-opts" id="${at}-pod" hidden>
+              <p class="note"><b>The node pod:</b> a sealed, upright housing for a node and its battery, with this boom's socket on its front, so the antenna and the node go up the mast as one. One has been built and works; not every choice here has been printed yet, so print the core first and try your parts in it. ${A.help("podtested")}</p>
+              <h3 class="opt-h">Inside</h3>
+              <div class="field-grid">${sel("board", "Node board", "podboard")}${sel("battery", "Battery")}${sel("charger", "Solar charger", "podcharger")}
+                <div class="field"><label for="${at}-pod-bore">Inside width, mm ${A.help("podbore")}</label><input class="num" id="${at}-pod-bore" inputmode="decimal" placeholder="as needed"></div></div>
+              ${box("switch", `A power button in its base ${A.help("podswitch")}`)}
+              <h3 class="opt-h">Its base, where everything goes in</h3>
+              <div class="field-grid">${sel("sma", "Antenna connector")}${sel("back", "Port on the battery's side")}${sel("front", "Port on the board's side")}</div>
+              <h3 class="opt-h">Top, back and front</h3>
+              <div class="field-grid">${sel("top", "Its top", "podtop")}${sel("mount", "Its back")}</div>
               ${box("socket", "The boom's socket on its front (it also takes the side solar arm)")}
-              ${box("sma", "An SMA bulkhead in its base, for the boom's coax")}
-              ${box("lace", "A hex lace over its outside, which stiffens it against knocks")}
+              ${box("hood", `A drip hood over the ring ${A.help("podhood")}`)}
+              <h3 class="opt-h">Its outside</h3>
+              ${box("lace", "A hex lace, which stiffens it against knocks")}
               ${box("marks", "Yagi Studio's bee, the label and the Yagi signs")}
+              ${box("labels", "Its inside width cut small in each part, to tell pods apart")}
+              <div class="field"><label for="${at}-pod-label">Label on its nose</label><input class="txt-in" id="${at}-pod-label" maxlength="10" placeholder="For example DUVYAGI" autocomplete="off"></div>
+              <p class="note" id="${at}-pod-size" role="status"></p>
             </div>`;
   }
-  function bindPod(changed) {
-    ["battery", "top", "mount", "back", "front"].forEach((k) => { const e = $(`#p-pod-${k}`); e.value = PRINT.pod[k]; e.onchange = () => { PRINT.pod[k] = e.value; changed(); }; });
-    ["socket", "sma", "lace", "marks"].forEach((k) => {
-      const e = $(`#p-pod-${k}`), on = k === "socket" ? "boom" : "yes", off = k === "socket" ? "none" : "no";
-      e.checked = PRINT.pod[k] === on; e.onchange = () => { PRINT.pod[k] = e.checked ? on : off; changed(); };
-    });
-    const t = $("#p-pod-label"); t.value = PRINT.pod.label; t.onchange = () => { PRINT.pod.label = t.value.trim(); changed(); };
+  function bindPod(at, changed) {
+    const set = (k, v) => { PRINT.pod[k] = v; A.storage.write({ guide: Object.assign({}, A.storage.read().guide, { pod: PRINT.pod }) }); syncPod(at); changed(); };
+    POD_SEL.forEach((k) => { $(`#${at}-pod-${k}`).onchange = (e) => set(k, e.target.value); });
+    Object.entries(POD_BOX).forEach(([k, [on, off]]) => { $(`#${at}-pod-${k}`).onchange = (e) => set(k, e.target.checked ? on : off); });
+    $(`#${at}-pod-label`).onchange = (e) => set("label", e.target.value.trim());
+    const w = $(`#${at}-pod-bore`), [lo, hi] = YS.POD.BORES;
+    w.onchange = () => { const v = w.value.trim() === "" ? NaN : A.parseLen(w.value); if (w.value.trim() !== "" && !(v >= lo && v <= hi)) A.toast(`Between ${lo} and ${hi} mm, or leave it empty for the least that fits.`); set("bore", v >= lo && v <= hi ? Math.round(v * 2) / 2 : "auto"); };
+  }
+  /** The controls as the choices stand (another kind's tab may have changed them), and what doesn't go together greyed out. */
+  function syncPod(at) {
+    const p = PRINT.pod, box = $(`#${at}-pod`);
+    if (!box) return;
+    box.hidden = PRINT.mount !== "pod";
+    POD_SEL.forEach((k) => { $(`#${at}-pod-${k}`).value = p[k]; });
+    Object.entries(POD_BOX).forEach(([k, [on]]) => { $(`#${at}-pod-${k}`).checked = p[k] === on; });
+    $(`#${at}-pod-label`).value = p.label || ""; $(`#${at}-pod-bore`).value = p.bore === "auto" ? "" : p.bore;
+    const screwed = (YS.POD.BOARDS[p.board] || {}).mount === "screws", ch = $(`#${at}-pod-charger`);
+    ch.disabled = screwed; if (screwed) ch.value = "none";      // no room for it over a RAK base
+  }
+  { const kept = (A.storage.read().guide || {}).pod; if (kept) for (const k of Object.keys(YS.POD.OPTIONS)) { const list = YS.POD.CHOICES[k], v = kept[k]; if (v !== undefined && (list ? list.some(([q]) => q === v) : k === "bore" ? v === "auto" || (v >= YS.POD.BORES[0] && v <= YS.POD.BORES[1]) : POD_BOX[k] ? POD_BOX[k].includes(v) : typeof v === "string")) PRINT.pod[k] = v; } }
+  /** Once the pod is made: its size, and what decided it. */
+  function podMade(at, made) {
+    const el = $(`#${at}-pod-size`), z = made && made.pod;
+    if (!el) return;
+    if (!z) { el.textContent = ""; return; }
+    const asked = PRINT.pod.bore !== "auto";
+    el.innerHTML = `<b>${fmt(z.across, 0)} mm across and ${fmt(z.tall, 0)} mm tall</b>, ${fmt(z.bore, z.bore % 1 ? 1 : 0)} mm inside${asked ? "" : z.first ? ", as the first pods were" : ": the least these choices fit in"}. Its O-ring: ${z.oring[0]} x ${z.oring[1]} mm.${z.lifted ? " The board stands higher here, over the ports' nuts." : ""}`;
   }
   /* What the pod comes to, in words, for the plan. */
-  function podPlan(plan) {
-    const o = plan.sleeve ? Object.assign({}, PRINT.pod, { top: "sleeve", socket: "none", sma: "no" }) : PRINT.pod, T = plan.taper, L = YS.POD.layout(o, { Ht: T.Ht, w: plan.sizes.w, m: T.m || 0, zb: T.zb }), out = [];
-    out.push(`The pod stands ${fmt(L.Z_TOP, 0)} mm tall and ${fmt(2 * 29.9, 0)} mm across, not counting its socket, back and top piece. Its body prints upright on a brim, about 5 to 6 hours.`);
+  function podPlan(sleeve) {
+    const o = sleeve ? Object.assign({}, PRINT.pod, { top: "sleeve", socket: "none", sma: "no" }) : PRINT.pod, out = [];
+    out.push("The pod's body prints upright on a brim, about 5 to 6 hours. Its size is under its choices once it's made.");
     if (S.design.polarization === "horizontal" && o.socket === "boom") out.push("Its socket takes the boom with the rods vertical, so with this design's horizontal rods it's made without one.");
-    if (o.top === "solar") out.push("Its top takes the finial now, or the solar roof later: a blind hole, so neither needs a seal.");
+    if (o.top === "solar") out.push("Its top takes the finial now, or later the solar roof, or the cap for a camera-style solar panel's swivel: a blind hole, so none of them needs a seal.");
+    if (o.top === "mount") out.push("Its top is a camera-style solar panel's swivel mount, made one with the body: a 72 mm disc with three slots for M4 screws 25 to 29 mm from the middle, and no hole into the pod. One has been printed, and a 7 W panel's mount fits it.");
     if (o.top === "sma") out.push("Its top takes an SMA antenna on a screw-in insert: fit the connector, its lock washer and nut to the insert first, then screw the insert in over an 18 x 2.5 mm O-ring. The insert's head is 2 mm, so the SMA's thread must reach through 2 mm, a lock washer and its nut, and leave enough for the antenna.");
     if (o.top === "n") out.push("Its top takes an N antenna on a screw-in insert, over a 34 x 2.5 mm O-ring. The top stands high enough for the connector and its cable to hang 32 mm inside.");
     if (o.mount === "pad") out.push("Its back is a pad for bolt-on mounts: a block (a camera tripod's screw, or Yagi Studio's painter pole socket under it), a wall plate with keyholes, and a magnet plate for three 43 mm rubber-coated magnets.");
+    if (o.sma === "n" && o.socket === "boom") out.push("With an N jack in its base, the boom's coax needs an N plug, or an SMA in its place.");
     out.push("The magnet base, a ring on a round skirt standing on three 43 mm rubber-coated magnets, replaces the ring for a flat steel top, such as an HVAC unit's.");
-    out.push("Use a protected (1S, with its own protection board) cell: the Heltec V4 has none of its own, and nothing in the pod stops it charging below freezing. Keep the mast and the antenna well clear of power lines, ground the mast, and check your local rules.");
+    out.push(`Use a protected (1S, with its own protection board) cell${/heltec/.test(o.board) ? ": the Heltec has none of its own, and" : ", as"} nothing in the pod stops it charging below freezing. Keep the mast and the antenna well clear of power lines, ground the mast, and check your local rules.`);
     return out;
   }
 
   function renderPrintPlan() {
+    $("#p-mount").value = PRINT.mount;      // another kind's tab, or Quick Build, may have changed it
     { // a dipole's mounts: the arm's clamp, or for a sleeve dipole its cap over a mast, or the pod it stands on
       const dip = A.kind() === "dipole", sel = $("#p-mount"), sd = S.design;
       const allowed = !dip ? null : sd.mount === "pod" ? ["pod", "none"] : ["mast", "none"];
@@ -1353,7 +1603,7 @@
       });
       if (allowed && !allowed.includes(PRINT.mount)) { PRINT.mount = allowed[0]; sel.value = allowed[0]; } }
     { const dip = YS.dipole.isDipole(S.design), sv = YS.dipole.isSleeve(S.design); $("#p-tested").hidden = dip; $("#p-tested-dipole").hidden = !dip || sv; $("#p-tested-sleeve").hidden = !sv || YS.dipole.isCollinear(S.design); $("#p-tested-colin").hidden = !YS.dipole.isCollinear(S.design); }
-    const d = S.design, host = $("#p-plan"), run = $("#p-run");
+    const d = S.design, host = $("#p-plan");
     { // a sleeve dipole has no arm: no gauge, marks, text, screws or tail nuts; on the pod its insert is the top, the coax
       // comes in through it, and there's no boom to take a socket
       const sv = YS.dipole.isSleeve(d);
@@ -1363,7 +1613,7 @@
     $("#p-radome").value = PRINT.radome;
     $("#p-radome-exp").hidden = $("#p-radome-f").hidden || PRINT.radome === "none";
     $("#p-bar-wrap").hidden = !PRINT.useBar;
-    $("#p-pod").hidden = PRINT.mount !== "pod";
+    syncPod("p");
     $("#p-screws").checked = !!d.screws;
     if (document.activeElement !== $("#p-text")) $("#p-text").value = d.boomText || "";
     $("#p-pilot-wrap").hidden = !d.screws;
@@ -1373,10 +1623,10 @@
     } catch (e) {
       host.innerHTML = `<p class="note"><span class="pill warn">Check that</span> ${esc(e.message)}</p>`;
       $("#p-pieces").textContent = "This design won't print on that printer as it stands.";
-      run.disabled = true;
+      printable = false; printPanel.refresh();
       return;
     }
-    run.disabled = PRINT.busy;
+    printable = true;
     if (plan.sleeve) {
       // a sleeve dipole: no boom, a hub and its foot
       const ch = YS.dipole.choke(d.elements[0].sleeve.tube, d.elements[0].sleeve.coax, d.f0), h = YS.dipole.halves(d);
@@ -1384,23 +1634,38 @@
       const ls = [`The hub holds the ${fmt(d.elements[0].d, 2)} mm rod above the feed and the ${fmt(d.elements[0].sleeve.d, 2)} mm tube below it, ${fmt(d.gap, 1)} mm apart, with a window for the coax and the match. The tube is ${fmt(h.low - d.gap / 2, 1)} mm long, the choke's quarter wave (velocity factor ${fmt(ch.vf, 3)}).`];
       const co = d.elements[0].colin;
       if (co) ls.push(`Above it, ${co.sections.length - 1} joint${co.sections.length > 2 ? "s" : ""}, one between each two rods: a slim sleeve holding the rods' ends ${fmt(co.joint, 1)} mm apart, with a window where each rod's end goes out to a leg of the stub, and a shelf ${fmt(co.stub.length, 1)} mm below whose groove holds the stub's short, so its legs hang in the air beside the rod below.`);
-      if (PRINT.mount === "mast") ls.push(`The cap fits a ${fmt(d.mast.d, 0)} mm mast, squeezed on by a hose clamp round its slit skirt. Set the mast's diameter on the Design tab's first screen.`);
+      if (PRINT.mount === "mast") ls.push(`The cap fits a ${fmt(d.mast.d, 0)} mm mast, squeezed on by a hose clamp round its slit skirt. To change the mast's diameter, press Change under Your goals on the Design tab.`);
       const pipe = PRINT.mount === "mast" && PRINT.radome !== "none" ? YS.SLEEVE.PIPES[PRINT.radome] : null;
-      if (pipe) ls.push(`In ${pipe.name} (${fmt(pipe.od, 1)} mm outside, ${fmt(pipe.id, 1)} mm inside: measure yours): the cap has a socket ${fmt(YS.SLEEVE.RADOME.grip, 0)} mm deep for the pipe's end, with a drain at its low edge, and the hub${co ? " and each joint have" : " has"} a collar that centres the rod in the bore. Cut the pipe about ${fmt(radomeLength(d), 0)} mm long and close its top with a standard PVC end cap. The plastic round the antenna lowers its frequency a little, and the model leaves it out: sweep it in the pipe, and trim the top rod as the Tune tab says.`);
-      if (PRINT.mount === "pod") ls.push(...podPlan(plan).map(esc), "Its top has the SMA top's through hole, and the sleeve's insert screws into it in place of the SMA insert. The pod's battery and board sit under the sleeve, which the model doesn't include: sweep it there.");
+      if (pipe) ls.push(`In ${pipe.name} (${fmt(pipe.od, 1)} mm outside, ${fmt(pipe.id, 1)} mm inside: measure yours): the cap has a socket ${fmt(YS.SLEEVE.RADOME.grip, 0)} mm deep for the pipe's end, with a drain at its low edge, and the hub${co ? " and each joint have" : " has"} a collar that centers the rod in the bore. Cut the pipe about ${fmt(radomeLength(d), 0)} mm long and close its top with a standard PVC end cap. The plastic round the antenna lowers its frequency a little, and the model leaves it out: sweep it in the pipe, and trim the top rod as the Tune tab says.`);
+      if (PRINT.mount === "pod") ls.push(...podPlan(true).map(esc), "Its top has the SMA top's through hole, and the sleeve's insert screws into it in place of the SMA insert. The pod's battery and board sit under the sleeve, which the model doesn't include: sweep it there.");
       ls.push("Print it in plain PETG or ASA. Not carbon fiber filled: its fibers conduct.");
       host.innerHTML = ls.map((l) => `<p class="note">${l}</p>`).join("");
-      renderPrintFiles();
+      printPanel.refresh();
       return;
     }
     const b = plan.bed, count = plan.sections.length;
+    // where the gauge goes depends on how the boom's split: in its underside where the top bends too much for a rod to lie in a V along
+    // it (planGauge). The boxes said "on top" whichever it was (found 2026-12-27)
+    let face = plan.gauge || plan.notches;
+    if (!face) try { face = YS.planParts(d, Object.assign(printOptions(), { gauge: true, notches: true })).notches; } catch (e) { /* no room for them: on top, as they'd be */ }
+    const under = !!face && face.under, bar = YS.dipole.isDipole(d) ? "arm" : "boom";
+    $$("#view-print [data-gauge-at]").forEach((el) => { el.textContent = under ? `under the ${bar}` : `on top of the ${bar}`; });
     $("#p-pieces").textContent = `On your ${b.x} x ${b.y} x ${b.z} mm printer, this ${fmt(plan.boom, 0)} mm boom prints in ${count === 1 ? "one piece" : count + " pieces"}.`;
     const lines = [];
     const lay = plan.sections.map((s) => s.place).find((p) => p.how !== "x");
-    if (lay) lines.push(esc(YS.partPlacing(lay, b)).replace("Turn it", count > 1 ? "Turn the long pieces" : "Turn it"));
-    if (plan.cornerPieces && plan.cornerPieces < count) lines.push(`Corner to corner, it would take ${plan.cornerPieces === 1 ? "one piece" : plan.cornerPieces + " pieces"} instead. You can allow that above.`);
+    if (lay) lines.push(esc(YS.partPlacing(lay, b)).replace("Turn it", count > 1 ? "Turn the long pieces" : "Turn it")
+      + (lay.how !== "corner" ? "" : plan.straightPieces > count ? ` If your printer can't use its bed's corners, untick "Allow printing corner to corner": lying straight, it takes ${plan.straightPieces} pieces.` : plan.straightPieces === null ? " Lying straight, it doesn't fit this bed." : "")
+      + (lay.how === "corner" ? " The ends of a long part are the first to lift, so give it a brim." : ""));
+    // fewer pieces is worth a turned part to most, and the tested booms were printed so: offered beside the count, not among the notes
+    if (plan.cornerPieces && plan.cornerPieces < count) {
+      const to = plan.cornerPieces === 1 ? "one piece" : `${plan.cornerPieces} pieces`, b2 = document.createElement("button");
+      b2.className = "btn small"; b2.id = "p-to-corner"; b2.textContent = `Lay it corner to corner: ${to}`;
+      b2.onclick = () => { const c = $("#p-corner"); c.checked = true; c.onchange({ target: c }); };
+      $("#p-pieces").append(" ", b2);
+    }
     if (count > 1) lines.push(`In one straight piece it needs a printer about ${fmt(Math.ceil(plan.onePiece), 0)} mm long, with room for a brim.`);
-    if (plan.gauge) lines.push(`Gauge marks, from these lengths: ${plan.gauge.marks.map((m) => `${esc(m.rod)} ${fmt(m.length, 1)}`).join(", ")} mm. If tuning changes a rod, make the boom again.`);
+    if (plan.gauge) lines.push(`Gauge marks, from these lengths: ${plan.gauge.marks.map((m) => `${esc(m.rod)} ${fmt(m.length, 1)}`).join(", ")} mm (R is the reflector, DE each half of the driven element). If tuning changes a rod, make the boom again.`);
+    if (under && (plan.gauge || plan.notches)) lines.push(`${[plan.gauge && "The gauge", plan.notches && (plan.gauge ? "the check notches" : "The check notches")].filter(Boolean).join(" and ")} ${plan.gauge && !plan.notches ? "is" : "are"} in the ${bar}'s underside here, which stays flat where its top bends: turn it over to use ${plan.gauge && !plan.notches ? "it" : "them"}.`);
     if (PRINT.useBar && printOptions().scale === 1) lines.push("Enter what the test bar measures, or these files won't be scaled. The bar is on the Cut list tab.");
     if (PRINT.mount === "mast" && YS.dipole.isDipole(d)) {
       // a dipole's arm is cut to its distance from the mast, so the clamp and the Design tab agree by construction
@@ -1413,105 +1678,27 @@
     }
     if (PRINT.mount === "pole") lines.push(`The pole's thread is from a socket proven on one real painter pole, in the USA. Check it fits yours. The pole sits ${fmt(YS.PARTS.POLE_BEHIND + 10, 0)} mm behind the reflector, and a metal one can change the tuning, so sweep it on the pole. Look up first: a pole can reach overhead power lines. Don't raise it in wind or near storms.`);
     if (PRINT.mount === "grip") lines.push("A hand near the rods detunes them. Sweep the antenna the way you'll hold it.");
-    if (PRINT.mount === "pod") lines.push(...podPlan(plan).map(esc));
+    if (PRINT.mount === "pod") lines.push(...podPlan(false).map(esc));
     lines.push("Print it in plain PETG or ASA. Not carbon fiber filled: its fibers conduct, and around the rods they would detune the antenna and soak up power. Glass fiber filled should be fine for the antenna, but print a new coupon in it, as it shrinks differently.");
     host.innerHTML = lines.map((l) => `<p class="note">${l}</p>`).join("") + plan.warnings.map((w) => `<p class="note"><span class="pill warn">Note</span> ${esc(w)}</p>`).join("");
-    renderPrintFiles();
-  }
-
-  function renderPrintFiles() {
-    const host = $("#p-files"), R = PRINT.result;
-    if (!R || PRINT.key !== printKey()) {
-      host.innerHTML = `<p class="note">${R ? "The design or settings changed. Make the files again." : "Make the files, and they'll be listed here."}</p>`;
-      return;
-    }
-    host.innerHTML = `
-      <table class="tbl"><tbody>
-        ${R.parts.map((p, i) => `<tr><td style="text-align:left;white-space:normal"><button class="linkish" data-show="${i}" aria-label="Show ${esc(p.name)}">${esc(p.name)}</button><div class="note">${p.size.map((v) => fmt(v, 0)).join(" x ")} mm${p.placing ? `. ${p.place.fits ? "" : '<span class="pill warn">Check that</span> '}${esc(p.placing)}` : ""}</div></td><td style="text-align:right"><button class="btn small" data-get="${i}" aria-label="Download ${esc(p.name)}">Download</button></td></tr>`).join("")}
-      </tbody></table>
-      <div class="row"><button class="btn" id="p-notes">Download the build notes</button><button class="btn" id="p-all">Download everything</button>${A.binaryOK() ? '<button class="btn" id="p-3mf">Download one 3MF</button>' : ""}${A.stepOK() ? '<button class="btn" id="p-step">STEP files, to edit</button>' : ""}</div>
-      <p class="note">These are print-ready STL files, in the right orientation, and their build notes list the settings and hardware. The 3MF holds every part as it prints, for your slicer to arrange on plates, with no printer settings in it. The STEP files are for editing the parts in a CAD program such as Fusion. ${YS.dipole.isCollinear(S.design) ? "None of a collinear's parts has been printed or built yet: test-fit the rods in the hub and the joints, the hub on its foot, and the stub's legs in the joints' windows and grooves, before you solder." : YS.dipole.isSleeve(S.design) ? "None of a sleeve dipole's parts has been printed or built yet: test-fit the rod and the tube in the hub, and the hub on its foot, before you solder." : YS.dipole.isDipole(S.design) ? "The boom's tail, its coax tunnel and the mast clamp have been printed and tested on Yagis; a dipole's arm, its longer window and its match haven't been built yet." : "The boom and the mast clamp have been printed, built and tested; the other mounts have only been checked as models. Measure the check notches on every print, and test-fit a mount before you rely on it."}</p>`;
-    const name = S.design.name.replace(/[^\w-]+/g, "_");
-    const notes = () => A.download(`${name}_build_notes.txt`, YS.partsNotes(S.design, R), "text/plain");
-    const one = (p) => A.download(p.file, YS.meshToStl(p.mesh, p.id), "model/stl");
-    $$("[data-show]", host).forEach((b) => { b.onclick = () => { PRINT.shown = +b.dataset.show; renderPrintFiles(); drawPart(); }; });
-    $$("[data-get]", host).forEach((b) => { b.onclick = () => one(R.parts[+b.dataset.get]); });
-    $("#p-notes").onclick = notes;
-    $("#p-all").onclick = async () => { for (const p of R.parts) await one(p); await notes(); };
-    if ($("#p-step")) $("#p-step").onclick = () => A.stepFiles((mf, K) => YS.buildParts(mf, S.design, Object.assign(printOptions(), { stepKit: K })), name);
-    if ($("#p-3mf")) $("#p-3mf").onclick = async () => A.download(`${name}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
-  }
-
-  /* The part, drawn back to front with flat shading: enough to see what it is, and with no library. */
-  let zoom = null;      // the preview's zoom, from A.zoomView
-  function drawPart() {
-    const c = $("#p-view");
-    if (!c) return;
-    const box = c.parentElement.getBoundingClientRect(), dpr = root.devicePixelRatio || 1;
-    const W = Math.max(40, box.width), H = Math.max(40, box.height);
-    c.width = W * dpr; c.height = H * dpr;
-    const g = c.getContext("2d");
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const R = PRINT.result, p = R && PRINT.key === printKey() ? R.parts[PRINT.shown] : null;
-    $("#p-title").textContent = p ? p.name : "Preview";
-    if (!p) return;
-    const cy = Math.cos(PRINT.yaw), sy = Math.sin(PRINT.yaw), cp = Math.cos(PRINT.pitch), sp = Math.sin(PRINT.pitch);
-    const ctr = [p.size[0] / 2, p.size[1] / 2, p.size[2] / 2];
-    const view = (v) => {
-      const x = v[0] - ctr[0], y = v[1] - ctr[1], z = v[2] - ctr[2];
-      const a = x * cy - y * sy, b = x * sy + y * cy;
-      return [a, b * sp + z * cp, -b * cp + z * sp];
-    };
-    if (zoom) zoom.check();
-    const Z = zoom || { z: 1, ox: 0, oy: 0 }, reach = Math.hypot(p.size[0], p.size[1], p.size[2]) / 2 || 1, k = Z.z * 0.94 * Math.min(W, H) / (2 * reach);
-    const tris = p.mesh.t.map((t) => {
-      const q = t.map(view), u = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], w = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
-      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
-      return { q, depth: (q[0][2] + q[1][2] + q[2][2]) / 3, front: n[2] / l, light: (n[0] * -0.35 + n[1] * 0.55 + n[2] * 0.76) / l };
-    }).filter((t) => t.front > 0).sort((a, b) => a.depth - b.depth);
-    tris.forEach((t) => {
-      const v = Math.round(90 + 130 * Math.max(0, t.light)), col = `rgb(${v},${Math.round(v * 0.86)},${Math.round(v * 0.55)})`;
-      g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 0.5;
-      g.beginPath();
-      t.q.forEach((a, i) => { const x = W / 2 + Z.ox + a[0] * k, y = H / 2 + Z.oy - a[1] * k; if (i) g.lineTo(x, y); else g.moveTo(x, y); });
-      g.closePath(); g.fill(); g.stroke();
-    });
-  }
-
-  async function runPrint() {
-    if (PRINT.busy) return;
-    PRINT.busy = true; PRINT.status = "Making the parts…";
-    $("#p-run").disabled = true; $("#p-status").textContent = PRINT.status;
-    try {
-      const wasm = await YS.loadManifold(), started = performance.now();
-      PRINT.result = YS.buildParts(wasm, S.design, printOptions());
-      PRINT.key = printKey();
-      PRINT.shown = 0;
-      $("#p-status").textContent = `Done in ${fmt((performance.now() - started) / 1000, 1)} s.`;
-    } catch (e) {
-      PRINT.result = null;
-      $("#p-status").textContent = "That didn't work: " + ((e && e.message) || e);
-    }
-    PRINT.busy = false;
-    $("#p-run").disabled = false;
-    renderPrintPlan();
-    drawPart();
+    printPanel.refresh();
   }
 
   A.views.print = {
     mount(host) {
       host.innerHTML = printTemplate();
       const saveGuide = (o) => { A.storage.write({ guide: Object.assign({}, A.storage.read().guide, o) }); };
-      const changed = () => { renderPrintPlan(); drawPart(); };
+      const changed = renderPrintPlan;
       $("#p-mount").value = PRINT.mount;
       $("#p-mount").onchange = (e) => { PRINT.mount = e.target.value; changed(); };
       $("#p-radome").onchange = (e) => { PRINT.radome = e.target.value; changed(); };
       $("#p-nut").value = PRINT.nut;
       $("#p-nut").onchange = (e) => { PRINT.nut = e.target.value; changed(); };
-      bindPod(changed);
+      bindPod("p", changed);
       bindBed("p", changed);
       A.bindNum($("#p-fit"), { get: () => PRINT.fit, min: -0.3, max: 1, decimals: 2, set: (v) => { PRINT.fit = v; changed(); } });
       A.bindNum($("#p-bar"), { get: () => (A.storage.read().guide || {}).measured || NaN, min: 0, max: 200, decimals: 2, parse: (s) => (s.trim() === "" ? 0 : A.parseLen(s)), set: (v) => { saveGuide({ measured: v > 0 ? v : null }); changed(); } });
+      $("#p-shrink").value = PRINT.useBar ? "bar" : "slicer";
       $("#p-shrink").onchange = (e) => { PRINT.useBar = e.target.value === "bar"; changed(); };
       $("#p-gauge").checked = PRINT.gauge; $("#p-notches").checked = PRINT.notches; $("#p-label").checked = PRINT.label; $("#p-brand").checked = PRINT.brand; $("#p-lengths").checked = PRINT.lengths;
       $("#p-gauge").onchange = (e) => { PRINT.gauge = e.target.checked; changed(); };
@@ -1525,38 +1712,22 @@
       $("#p-text").onchange = (e) => { S.design.boomText = e.target.value.trim(); A.commit(); changed(); };
       $("#p-pilot").value = String(PRINT.pilot);
       $("#p-pilot").onchange = (e) => { PRINT.pilot = +e.target.value; changed(); };
-      $("#p-run").onclick = runPrint;
-      const c = $("#p-view");
-      let from = null;
-      c.addEventListener("pointerdown", (e) => { from = [e.clientX, e.clientY]; if (c.setPointerCapture) c.setPointerCapture(e.pointerId); });
-      c.addEventListener("pointermove", (e) => {
-        if (!from) return;
-        PRINT.yaw += (e.clientX - from[0]) * 0.01; PRINT.pitch = Math.max(-1.5, Math.min(1.5, PRINT.pitch + (e.clientY - from[1]) * 0.01));
-        from = [e.clientX, e.clientY];
-        drawPart();
-      });
-      c.addEventListener("pointerup", () => { from = null; });
-      zoom = A.zoomView(c, drawPart, () => { const R = PRINT.result; return R && PRINT.key === printKey() ? R.parts[PRINT.shown] : null; });
-      c.style.touchAction = "none";
-      c.style.width = "100%"; c.style.height = "100%";
-      if (root.ResizeObserver) new ResizeObserver(() => { if (S.view === "print") drawPart(); }).observe(c.parentElement);
     },
-    show() { ["#p-bed", "#p-bed-y", "#p-bed-z"].forEach((q) => $(q)._refresh()); $("#p-corner").checked = bedNow().corner; renderPrintPlan(); drawPart(); },
-    refreshDesign() { renderPrintPlan(); drawPart(); },
+    show() { ["#p-bed", "#p-bed-y", "#p-bed-z"].forEach((q) => $(q)._refresh()); $("#p-corner").checked = bedNow().corner; renderPrintPlan(); },
+    refreshDesign() { renderPrintPlan(); },
     refreshResults() {},
-    retheme() { drawPart(); },
+    retheme() { printPanel.retheme(); },
   };
 
   A.views.cut = {
     mount(host) {
       host.innerHTML = cutTemplate();
+      $("#c-boom-kind").value = CUT.boomKind;
+      $("#c-boom-kind").onchange = (e) => { CUT.boomKind = e.target.value; renderSheet(); };
       A.bindNum($("#c-boom"), { get: () => CUT.boomThick, set: (v) => { CUT.boomThick = v; renderSheet(); }, min: 0, max: 500 });
       A.bindNum($("#c-allow"), { get: () => CUT.allowance, set: (v) => { CUT.allowance = v; renderSheet(); renderGuide(); }, min: 0, max: 50 });
       $("#c-in").onchange = (e) => { CUT.inches = e.target.checked; renderSheet(); };
-      // the frame refuses printing when this page is embedded, so only offer it where it works
-      let top = false;
-      try { top = window.top === window.self; } catch (e) { top = false; }
-      $("#c-print").hidden = !top;
+      $("#c-print").hidden = !A.canPrint();
       $("#c-print").onclick = () => window.print();
     },
     show() { renderSheet(); renderFiles(); renderGuide(); },

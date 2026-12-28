@@ -29,7 +29,7 @@ const ok = (name, cond, detail) => { console.log(`${cond ? "pass" : "FAIL"}  ${n
   const plan = (await p.textContent("#plan")).replace(/\s+/g, " ");
   console.log("  PLAN " + plan.slice(0, 900));
   const first = (await p.$$eval("#plan [data-opt]", (n) => n.map((q) => q.dataset.opt)))[0];
-  ok("the hairpin is offered first", first === "hairpin", first);
+  ok("the hairpin is offered first: from SWR alone the driven element's in doubt, and it's what can be undone", first === "hairpin" && /Don't cut on this yet/.test(plan), first);
   ok("it says how to make it: the wire, its legs' spacing, its length and a loop that does the same", /Across the feed: a hairpin of 22 AWG \(0\.64 mm\) solid wire, legs 5 mm apart, 1[2-4](\.\d)? mm/.test(plan) && /single loop of the same wire about \d+ mm across/.test(plan));
   ok("and that it needs no new rods", /Add a hairpin across the feed[^·]*·[^·]*·[^·]*·\s*No new rods/.test(plan) || /No new rods/.test(plan));
   await p.click('#plan [data-apply="hairpin"]');

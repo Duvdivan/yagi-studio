@@ -46,7 +46,6 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   await p.evaluate(() => YS.app.go("check")); await p.waitForTimeout(2500);
   ok("Build check opens", await seen("#t-pin"));
   await p.evaluate(() => YS.app.go("print")); await p.waitForTimeout(800);
-  await p.click("#p-run");
   await p.waitForFunction(() => /joint/i.test(document.querySelector("#p-files").textContent), null, { timeout: 90000 }).catch(() => {});
   const list = await p.textContent("#p-files");
   ok("3D print: the hub, the joint (print 2) and the mast cap", /hub at the feed/.test(list) && /joint \(print 2\)/.test(list) && /cap over the mast/.test(list), list.slice(0, 200));
@@ -56,7 +55,6 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   await p.selectOption("#p-radome", "pvc125"); await p.waitForTimeout(500);
   ok("the pipe is marked experimental once it's chosen", await seen("#p-radome-exp"));
   ok("in a pipe: the plan says how long to cut it and that the collars centre the rod", /Schedule 40 PVC/.test(await p.textContent("#p-plan")) && /Cut the pipe about \d+ mm/.test(await p.textContent("#p-plan")));
-  await p.click("#p-run");
   await p.waitForFunction(() => /34 x 34 x/.test(document.querySelector("#p-files").textContent), null, { timeout: 90000 }).catch(() => {});
   ok("its hub and joints come out as wide as the bore allows (34.5 mm, listed as 34), the cap with its socket", /34 x 34 x/.test(await p.textContent("#p-files")), (await p.textContent("#p-files")).match(/[\d.]+ x [\d.]+ x [\d.]+/g));
   ok("no page errors", !errs.length, errs.join(" | "));

@@ -46,7 +46,7 @@
   /**
    * coax: { route, end: "body" | "more" | "none", shield: "lower" | "upper", ferrites: { boom, mast } }. The coax's length from
    * the feed to its connector is design.cable.length. swing, optional: [back, aside], how far its loose end leans from the
-   * route, for asking what happens when it moves; stretch: mm more of it. Null when the coax isn't to be modelled.
+   * route, for asking what happens when it moves; stretch: mm more of it. Null when the coax isn't to be modeled.
    */
   function braidFor(design, coax, swing, stretch) {
     if (!coax || !ROUTES[coax.route]) return null;

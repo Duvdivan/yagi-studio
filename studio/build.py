@@ -6,8 +6,8 @@ Builds Yagi Studio into one self-contained HTML file: no server, no install, wor
                                 android/app/src/main/assets/index.html  (the Android app's page)
                                 dist/web/                (the installable web app, to put on an https host)
 
-The worker's code is carried inside the page as text and started from a blob, because browsers
-won't load a worker from a file:// address.
+The workers' code is carried inside the page and started from a blob, because browsers won't load a worker from a
+file:// address.
 """
 import base64
 import hashlib
@@ -19,9 +19,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "src"
-PAGE_SCRIPTS = ["solver.js", "crooked.js", "rf.js", "braid.js", "dipole.js", "radio.js", "guide.js", "pole-socket.js", "mast-clamp.js", "parts.js", "pod-bee.js", "pod.js", "sleeve-parts.js", "twobeam.js", "twobeam-parts.js", "moxon.js", "moxon-parts.js", "corner.js", "corner-parts.js", "loopyagi.js", "loopyagi-parts.js", "biquad.js", "biquad-parts.js", "hb9cv.js", "hb9cv-parts.js", "step.js", "tasks.js", "charts.js", "view3d.js", "layout2d.js", "engine.js",
-                "app-core.js", "app-radio.js", "app-design.js", "app-tune.js", "app-tools.js", "app-twobeam.js", "app-kinds.js", "app-moxon.js", "app-corner.js", "app-loopyagi.js", "app-biquad.js", "app-hb9cv.js", "app-quick.js", "app-main.js"]
-WORKER_SCRIPTS = ["solver.js", "crooked.js", "rf.js", "braid.js", "dipole.js", "tasks.js", "worker.js"]
+# The libraries, none of which touches the page: each travels once, in a script tag of its own (id ys-lib-<name>), and the workers are
+# made from those same tags' text (src/engine.js, YS.workerSource), so nothing is carried twice.
+LIBS = ["solver", "crooked", "rf", "braid", "dipole", "radio", "guide", "pole-socket", "mast-clamp", "parts", "pod-bee", "pod", "sleeve-parts", "twobeam", "twobeam-parts",
+        "moxon", "moxon-parts", "corner", "corner-parts", "loopyagi", "loopyagi-parts", "biquad", "biquad-parts", "hb9cv", "hb9cv-parts", "maker", "hardware", "step", "tasks", "kindtune"]
+# what each kind of worker says to the page: text here, run only inside a worker
+WORKER_ENDS = ["worker", "part-worker"]
+PAGE_SCRIPTS = ["charts.js", "gl.js", "view3d.js", "partview.js", "layout2d.js", "engine.js",
+                "app-core.js", "app-radio.js", "app-parts.js", "app-design.js", "app-kindtune.js", "app-tune.js", "app-tools.js", "app-kinds.js", "app-twobeam.js", "app-moxon.js", "app-corner.js", "app-loopyagi.js", "app-biquad.js", "app-hb9cv.js", "app-quickpod.js", "app-quick.js", "app-main.js"]
 FONTS = ('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
          '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600'
          '&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">')
@@ -41,7 +46,8 @@ def page(title="Yagi Studio", fonts=FONTS, shim=""):
     # the header's bee, drawn by bee.py (python bee.py icons)
     assert "<!--bee.svg-->" in body, "body.html has lost the header's bee"
     body = body.replace("<!--bee.svg-->", (SRC / "bee.svg").read_text(encoding="utf-8").strip())
-    worker = "\n".join(read(n) for n in WORKER_SCRIPTS)
+    libs = "".join(f'<script id="ys-lib-{n}">\n{read(n + ".js")}\n</script>\n' for n in LIBS)
+    ends = "".join(f'<script type="text/plain" id="ys-lib-{n}">\n{read(n + ".js")}\n</script>\n' for n in WORKER_ENDS)
     scripts = "\n".join(read(n) for n in PAGE_SCRIPTS)
     # the 3D print tab's geometry library, as text until someone asks for parts
     wasm = base64.b64encode((SRC / "vendor" / "manifold.wasm").read_bytes()).decode("ascii")
@@ -49,7 +55,7 @@ def page(title="Yagi Studio", fonts=FONTS, shim=""):
                f'<script type="text/plain" id="ys-manifold-wasm">{wasm}</script>\n')
     # the page's own title, styles and fonts first: only the top of the file is scanned for a title
     return (f'<title>{title}</title>\n<meta name="claude:viewport-fit-sides" content="cover">\n{fonts}\n<style>\n{style}</style>\n'
-            f'{body}\n<script type="text/plain" id="ys-worker-src">\n{worker}\n</script>\n{library}<script>\n{shim}{scripts}\n</script>\n')
+            f'{body}\n{library}{ends}{libs}<script>\n{shim}{scripts}\n</script>\n')
 
 
 def document(inner):

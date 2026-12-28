@@ -140,6 +140,11 @@ console.log("3. The network's sense");
     truth(`${md ? md + " mm mast" : "no mast"}: the coax's tunnel open from the front window out of the boom's side, clear of the rear joint, the line and the cap`,
       coax.volume() > 50 && Tn.level && !meets(coax, boom) && !meets(coax, near) && !meets(coax, lead) && !meets(coax, plug), `out ${(els[0].x - Tn.x1).toFixed(1)} mm behind the rear rod`);
   }
+  {
+    const d = YS.makeDesign(YS.hb9cv.make({})), on = YS.HB9CV_PARTS.build(wasm, d, { mount: "none", bed: { x: 256, y: 256, z: 256, corner: true }, lengths: true, screws: true, allowance: 4 }).plan.lengths.labels.map((l) => l.text).sort();
+    const want = YS.hb9cv.cutRows(d).filter((r) => r.role !== "line").flatMap((r) => Array(r.count).fill(r.L.toFixed(1))).sort();
+    truth("the lengths written on the boom are the cut list's, whatever trimming allowance a Yagi is given", on.join() === want.join(), `${on.join(", ")}; to cut ${want.join(", ")}`);
+  }
   console.log(bad ? `${bad} FAILED` : "all passed");
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

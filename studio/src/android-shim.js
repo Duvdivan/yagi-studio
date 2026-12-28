@@ -42,9 +42,10 @@
     },
     /** Back: closes a dialog if one is open. Android does the rest. */
     back() {
-      const open = document.querySelector(".modal-back");
-      if (!open) return false;
-      open.remove();
+      const menu = document.querySelector(".menu"), photo = document.querySelector("#qb-lb:not([hidden])");
+      if (!menu && !photo && !document.querySelector(".modal-back")) return false;
+      // as Escape does it: a dialog taken away without closing would leave the page behind it out of reach
+      (menu ? menu.querySelector("button") || menu : document).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       return true;
     },
   };

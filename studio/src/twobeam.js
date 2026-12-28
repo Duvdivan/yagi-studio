@@ -3,7 +3,7 @@
  *
  * One driven element at a corner, two arms of three directors, their beams a set angle apart (180, 150, 120, 90 or 75
  * degrees), to link two places from one node. Optionally a reflector behind the corner ("centre") and a short rod in front
- * of it ("yellow" in the code, after the owner's sketch of 2026-11-28; shown as the centre director, as it's shorter than the
+ * of it ("yellow" in the code, after the owner's sketch of 2026-11-28; shown as the center director, as it's shorter than the
  * driven element and both beams share it: the owner asked for an industry name, 2026-11-29), both on the line halfway between the arms. The owner's study of
  * 2026-11-28/29: a straight boom with directors both ways (180) first, then bent and swung; each angle needs its own rods.
  *
@@ -35,13 +35,13 @@
   const VERSIONS = {
     none: { name: "Arms only", what: "Three directors on each arm and the driven element in the corner." },
     bis: { name: "Reflector", what: "A reflector behind the corner, on the line halfway between the arms." },
-    "bis+yel": { name: "Reflector + centre director", what: "A reflector behind the corner, and a centre director ahead of it, between the arms: a rod shorter than the driven element that both beams share." },
+    "bis+yel": { name: "Reflector + center director", what: "A reflector behind the corner, and a center director ahead of it, between the arms: a rod shorter than the driven element that both beams share." },
   };
   /* The tuned vectors: [A1/B1, A2/B2, A3/B3 lengths, spacing scale, driven length, (centre: distance, length), (yellow:
      distance, length)] in mm, and what they give at the solver's "fine" quality as the app makes them (worst gain toward each
      arm over +-3.5 MHz, dBd; the hairpin, mm, 0 for none; the worst SWR there; where SWR is 1.5 or better; the worst gain with
      no mast, and with 25.4 and 48.3 mm masts), written by tests/twobeam_presets.js. */
-  const PRESETS = /*PRESETS*/{"75":{"none":{"v":[138,131.46,140.1,1.6,138.74],"worst":6.68,"pin":9.5,"swrBand":1.27,"swr15":[903,918.625],"noMast":4.73,"mast25":6.52,"mast48":6.72},"bis":{"v":[134.26,133.14,142.16,1.6,141.51,122.53,150.26],"worst":6.87,"pin":10,"swrBand":1.25,"swr15":[902,918],"noMast":6.67,"mast25":6.82,"mast48":6.87},"bis+yel":{"v":[123.36,135.02,141.47,1.6,142.05,130.13,147.42,118.07,127.17],"worst":7.41,"pin":12.25,"swrBand":1.24,"swr15":[902,918],"noMast":7.08,"mast25":7.35,"mast48":7.42}},"90":{"none":{"v":[142.38,139.36,140.68,1.26,150.56],"worst":7.16,"pin":0,"swrBand":1.41,"swr15":[902,918],"noMast":5.37,"mast25":6.95,"mast48":7.22},"bis":{"v":[139.91,139.91,141.98,1.25,145.31,23.64,199.26],"worst":7.19,"pin":14.5,"swrBand":1.25,"swr15":[902,918],"noMast":6.01,"mast25":7.1,"mast48":7.34},"bis+yel":{"v":[139.8,141.27,143.02,1.25,145.47,15.15,166,120.64,134.47],"worst":7.89,"pin":4.5,"swrBand":1.46,"swr15":[902,919],"noMast":7.28,"mast25":7.77,"mast48":7.93}},"120":{"none":{"v":[138.63,144.22,128.65,1.2,156.12],"worst":6.38,"pin":0,"swrBand":1.31,"swr15":[901,920.5],"noMast":5.3,"mast25":6.29,"mast48":6.4},"bis":{"v":[131.18,130.92,139.32,1.6,154.03,219.8,138.08],"worst":6.79,"pin":0,"swrBand":1.26,"swr15":[897.5,920],"noMast":5.52,"mast25":6.6,"mast48":6.86},"bis+yel":{"v":[132.82,148.64,126.41,1.06,149.06,15,199.95,220,138.21],"worst":6.83,"pin":0,"swrBand":1.22,"swr15":[902,917.5],"noMast":5.51,"mast25":6.65,"mast48":6.88}},"150":{"none":{"v":[143.66,135.55,140.91,1.35,149.11],"worst":7.18,"pin":0,"swrBand":1.22,"swr15":[895,918],"noMast":6.63,"mast25":7.18,"mast48":7.17},"bis":{"v":[145.01,134.99,141.56,1.32,151.81,163.78,199.99],"worst":7.79,"pin":0,"swrBand":1.22,"swr15":[895,918.625],"noMast":7.27,"mast25":7.67,"mast48":7.83},"bis+yel":{"v":[146.87,135.12,142.22,1.27,148.65,151.52,199.98,220,140.98],"worst":8.04,"pin":0,"swrBand":1.29,"swr15":[895,920.5],"noMast":7.54,"mast25":7.93,"mast48":8.07}},"180":{"none":{"v":[146.79,138.26,143.25,1.14,142.88],"worst":6.91,"pin":0,"swrBand":1.25,"swr15":[901,917],"noMast":8.02,"mast25":7.13,"mast48":6.87},"bis":{"v":[145.39,136.74,142.87,1.13,140.18,219.93,199.03],"worst":7.88,"pin":30.75,"swrBand":1.25,"swr15":[902.5,918.625],"noMast":7.96,"mast25":7.93,"mast48":7.86},"bis+yel":{"v":[144.5,135.65,142.91,1.14,137.36,219.56,199.57,179.72,108.25],"worst":7.92,"pin":15.75,"swrBand":1.28,"swr15":[901.5,917.5],"noMast":8,"mast25":7.96,"mast48":7.89}}}/*END*/;
+  const PRESETS = /*PRESETS*/{"75":{"none":{"v":[138,131.46,140.1,1.6,138.74],"worst":6.57,"pin":10.25,"swrBand":1.31,"swr15":[903,918.625],"noMast":4.72,"mast25":6.47,"mast48":6.58},"bis":{"v":[134.26,133.14,142.16,1.6,141.51,122.53,150.26],"worst":6.87,"pin":9.75,"swrBand":1.26,"swr15":[902.5,918],"noMast":6.68,"mast25":6.82,"mast48":6.85},"bis+yel":{"v":[123.36,135.02,141.47,1.6,142.05,130.13,147.42,118.07,127.17],"worst":7.38,"pin":13.75,"swrBand":1.3,"swr15":[903,918.625],"noMast":7.08,"mast25":7.34,"mast48":7.38}},"90":{"none":{"v":[142.38,139.36,140.68,1.26,150.56],"worst":7.04,"pin":0,"swrBand":1.39,"swr15":[895,918],"noMast":5.31,"mast25":6.89,"mast48":7.06},"bis":{"v":[139.91,139.91,141.98,1.25,145.31,23.64,199.26],"worst":7.11,"pin":13.75,"swrBand":1.27,"swr15":[900.5,918.5],"noMast":6.02,"mast25":7.07,"mast48":7.22},"bis+yel":{"v":[139.8,141.27,143.02,1.25,145.47,15.15,166,120.64,134.47],"worst":7.78,"pin":4.5,"swrBand":1.45,"swr15":[901.5,919.5],"noMast":7.25,"mast25":7.72,"mast48":7.84}},"120":{"none":{"v":[138.63,144.22,128.65,1.2,156.12],"worst":6.31,"pin":0,"swrBand":1.3,"swr15":[900,920.5],"noMast":5.29,"mast25":6.26,"mast48":6.32},"bis":{"v":[131.18,130.92,139.32,1.6,154.03,219.8,138.08],"worst":6.68,"pin":0,"swrBand":1.28,"swr15":[895.5,919.5],"noMast":5.51,"mast25":6.56,"mast48":6.7},"bis+yel":{"v":[132.82,148.64,126.41,1.06,149.06,15,199.95,220,138.21],"worst":6.71,"pin":0,"swrBand":1.26,"swr15":[901,917],"noMast":5.5,"mast25":6.61,"mast48":6.75}},"150":{"none":{"v":[143.66,135.55,140.91,1.35,149.11],"worst":7.12,"pin":0,"swrBand":1.23,"swr15":[895,917.5],"noMast":6.62,"mast25":7.15,"mast48":7.1},"bis":{"v":[145.01,134.99,141.56,1.32,151.81,163.78,199.99],"worst":7.73,"pin":0,"swrBand":1.21,"swr15":[895,918.625],"noMast":7.26,"mast25":7.64,"mast48":7.77},"bis+yel":{"v":[146.87,135.12,142.22,1.27,148.65,151.52,199.98,220,140.98],"worst":7.99,"pin":0,"swrBand":1.28,"swr15":[895,920.5],"noMast":7.54,"mast25":7.92,"mast48":8.01}},"180":{"none":{"v":[146.79,138.26,143.25,1.14,142.88],"worst":6.98,"pin":0,"swrBand":1.27,"swr15":[900.5,917],"noMast":7.99,"mast25":7.14,"mast48":6.95},"bis":{"v":[145.39,136.74,142.87,1.13,140.18,219.93,199.03],"worst":7.88,"pin":30.75,"swrBand":1.25,"swr15":[902.5,918.625],"noMast":7.95,"mast25":7.92,"mast48":7.86},"bis+yel":{"v":[144.5,135.65,142.91,1.14,137.36,219.56,199.57,179.72,108.25],"worst":7.91,"pin":17.25,"swrBand":1.23,"swr15":[902.425,918.625],"noMast":7.97,"mast25":7.96,"mast48":7.9}}}/*END*/;
 
   const isTwoBeam = (d) => !!d && d.kind === "twobeam";
   const parts = (version) => (version === "bis+yel" ? ["bis", "yel"] : version === "bis" ? ["bis"] : []);
@@ -116,7 +116,7 @@
       return { x: e.x, y: e.y, L, d: e.d, material: e.material || design.material };
     });
     const s = { f0: design.f0, feed: list.findIndex((e) => e.type === "driven"), gap: design.gap, z0: design.z0, material: design.material, elements,
-      feedWire: design.feedWire || 0, coil: 0, hairpin: design.hairpin || null, seriesC: 0, seriesStub: null, boomFace: 10 };
+      feedWire: design.feedWire || 0, coil: 0, hairpin: design.hairpin || null, seriesC: design.seriesC || 0, seriesStub: null, boomFace: 10 };
     if (design.endCap === false) s.endCap = 0;
     if (design.mast && design.mast.on) {
       const h = angleOf(design) / 2 * Math.PI / 180, md = design.mast.behind, len = design.mast.length || MAST.length;
@@ -134,7 +134,7 @@
 
   /** Each rod as the cut list wants it: which arm or line, how far from the corner along it, its length. */
   function cutRows(design) {
-    return order(design).map((e) => ({ role: e.role, name: roleName(e.role), from: Math.hypot(e.x, e.y), L: e.L, d: e.d, material: e.material,
+    return order(design).map((e) => ({ role: e.role, name: roleName(e.role), from: Math.hypot(e.x, e.y), L: e.L, d: e.d, material: e.material === "aluminium" ? "aluminum" : e.material,
       along: e.role[0] === "A" ? "arm A" : e.role[0] === "B" ? "arm B" : e.role === "centre" ? "behind the corner" : e.role === "yellow" ? "ahead of the corner" : "at the corner" }));
   }
   /** The rods as the cutting guide and the hub's gauge want them: one of each pair (both arms' rods are the same), named as on a Yagi. */
@@ -143,7 +143,7 @@
     const named = (e, name, x) => ({ type: e.type, x, L: e.L, d: e.d, name });
     return { gap: design.gap, elements: [...(c ? [named(c, "Reflector", -1)] : []), named(dr, "DE", 0), ...[1, 2, 3].map((i) => named(by("A" + i), "D" + i, i)), ...(y ? [named(y, "CD", 4)] : [])] };
   }
-  const roleName = (r) => ({ driven: "Driven element", centre: "Reflector", yellow: "Centre director" }[r] || `Director ${r}`);
+  const roleName = (r) => ({ driven: "Driven element", centre: "Reflector", yellow: "Center director" }[r] || `Director ${r}`);
 
   YS.twobeam = { F_REF, ANGLES, ARM, MAST, PIN, VERSIONS, PRESETS, isTwoBeam, rodsFor, bestVersion, make, mastAt, toSolver, beams, cutRows, guideOf, order, roleName, angleOf };
 })(typeof self !== "undefined" ? self : globalThis);

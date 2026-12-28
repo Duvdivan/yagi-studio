@@ -54,7 +54,7 @@ class UsbSerial(
         val found = manager.deviceList.values.firstOrNull { it.vendorId == NANOVNA_VENDOR && it.productId == NANOVNA_PRODUCT }
             ?: manager.deviceList.values.firstOrNull { dataInterface(it) != null }
         if (found == null) {
-            done("No NanoVNA found. Plug it in through a USB OTG adapter, switch it on and try again.")
+            done("No NanoVNA found. Plug it in with a USB-C cable or through a USB OTG adapter, switch it on and try again.")
             return
         }
         if (manager.hasPermission(found)) {

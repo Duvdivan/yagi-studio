@@ -26,7 +26,6 @@ function unzip(bin) {
   await p.waitForFunction(() => YS.app.S.rows && YS.app.S.rows.length);
   await p.evaluate(() => YS.app.go("print")); await p.waitForTimeout(600);
   await p.selectOption("#p-mount", "grip"); await p.waitForTimeout(200);
-  await p.click("#p-run");
   await p.waitForFunction(() => /Done in|didn't work/.test(document.querySelector("#p-status").textContent), null, { timeout: 120000 });
   const parts = await p.$$eval("#p-files [data-show]", (bs) => bs.length);
   ok("the files are made, with a STEP button beside the others", parts > 0 && !!(await p.$("#p-step")));

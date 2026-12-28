@@ -25,68 +25,63 @@
 
   /** A Moxon made again from its form's preset, keeping the network, the mast and the name's frequency. */
   function remake(change) {
-    const d = S.design, o = Object.assign({ form: d.moxon.form, f0: d.f0, band: d.band, radio: d.radio, mastD: d.mast.on ? d.mast.d : 0 }, change);
+    const d = S.design, as = { form: d.moxon.form, f0: d.f0, band: d.band, radio: d.radio, mastD: d.mast.on ? d.mast.d : 0 }, o = Object.assign({}, as, change);
     const made = YS.makeDesign(MX().make(o));
-    made.tune = d.tune;
-    A.loadDesign(made, true);
+    A.remade(made, d, MX().make(as).name);
   }
 
   /** One size changed by hand: the elements follow it, keeping their ids. */
-  function setSize(k, v) {
+  function setSize(k, v, commit) {
     const d = S.design, m = d.moxon;
     m[k] = Math.round(v * 100) / 100;
     const els = MX().elementsOf(m, m.form);
-    for (const e of d.elements) { const n = els.find((q) => q.role === e.role); e.x = n.x; e.L = n.L; }
+    for (const e of d.elements) { const n = els.find((q) => q.role === e.role); e.x = n.x; e.L = n.L; delete e.A; }
     if (d.mast.on) d.mast.behind = MX().mastAt(d);
-    A.commit(); A.designChanged(true);
+    if (commit) A.commit();
+    A.designChanged(true);
   }
   const tuned = () => { const d = S.design, p = MX().PRESETS[d.moxon.form], k = MX().F_REF / d.f0; return { A: p.A * k, B: p.B * k, C: p.C * k, D: p.D * k }; };
 
   /* The two C shapes from the side, the reflector on the left, forward to the right, with A, B, C and D marked. */
   function drawSide(svg) {
-    const d = S.design, m = d.moxon, T = YS.tokens(), els = d.elements.slice().sort((a, b) => a.x - b.x);
-    const mastX = d.mast.on ? els[0].x - d.mast.behind : null, pad = 34;
-    const x0 = Math.min(els[0].x, mastX == null ? Infinity : mastX - d.mast.d / 2) - pad, x1 = els[1].x + pad, y0 = -m.A / 2 - pad, y1 = m.A / 2 + pad;
-    svg.setAttribute("viewBox", `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
-    let out = "";
-    // the boom, through both rods' middles, and the mast behind
-    out += `<rect x="${els[0].x - 12}" y="-8" width="${els[1].x - els[0].x + 24}" height="16" rx="2" fill="${T.axis}" opacity="0.5"/>`;
-    // the mast's top is 100 mm above the boom (moxon.js MAST.top), past the view's top, and it runs on down past its bottom
-    if (mastX != null) out += `<rect x="${mastX - d.mast.d / 2}" y="${y0}" width="${d.mast.d}" height="${y1 - y0}" fill="${T.pin}" opacity="0.5"><title>${fmt(d.mast.d, 1)} mm metal mast, ${fmt(d.mast.behind, 0)} mm behind the reflector</title></rect>`
-      + `<rect x="${mastX - 6}" y="-8" width="${els[0].x - mastX - 6}" height="16" fill="${T.axis}" opacity="0.35"/>`;
-    els.forEach((e) => {
-      const at = MX().pointAt(d, e), half = e.L / 2, pts = [];
-      for (let i = 0; i <= 160; i++) { const p = at(-half + e.L * i / 160); pts.push(`${p.x.toFixed(2)},${(-p.z).toFixed(2)}`); }
-      out += `<polyline points="${pts.join(" ")}" fill="none" stroke="${e.type === "driven" ? T.s2 : T.s1}" stroke-width="${Math.max(e.d, 1.6)}" stroke-linecap="round" stroke-linejoin="round"><title>${esc(e.name)}: ${fmt(e.L, 1)} mm of ${e.d} mm ${e.material}</title></polyline>`;
+    const d = S.design, m = d.moxon, els = d.elements.slice().sort((a, b) => a.x - b.x), rx = els[0].x, dx = els[1].x, top = -m.A / 2;
+    const mastX = d.mast.on ? rx - d.mast.behind : null;
+    YS.drawPlan(svg, [mastX == null ? rx - 12 : mastX - d.mast.d / 2, top, dx, m.A / 2], [mastX == null ? 40 : 14, 56, 62, 22], ({ k, T, view, text, dim, forward }) => {
+      let out = "";
+      // the mast's top is 100 mm above the boom (moxon.js MAST.top), past the view's top, and it runs on down past its bottom
+      if (mastX != null) out += `<rect x="${mastX - d.mast.d / 2}" y="${view[1]}" width="${d.mast.d}" height="${view[3] - view[1]}" fill="${T.pin}" opacity="0.5"><title>${fmt(d.mast.d, 1)} mm metal mast, ${fmt(d.mast.behind, 0)} mm behind the reflector</title></rect>`
+        + `<rect x="${mastX - 6}" y="-8" width="${rx - mastX - 6}" height="16" fill="${T.axis}" opacity="0.35"/>`;
+      // the boom, through both rods' middles
+      out += `<rect x="${rx - 12}" y="-8" width="${dx - rx + 24}" height="16" rx="2" fill="${T.axis}" opacity="0.5"/>`;
+      els.forEach((e) => {
+        const at = MX().pointAt(d, e), half = e.L / 2, pts = [];
+        for (let i = 0; i <= 160; i++) { const p = at(-half + e.L * i / 160); pts.push(`${p.x.toFixed(2)},${(-p.z).toFixed(2)}`); }
+        out += `<polyline points="${pts.join(" ")}" fill="none" stroke="${e.type === "driven" ? T.s2 : T.s1}" stroke-width="${Math.max(e.d, 2.5 * k)}" stroke-linecap="round" stroke-linejoin="round"><title>${esc(e.name)}: ${fmt(e.L, 1)} mm of ${e.d} mm ${e.material}</title></polyline>`;
+      });
+      // the feed gap in the driven element
+      out += `<rect x="${dx - 3}" y="${-d.gap / 2}" width="6" height="${d.gap}" fill="${T.panel}"/>`;
+      // the tails' labels pushed apart, D's to the left and B's to the right, as the gap between them is narrow
+      out += dim(rx, top - 14 * k, rx + m.D, top - 14 * k) + text(`D ${fmt(m.D, 1)}`, rx + m.D, top - 22 * k, { at: "end" });
+      out += dim(dx - m.B, top - 14 * k, dx, top - 14 * k) + text(`B ${fmt(m.B, 1)}`, dx - m.B, top - 22 * k, { at: "start" });
+      out += dim(rx + m.D, top + 14 * k, dx - m.B, top + 14 * k) + text(`C ${fmt(m.C, 1)}`, (rx + m.D + dx - m.B) / 2, top + 32 * k);
+      out += dim(dx + 18 * k, top, dx + 18 * k, m.A / 2) + text(`A ${fmt(m.A, 1)}`, dx + 27 * k, 0, { turn: 90 });
+      return out + forward();
     });
-    // the feed gap in the driven element
-    out += `<rect x="${els[1].x - 3}" y="${-d.gap / 2}" width="6" height="${d.gap}" fill="${T.panel || "#fff"}"/>`;
-    const lab = (txt, x, y, anchor) => `<text x="${x}" y="${y}" font-size="9" fill="${T.ink2}" font-family="${T.sans}" text-anchor="${anchor || "middle"}">${txt}</text>`;
-    const dim = (xa, ya, xb, yb) => `<line x1="${xa}" y1="${ya}" x2="${xb}" y2="${yb}" stroke="${T.ink2}" stroke-width="0.6" marker-start="url(#mx-ar)" marker-end="url(#mx-ar)"/>`;
-    const top = -m.A / 2, rx = els[0].x, dx = els[1].x;
-    out = `<defs><marker id="mx-ar" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L6,3 L0,6 z" fill="${T.ink2}"/></marker></defs>` + out;
-    // the tails' labels pushed apart, D's to the left and B's to the right, as the gap between them is narrow
-    out += dim(rx, top - 12, rx + m.D, top - 12) + lab(`D ${fmt(m.D, 1)}`, rx + m.D - 1, top - 16, "end");
-    out += dim(dx - m.B, top - 12, dx, top - 12) + lab(`B ${fmt(m.B, 1)}`, dx - m.B + 1, top - 16, "start");
-    out += dim(rx + m.D, top + 10, dx - m.B, top + 10) + lab(`C ${fmt(m.C, 1)}`, (rx + m.D + dx - m.B) / 2, top + 22);
-    out += dim(dx + 14, -m.A / 2, dx + 14, m.A / 2) + `<text x="${dx + 20}" y="0" font-size="9" fill="${T.ink2}" font-family="${T.sans}" transform="rotate(90 ${dx + 20} 0)" text-anchor="middle">A ${fmt(m.A, 1)}</text>`;
-    out += lab("forward →", (rx + dx) / 2, m.A / 2 + 20);
-    svg.innerHTML = out;
     return `${fmt(m.A, 0)} × ${fmt(m.B + m.C + m.D, 0)} mm${d.mast.on ? ` · mast ${fmt(d.mast.behind, 0)} mm behind the reflector` : ""}`;
   }
 
   function cutText() {
     const d = S.design, m = d.moxon, rows = MX().cutRows(d), rf = rows.find((r) => r.role === "reflector"), dr = rows.find((r) => r.role === "driven");
-    return [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `${MX().FORMS[m.form].name}, ${fmt(d.f0, 3)} MHz. Sizes on the centrelines: A ${m.A}, B ${m.B}, C ${m.C}, D ${m.D} mm; corners bent round ${m.r} mm.`, "",
+    return [`${d.name}: cut list. EXPERIMENTAL: NOT BUILT OR SWEPT.`, `${MX().FORMS[m.form].name}, ${fmt(d.f0, 3)} MHz. Sizes on the centerlines: A ${m.A}, B ${m.B}, C ${m.C}, D ${m.D} mm; corners bent round ${m.r} mm.`, "",
       `Reflector       1 x ${rf.L.toFixed(1)} mm, ${rf.d} mm ${rf.material}. Bends start ${rf.bendAt.toFixed(1)} mm each side of its middle; tails ${rf.straight.toFixed(1)} mm straight past the bend.`,
       `Driven element  2 x ${((dr.L - d.gap) / 2).toFixed(1)} mm, ${dr.d} mm ${dr.material}, a ${d.gap} mm gap between. Bends start ${(dr.bendAt - d.gap / 2).toFixed(1)} mm from each half's inner end; tails ${dr.straight.toFixed(1)} mm straight past the bend.`,
       `Bend each to 90 degrees round a former ${(2 * rf.inner).toFixed(1)} mm across. Tips ${m.C} mm apart.`, "",
       "Feed: coax across the driven element's gap, with a ferrite choke just below. No match."].join("\n");
   }
 
-  const MOUNTS = [["mast", "Mast clamp (the DuvYagi's)"], ["pod", "Node pod on the tail"], ["pole", "Painter pole"], ["grip", "Hand grip"], ["tripod", "Camera tripod"], ["none", "None"]];
+  const MOUNTS = [["mast", "Mast or pole clamp"], ["pod", "Node pod (a sealed housing for the node)"], ["pole", "Painter pole"], ["grip", "Hand grip"], ["tripod", "Camera tripod"], ["none", "No mount"]];
   A.kindScreens(V, {
-    p: "mx", title: "Moxon rectangle", noun: "a Moxon", block: "moxon",
+    p: "mx", ripples: true, title: "Moxon rectangle", block: "moxon",
     controls: () => `<span class="label-h">Made of</span><div class="seg" id="mx-form" role="group" aria-label="What the elements are made of">${Object.keys(MX().FORMS).map((k) => `<button data-f="${k}">${esc(MX().FORMS[k].name)}</button>`).join("")}</div>
       <label class="row">Mast <select id="mx-mast">${A.MAST_CHOICES.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></label>`,
     bind() {
@@ -109,39 +104,42 @@
         + (m.scaledFrom ? ` This one is scaled to ${fmt(d.f0, 3)} MHz from those sizes, which is close but not tuned.` : "");
     },
     plan: { id: "side", title: "From the side", aria: "The antenna from the side, its sizes marked", draw: drawSide },
-    sizes: { note: "On the rods' centrelines, mm. Change one to see what a build error does.",
+    sizes: { note: "On the rods' centerlines, mm. Change one to see what a build error does.",
       list: SIZES.map(([k, n]) => [k, `${k}: ${n}`, { min: k === "C" ? 1 : 2, max: 400 }]),
       get: (k) => S.design.moxon[k], set: setSize, reset: () => remake({}),
       off: () => { const t = tuned(), m = S.design.moxon; return SIZES.some(([k]) => Math.abs(m[k] - t[k]) > 0.01); } },
     rods: () => { const d = S.design; return "<thead><tr><th>Element</th><th>Cut</th><th>Straight from the middle</th><th>Bend</th><th>Tails past the bend</th><th>Rod</th></tr></thead><tbody>" +
       MX().cutRows(d).map((r) => `<tr><td>${esc(r.name)}</td><td><b>${fmt(r.L, 1)} mm</b>${r.role === "driven" ? `<br><span class="note">two halves of ${fmt((r.L - d.gap) / 2, 1)}</span>` : ""}</td><td>${fmt(r.bendAt, 1)} mm each way</td><td>90°, ${fmt(d.moxon.r, 0)} mm radius</td><td>${fmt(r.straight, 1)} mm</td><td>${fmt(r.d, r.d > 3 ? 3 : 2)} mm ${r.material}</td></tr>`).join("") + "</tbody>"; },
-    feed: () => { const d = S.design; return `The driven element is cut in two at its middle, with a ${fmt(d.gap, 0)} mm gap, and the coax is soldered across it: centre to one half, braid to the other, with a ferrite choke on the coax just below. The reflector is one piece. Tips ${fmt(d.moxon.C, 1)} mm apart, the gauge sets them.`; },
+    feed: () => { const d = S.design; return `The driven element is cut in two at its middle, with a ${fmt(d.gap, 0)} mm gap, and the coax is soldered across it: center to one half, braid to the other, with a ferrite choke on the coax just below. The reflector is one piece. The gauge sets the tips ${fmt(d.moxon.C, 1)} mm apart.`; },
     patternNote: "Forward at 0°, the reflector's side at 180°.",
-    notYet: "Its rods are bent, and this tab is written around straight ones. The Design tab shows how the antenna does, and its sizes take what you measure: put in the gap and the tails as built to see what they do. To tune one: sweep it with the NanoVNA at the connector. If the valley is low in frequency, trim the reflector's and the driven element's tails a little at a time (0.5 mm each); if it's high, the tails were cut short. Widening the gap raises the valley and narrows the match; closing it does the opposite.",
     cut: { title: "Cut list and bending", text: cutText, html() {
       const d = S.design, m = d.moxon, rows = MX().cutRows(d), rod = m.form === "rod";
       const dr = rows.find((r) => r.role === "driven"), rf = rows.find((r) => r.role === "reflector");
-      return `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm and bend round the jig.</span></div>
-        <table class="tbl"><thead><tr><th>Cut</th><th>Length</th><th>Of</th><th>For</th></tr></thead><tbody>
-          <tr><td>1 ×</td><td><b>${fmt(rf.L, 1)} mm</b></td><td>${fmt(rf.d, 3)} mm ${rf.material}${rod ? "" : " (1.5 mm² cable, stripped)"}</td><td>Reflector</td></tr>
-          <tr><td>2 ×</td><td><b>${fmt((dr.L - d.gap) / 2, 1)} mm</b></td><td>${fmt(dr.d, 3)} mm ${dr.material}${rod ? "" : " (1.5 mm² cable, stripped)"}</td><td>Driven element, its two halves (${fmt(dr.L, 1)} mm with the ${fmt(d.gap, 0)} mm gap)</td></tr>
+      return `<div class="row"><span class="exp-badge">Experimental: untested</span><span class="note">Not built or swept yet. Cut to ±0.3 mm${rod ? " and bend on the printed jig" : ""}.</span></div>
+        <table class="tbl cuts"><thead><tr><th>Cut</th><th>Length</th><th>Of</th><th>For</th></tr></thead><tbody>
+          <tr><td>1 ×</td><td><b>${fmt(rf.L, 1)} mm</b></td><td>${+rf.d.toFixed(3)} mm ${rf.material}${rod ? "" : " (1.5 mm² cable, stripped)"}</td><td>Reflector</td></tr>
+          <tr><td>2 ×</td><td><b>${fmt((dr.L - d.gap) / 2, 1)} mm</b></td><td>${+dr.d.toFixed(3)} mm ${dr.material}${rod ? "" : " (1.5 mm² cable, stripped)"}</td><td>Driven element, its two halves (${fmt(dr.L, 1)} mm with the ${fmt(d.gap, 0)} mm gap)</td></tr>
         </tbody></table>
-        <p><b>Mark.</b> The reflector at its middle, and ${fmt(rf.bendAt, 1)} mm each side of it: that's where each bend starts. Each driven half ${fmt(rf.bendAt - d.gap / 2, 1)} mm from its inner end. Both elements bend at the same places, as they're the same width.</p>
-        <p><b>Bend.</b> Each mark to 90°, round a former ${fmt(2 * rf.inner, 1)} mm across (the jig's posts), so the bend's centreline radius is ${fmt(m.r, 0)} mm. Both ends of one element turn the same way, into a C. ${rod ? "Brass bends cleanly; go slowly and keep it flat on the jig, so both tails lie in one plane." : "Strip the cable's insulation first; solid copper takes the bend by hand round the jig's posts."}</p>
-        <p><b>Check.</b> Past each bend the tail runs straight for ${fmt(rf.straight, 1)} mm on the reflector and ${fmt(dr.straight, 1)} mm on the driven element: measured along the tail from the back of the upright (its outside) to the tip, ${fmt(m.D + rf.d / 2, 1)} and ${fmt(m.B + dr.d / 2, 1)} mm. Corner to corner the width is ${fmt(m.A, 1)} mm on the centrelines, ${fmt(m.A + rf.d, 1)} over the outsides.</p>
-        <p><b>Fit.</b> ${rod ? `Push each element's middle through its hole in the boom, the reflector at the back, the driven element's halves into the window with the gap in its middle. Set the tips ${fmt(m.C, 1)} mm apart with the printed gauge, top and bottom, and take the gauge out${d.moxonClip ? "; or clip them with the printed clips, which hold the gap but lower the frequency a little (trim the tails)" : ""}.` : `Press the wire into the frame's groove, the reflector's at the back; the driven element's halves meet at the frame's feed, ${fmt(d.gap, 0)} mm apart. The groove sets the gap, ${fmt(m.C, 1)} mm. The frame's plastic lies along the wire and lowers its frequency by an amount the model leaves out: cut the tails 1 mm long and trim them on the VNA.`}</p>
-        <p><b>Feed.</b> Solder the coax across the driven element's gap, centre conductor to one half and braid to the other, with the shortest leads you can. A Moxon is balanced and coax isn't: a ferrite choke on the coax just below the feed (a few clip-on 31-mix ferrites) keeps current off the outside of the braid. No match: it's close to 50 ohm.</p>
-        <p class="note">Tuning: sweep it with the NanoVNA at the connector. Low in frequency: trim each tail of both elements 0.5 mm at a time. High: they were cut short. The Design tab's sizes take what you measure, to see what a slip in the gap or a tail does.</p>`;
+        ${rod ? `<p><b>Bend and fit,</b> with the jig from the 3D print tab, in this order:</p>
+        <ol class="steps">${YS.MOXON_PARTS.bendSteps(d).map((t) => `<li>${esc(t)}</li>`).join("")}</ol>
+        <p>${esc(YS.MOXON_PARTS.BRASS_TIP)}</p>
+        <p><b>Without the jig,</b> mark where each bend starts: ${fmt(rf.bendAt, 1)} mm each side of the reflector's middle, and ${fmt(rf.bendAt - d.gap / 2, 1)} mm from each driven half's inner end. Bend them round something ${fmt(2 * rf.inner, 1)} mm across, for a radius of ${fmt(m.r, 0)} mm on the centerline.</p>`
+        : `<p><b>Mark.</b> Strip the cable's insulation. Mark the reflector at its middle, and ${fmt(rf.bendAt, 1)} mm each side of it: that's where each bend starts. Each driven half ${fmt(rf.bendAt - d.gap / 2, 1)} mm from its inner end. Both elements bend at the same places, as they're the same width.</p>
+        <p><b>Bend.</b> Thread each wire through the boom first, then bend it by hand at the frame's corners, into the groove, which gives the corner its ${fmt(m.r, 0)} mm radius. Both ends of one element turn the same way, into a C.</p>`}
+        <p><b>Check.</b> Past each bend the tail runs straight for ${fmt(rf.straight, 1)} mm on the reflector and ${fmt(dr.straight, 1)} mm on the driven element: measured along the tail from the back of the upright (its outside) to the tip, ${fmt(m.D + rf.d / 2, 1)} and ${fmt(m.B + dr.d / 2, 1)} mm. Corner to corner the width is ${fmt(m.A, 1)} mm on the centerlines, ${fmt(m.A + rf.d, 1)} over the outsides.</p>
+        <p><b>${rod ? "Set the tips" : "Fit"}.</b> ${rod ? `Set the tips ${fmt(m.C, 1)} mm apart with the printed gauge, top and bottom, and take the gauge out${d.moxonClip ? "; or clip them with the printed clips, which hold the gap but lower the frequency a little (trim the tails)" : ""}.` : `Press the wire into the frame's groove, the reflector's at the back; the driven element's halves meet at the frame's feed, ${fmt(d.gap, 0)} mm apart. The groove sets the gap, ${fmt(m.C, 1)} mm. The frame's plastic lies along the wire and lowers its frequency by an amount the model leaves out: cut the tails 1 mm long and trim them on the VNA.`}</p>
+        <p><b>Feed.</b> Solder the coax across the driven element's gap, center conductor to one half and braid to the other, with the shortest leads you can. A Moxon is balanced and coax isn't: a ferrite choke on the coax just below the feed (a clip-on one rated for UHF) keeps current off the outside of the braid. No match: it's close to 50 ohm.</p>
+        <p class="note">Tuning: sweep it with the NanoVNA at the connector. Low in frequency: trim each tail of both elements 0.5 mm at a time. High: they were cut short. The Tune tab works out which tips to trim, and by how much, from your sweep.</p>`;
     } },
-    print: { mounts: MOUNTS, first: "Not printed yet. Print the jig and the gauge first and check them against your rod.",
+    print: { mounts: MOUNTS, first: "The 1/8 in rod version's boom has been printed in ASA and came out well, with an 8 mm outer brim. Print the jig and the gauge first and check them against your rod. The jig has one post: an older one with two won't do, as a reflector bent on it can't go into the boom.",
       extra: '<label class="check" id="mx-p-clip-wrap"><input type="checkbox" id="mx-p-clip"> <span>Clips that hold each pair of tips at the gap (their plastic at the tips lowers the frequency a little: trim the tails)</span></label>',
       bindExtra(changed) { $("#mx-p-clip").onchange = (e) => { S.design.moxonClip = e.target.checked; A.commit(); changed(); }; },
       syncExtra() { const rod = S.design.moxon.form === "rod"; $("#mx-p-clip").checked = !!S.design.moxonClip; $("#mx-p-clip-wrap").hidden = !rod; },
       what() {
         const rod = S.design.moxon.form === "rod";
         return rod
-        ? "The boom holds both elements' middles, as a Yagi's does: the reflector's hole at the back, the driven element's halves in the solder window, and the same tail as every Yagi Studio boom, so the same mounts fit. The jig bends both elements: two posts the bend's size, the width apart. The gauge sets the tips' gap."
-        : "The frame is a flat plate with a groove that holds the wire's whole shape, and the same tail as every Yagi Studio boom, so the same mounts fit. The jig bends the wire's corners before it goes in.";
+        ? "The boom holds both elements' middles, as a Yagi's does: the reflector's hole at the back, the driven element's halves in the solder window, and the same tail as every Yagi Studio boom, so the same mounts fit. The jig bends one corner at a time, as the reflector goes into the boom with one end still straight. The gauge sets the tips' gap."
+        : "The frame is a flat plate with a groove that holds the wire's whole shape, and the same tail as every Yagi Studio boom, so the same mounts fit. The wire goes through the boom straight, and is bent into the groove by hand.";
       },
       options: () => ({ clip: !!S.design.moxonClip }),
       build: (wasm, design, opts) => YS.MOXON_PARTS.build(wasm, design, opts),

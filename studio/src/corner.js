@@ -31,11 +31,11 @@
   const ROD = { d: 3.175, material: "brass" };   // the reflector's rods: 1/8 in brass
   const VERTEX_IN = 16;                      // mm the vertex stands ahead of the arm's start, the mount's socket's mouth behind it (corner-parts.js)
   const SIZES = {
-    big: { name: "One wavelength sides", side: 330, rodLen: 300, sp: 25, angle: 90, what: "330 mm sides, its rods 300 mm tall: about 470 mm across the front when open." },
+    big: { name: "One wavelength sides", side: 330, rodLen: 300, sp: 25, angle: 90, what: "330 mm sides, its rods 300 mm tall: about 470 mm across the front." },
     small: { name: "0.7 wavelength sides", side: 230, rodLen: 250, sp: 25, angle: 90, what: "230 mm sides, its rods 250 mm tall: about 330 mm across the front, about a dB less gain." },
   };
   /* The dipole's length Ld and distance S from the vertex, mm, its rod's size dd, and what they give (written by tests/corner_presets.js). */
-  const PRESETS = /*PRESETS*/{"big":{"Ld":138.1,"S":103.65,"dd":3.175,"gain":10.25,"fb":40.1,"swrBand":1.14,"swr15":[895,927],"noMast":{"gain":10.24,"fb":38.3,"swrBand":1.14},"worstGain":10.24,"worstSwr":1.22},"small":{"Ld":137.56,"S":106.05,"dd":3.175,"gain":9.19,"fb":40.9,"swrBand":1.14,"swr15":[895,927],"noMast":{"gain":9.17,"fb":36.5,"swrBand":1.14},"worstGain":9.17,"worstSwr":1.23}}/*END*/;
+  const PRESETS = /*PRESETS*/{"big":{"Ld":138.1,"S":103.65,"dd":3.175,"gain":10.24,"fb":40.3,"swrBand":1.14,"swr15":[895,927],"noMast":{"gain":10.23,"fb":38.4,"swrBand":1.14},"worstGain":10.23,"worstSwr":1.22},"small":{"Ld":137.56,"S":106.05,"dd":3.175,"gain":9.18,"fb":41,"swrBand":1.14,"swr15":[895,927],"noMast":{"gain":9.17,"fb":36.6,"swrBand":1.14},"worstGain":9.17,"worstSwr":1.23}}/*END*/;
 
   const isCorner = (d) => !!d && d.kind === "corner";
 
@@ -83,7 +83,7 @@
     const elements = [{ x: e.x, y: 0, L: e.L, d: e.d, material: e.material || "brass", crook: up }]
       .concat(rodsOf(c).map((r) => ({ x: r.x, y: r.y, L: c.rodLen, d: ROD.d, material: ROD.material, crook: up })));
     const s = { f0: design.f0, feed: 0, gap: design.gap, z0: design.z0, material: design.material, elements,
-      feedWire: 0, coil: 0, hairpin: null, seriesC: 0, seriesStub: null, boomFace: 0 };
+      feedWire: 0, coil: 0, hairpin: design.hairpin || null, seriesC: design.seriesC || 0, seriesStub: null, boomFace: 0 };
     if (design.mast && design.mast.on && design.mast.d > 0) {
       const len = design.mast.length || MAST.length;
       s.extra = [{ x: -design.mast.behind, y: 0, L: len, d: design.mast.d, material: "steel", crook: { shift: MAST.top - len / 2 } }];

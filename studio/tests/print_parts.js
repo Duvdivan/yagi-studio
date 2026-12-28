@@ -296,7 +296,7 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     truth("every part's STL is closed, each edge shared by two triangles (no films in the coax tunnel)", open.every(([, n]) => n === 0), open.filter(([, n]) => n).map(([id, n]) => `${id}: ${n}`).join(", ") || "all closed");
   }
   const notes = YS.partsNotes(duv, full);
-  truth("the notes warn off carbon fiber, and give the soldering order and the screws", /Not carbon fiber/.test(notes) && /heat sink/.test(notes) && /neutral cure silicone/.test(notes) && /M3 x 8 screws/.test(notes) && /stays in the boom/.test(notes));
+  truth("the notes warn off carbon fiber, and give the soldering order and the screws", /Not carbon fiber/.test(notes) && /heat sink/.test(notes) && /neutral cure silicone/.test(notes) && /6 M3 x 8 and 1 M3 x 1[02] \(D3, [^)]*\) screws, steel or stainless, to hold the rods/.test(notes) && /stays in the boom/.test(notes));
   // to look at in a slicer, outside the repository
   const out = path.join(require("os").tmpdir(), "duvyagi-parts");
   fs.mkdirSync(out, { recursive: true });
@@ -342,7 +342,7 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
   })());
   const seen = new Map(); YS.meshToStl(ps.mesh, "s").split("\n").filter((l) => l.startsWith("  vertex")).forEach((l, i, all) => { if (i % 3 === 0) { const c = all.slice(i, i + 3); [[0, 1], [1, 2], [2, 0]].forEach(([a, b]) => { const k = [c[a], c[b]].sort().join("|"); seen.set(k, (seen.get(k) || 0) + 1); }); } });
   truth("its STL is closed, with every edge shared by two faces", [...seen.values()].every((n) => n === 2), `${seen.size} edges`);
-  truth("two pieces, and the notes list their bolts", /4 M3 x 40/.test(YS.partsNotes(duv, pr)));
+  truth("two pieces, and the notes list their bolts, long enough for the arm (tests/parts_fit.js measures them)", /4 M3 x (6\d|7\d) bolts/.test(YS.partsNotes(duv, pr)), (YS.partsNotes(duv, pr).match(/4 M3 x \d+ bolts/) || [""])[0]);
 
   console.log("\n2d. The bulge that holds the pin's nut: it adds to the socket, takes nothing from its wall, and takes any thickness of nut");
   const side = 4.4 + 1.2 * Math.SQRT2 + 3.6 - 1.2;      // where its 45 degree side would meet the wall
@@ -359,7 +359,7 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     const yw = mount === "grip" ? face : w2;
     truth(`${mount}: its outside edges are rounded`, !hit(MOUTH - 8, yw - 0.3, face - 0.3) && hit(MOUTH - 8, yw - 1.5, face - 1.5));
   }
-  truth("the bolts listed still reach through a nut in the recess", /M3 x 30[^"]*recess/.test(JSON.stringify(YS.PARTS.MOUNTS.tripod.hardware)) && /M3 x 40[^"]*recess/.test(JSON.stringify(YS.PARTS.MOUNTS.grip.hardware)) && 26.4 + 2.4 <= 30 && 30 + 2.4 <= 40);
+  for (const mount of ["tripod", "grip"]) truth(`${mount}: the pin's listed with its recess (tests/parts_fit.js measures it)`, /M3 x \d+ bolt and nut, to pin the boom\. The nut sits in the recess/.test(YS.partsNotes(duv, YS.buildParts(wasm, duv, { mount, bed: BED, coupon: false }))));
 
   console.log("\n2e. Nothing flat hangs in the air as printed, but the tops of round holes");
   const flatArea = (mesh) => mesh.t.reduce((sum, [a, b, c]) => {
@@ -563,7 +563,9 @@ const BED = { x: 256, y: 256, z: 256, corner: true };
     const boomLong = YS.planParts(six, { bed: 2000 }).boom, side = Math.ceil((boomLong + 16 + 32) / Math.SQRT2) + 2;
     const c = YS.planParts(six, { bed: { x: side, y: side, z: 256, corner: true } }), s2 = YS.planParts(six, { bed: { x: side, y: side, z: 256 } });
     truth("and can save a joint", c.sections.length === 1 && c.sections[0].place.how === "corner" && s2.sections.length === 2, `a ${boomLong} mm boom on a ${side} mm bed, at ${c.sections[0].place.angle} degrees`);
-    truth("the page is told when it would help", s2.cornerPieces === 1);
+    truth("the page is told when it would help, and what lying straight would take", s2.cornerPieces === 1 && c.straightPieces === 2 && s2.straightPieces === 2, `${s2.cornerPieces} corner to corner, ${c.straightPieces} straight`);
+    const ten = YS.planParts(YS.PRESETS.duvyagi(), { bed: { x: 256, y: 256, z: 256, corner: true }, mount: "mast", screws: true });
+    truth("the 10 dBd on a 256 mm bed: two pieces corner to corner, as the tested ones, three straight", ten.sections.length === 2 && ten.straightPieces === 3, `${ten.sections.length} and ${ten.straightPieces}`);
     try { YS.planParts(six, { bed: { x: 256, y: 256, z: 15 } }); truth("a printer too low for the boom is refused", false); } catch (e) { truth("a printer too low for the boom is refused", /tall/.test(e.message), e.message); }
     const low = YS.buildParts(wasm, six, { bed: { x: 256, y: 256, z: 60 }, mount: "pole" });
     const tall = low.parts.filter((p) => !p.place.fits);

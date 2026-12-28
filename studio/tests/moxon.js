@@ -172,16 +172,50 @@ for (const form of Object.keys(MX.FORMS)) {
       truth("wire: its mouth is narrower than the wire, so it snaps in", mouth === n, `${mouth} of ${n}`);
       S.delete();
     } else {
-      // the jig, in its own frame: the rod's centreline at v = 0 along the wall, round each post, along each rail
-      const J = solidOf(P.parts.find((p) => p.id === "bending_jig")), Pz = YS.MOXON_PARTS.JIG.plate + rod / 2, a = m.A / 2, r = m.r;
-      const path = [];
-      for (let u = -(a - r); u <= a - r; u += 2) path.push([u, 0, [0, -1]]);
-      for (const sg of [-1, 1]) for (let i = 0; i <= 12; i++) { const t = i / 12 * Math.PI / 2; path.push([sg * (a - r + r * Math.sin(t)), r - r * Math.cos(t), [sg * Math.sin(t), -Math.cos(t)]]); }
-      for (const sg of [-1, 1]) for (let v = r + 1; v <= m.B; v += 2) path.push([sg * a, v, [sg, 0]]);
-      const clear = path.filter(([u, v]) => !hits(J, [u, v, Pz], 0.3) && !hits(J, [u, v, Pz + rod / 2 - 0.3], 0.3)).length;
-      truth("rod: the bent rod lies in the jig without cutting into it", clear === path.length, `${clear} of ${path.length} points clear`);
-      const touch = (u, v, du, dv) => hits(J, [u + du * (rod / 2 + 0.5), v + dv * (rod / 2 + 0.5), Pz], 0.3);
-      truth("rod: it rests on the wall, both posts and both rails", touch(0, 0, 0, -1) && touch(-(a - r), 0, 0, 1) && touch(a - r, 0, 0, 1) && touch(-a, m.B, -1, 0) && touch(a, m.B, 1, 0) && !touch(0, 0, 0, 1));
+      // the jig, in its own frame (u along the rod from its middle, v the way its tail turns), the rod bent through every angle on it
+      const MP = YS.MOXON_PARTS, half = MP.boomHalfOf(P.plan), S = MP.jigSizes(d, half), J = solidOf(P.parts.find((p) => p.id === "bending_jig")), z = S.plate + rod / 2, a = m.A / 2, r = m.r;
+      const tube = (pts) => {
+        const c = [];
+        pts.slice(1).forEach((q, i) => {
+          const p = pts[i], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          c.push(Manifold.cylinder(L, rod / 2 - 0.02, rod / 2 - 0.02, 24).rotate([0, 90, 0]).rotate([0, 0, Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI]).translate([p[0], p[1], z]));
+        });
+        return Manifold.union(c);
+      };
+      /* one end of an element, its tail t long, bent through deg so far: the rod's end moves as it wraps round the post */
+      const end = (sg, deg, t) => {
+        const A = deg * Math.PI / 180, pts = [], left = t - r + r * (Math.PI / 2 - A);
+        for (let i = 0; i <= 16; i++) { const q = A * i / 16; pts.push([sg * (a - r + r * Math.sin(q)), r - r * Math.cos(q)]); }
+        const p = pts[pts.length - 1];
+        return pts.concat([[p[0] + sg * Math.cos(A) * left, p[1] + Math.sin(A) * left]]);
+      };
+      const into = (pts) => tube(pts).intersect(J).volume();
+      const reflector = (deg) => end(-1, 90, m.D).reverse().concat(end(1, deg, m.D)), drivenHalf = (deg) => [[d.gap / 2, 0]].concat(end(1, deg, m.B));
+      const angles = [0, 5, 15, 30, 45, 60, 75, 85, 90, 93];
+      const hit = angles.filter((q) => into(reflector(q)) > 0.05 || into(drivenHalf(q)) > 0.05);
+      truth("rod: each tail swings from straight to past square on the jig with nothing in its way", !hit.length, hit.length ? `stopped at ${hit.join(", ")} degrees` : `0 to ${angles[angles.length - 1]} degrees`);
+      truth("rod: and the rail stops it a few degrees past", into(reflector(97)) > 0.05 && into(drivenHalf(97)) > 0.05);
+      const touch = (u, v, du, dv) => hits(J, [u + du * (rod / 2 + 0.5), v + dv * (rod / 2 + 0.5), z], 0.3);
+      truth("rod: it lies against the wall at its back, the post inside the bend, and nothing at its front before the post",
+        touch(S.from + 1, 0, 0, -1) && touch(a - r - 1, 0, 0, -1) && touch(a - r, 0, 0, 1) && !touch((S.from + a - r) / 2, 0, 0, 1), `the wall ${S.wall.toFixed(1)} mm long`);
+      // the marks: where the straight end goes (half the element from its middle), and where the bent tip comes
+      const els2 = d.elements, open = (p) => !hits(J, p, 0.2), marks = S.marks.map(([name, t, at]) => {
+        const e = els2.find((q) => q.type === (name === "REF" ? "reflector" : "driven")), v = rod / 2 + 1, top = S.top - 0.2, u = a - r - 1;
+        return Math.abs(at - e.L / 2) < 0.06 && open([at, v, S.plate - 0.2]) && open([at, -v, S.plate - 0.2]) && !open([at + 0.8, v, S.plate - 0.2]) && !open([at - 0.8, v, S.plate - 0.2])
+          && open([u, t, top]) && !open([u, t + 0.8, top]) && !open([u, t - 0.8, top]);
+      });
+      truth("rod: its lines are half of each element from its middle, and its grooves at the tips", marks.every(Boolean), S.marks.map(([n, t, at]) => `${n} ${at.toFixed(2)}, tip ${t}`).join("; "));
+      // the second bend: the boom hangs on the reflector beside the jig, its x along v, its height along u
+      const x0 = P.plan.rods[0].x, slid = Math.min(0, S.from - MP.JIG.clear - half);
+      const B = solidOf(P.parts.find((p) => p.id === "boom")).translate([-x0, 0, 0]).transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, z, 1]).translate([slid, 0, 0]);
+      truth("rod: the boom on the reflector clears the jig and the table while its second end is bent", B.intersect(J).volume() < 1e-6 && B.boundingBox().min[2] > 0.3 && B.boundingBox().min[0] > -(a - r), `${B.boundingBox().min[2].toFixed(1)} mm over the table`);
+      truth("rod: a post for one M3 x 16: its head on top, its nut underneath", Math.abs(S.top - 16.4) < 0.01 && open([a - r, r, 8]) && open([a - r + 2.6, r, 1]) && !open([a - r + 2.6, r, 4]));
+      B.delete();
+      // and a Moxon too small for its boom is refused, not made with its bends inside it
+      const small = (f) => { try { MP.build(wasm, YS.makeDesign(MX.make({ form, f0: f })), { mount: "none", bed: BED }); return ""; } catch (e) { return e.message; } };
+      truth("rod: one too small for its boom is refused, in words", /too small for its printed boom/.test(small(2440)) && !small(1296), small(2440));
+      const on = YS.MOXON_PARTS.build(wasm, d, { mount: "none", bed: BED, lengths: true, screws: true, allowance: 4 }).plan.lengths.labels.map((l) => l.text).sort(), want = MX.cutRows(d).flatMap((q) => (q.role === "driven" ? Array(2).fill(((q.L - d.gap) / 2).toFixed(1)) : [q.L.toFixed(1)])).sort();
+      truth("rod: the lengths written on the boom are the cut list's, whatever trimming allowance a Yagi is given", on.join() === want.join(), `${on.join(", ")}; to cut ${want.join(", ")}`);
       const G = R.parts.find((p) => p.id === "gap_gauge");
       truth("rod: the gauge is the gap thick", Math.abs(G.size[2] - m.C) < 0.01, `${G.size[2].toFixed(2)} mm, C ${m.C}`);
       const K = solidOf(P.parts.find((p) => p.id === "tip_clip"));

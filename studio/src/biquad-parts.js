@@ -30,6 +30,7 @@
   const WIN = { x: 12, y: 15, roof: 0.5 };    // its window: along the arm, across (the standard window turned, so the standard cap fits), room above the upper holes
   const HOLE = 0.25;                          // the wire's holes over the wire, mm, before the print tab's own fit
   const BAR = { w: 8, play: 0.2, depth: 8, screw: 3.4, pilot: 2.6, upright: 12 };   // the spreader: its square, room in its socket, how deep the socket, the M3 screw's clearance and pilot; its height on an upright arm (above the tunnel)
+  const SADDLE = { gap: 0.4, wall: 2.9 };      // mm, on an upright arm: the posts' saddle to the spreader's bar, and its plastic ahead of its front bolt
   const CLIP = { out: 4, ahead: 4, half: 4, mouth: 0.85, play: 0.1 };      // a spreader's clip: how far it reaches past the tip and ahead of the wire's plane, half its height, its mouth's width (of the wire's), room round the wire
 
   const isFlat = (design) => design.biquad.feed === "flat";
@@ -43,24 +44,38 @@
     d.kind = "dipole";
     d.boomText = "";
     // the arm's raised marks keep off the posts' saddles and, on the flat feed, off the hull and head (mm from the feed)
-    const P = YS.CORNER_PARTS.POST, sx0 = B.REFL_IN + Math.min(...P.bolts) - 7, sx1 = B.REFL_IN + Math.max(...P.bolts) + 7;
+    const saddle = saddleOf(design), sx0 = B.REFL_IN + Math.min(...saddle.bolts) - 7, sx1 = B.REFL_IN + saddle.front;
     d.keepClear = [[sx0 - x - 2, sx1 - x + 2]].concat(b.feed === "flat" ? [[sx1 + HEAD.gap - x, 30]] : []);
     return d;
   }
 
+  /** Where the spreader's bar crosses the arm, x from the feed: behind the window, against its wall on the flat head, 2 mm off it on an upright arm. */
+  const barBack = (design) => WIN.x / 2 + BAR.w / 2 + (isFlat(design) ? 1 : 2);
+  /**
+   * The posts' saddle: its front edge and its two bolts, x from the reflector. The corner reflector's, 7 mm past its front bolt, but on
+   * an upright arm it stops short of the spreader's bar, which leaves the arm's sides just ahead of it and ran into the saddle's walls
+   * until 2026-12-27 (never printed). The front bolt keeps SADDLE.wall of plastic before it; its head has to clear the first rods too,
+   * which pass beside the saddle.
+   */
+  function saddleOf(design) {
+    const P = YS.CORNER_PARTS.POST, [front, back] = P.bolts;
+    if (isFlat(design)) return { front: front + 7, bolts: [front, back] };
+    const edge = Math.min(front + 7, design.biquad.S - barBack(design) - BAR.w / 2 - SADDLE.gap), r1 = (v) => Math.round(10 * v) / 10;
+    return { front: r1(edge), bolts: [r1(Math.min(front, edge - SADDLE.wall - P.bolt / 2)), back] };
+  }
   /** The reflector's layout for the corner reflector's post and rails: flat, the rods half a pitch off the middle. */
   function layout(design) {
     const b = design.biquad;
-    return { angle: 180, side: b.W / 2, sp: b.sp, rodLen: b.H, rodsAt: YS.biquad.rodsOf(b).filter((y) => y > 0), screw: false };
+    return { angle: 180, side: b.W / 2, sp: b.sp, rodLen: b.H, rodsAt: YS.biquad.rodsOf(b).filter((y) => y > 0), screw: false, bolts: saddleOf(design).bolts, front: saddleOf(design).front };
   }
 
   /** Where things are along the arm: the window, the feed, the spreader, the head and the hull into it. */
   function marks(design, plan) {
-    const B = YS.biquad, xe = B.REFL_IN + design.biquad.S, P = YS.CORNER_PARTS.POST;
-    const saddle = B.REFL_IN + Math.max(...P.bolts) + 7;
+    const B = YS.biquad, xe = B.REFL_IN + design.biquad.S;
+    const saddle = B.REFL_IN + saddleOf(design).front;
     const w0 = xe - WIN.x / 2, w1 = xe + WIN.x / 2;
     const flat = isFlat(design), h1 = w0 - HEAD.behind, h0 = saddle + HEAD.gap;
-    return { xe, w0, w1, tip: w1 + HEAD.front, h0, h1, xb: flat ? w0 - BAR.w / 2 - 1 : w0 - BAR.w / 2 - 2, zb: flat ? 0 : BAR.upright, arm: plan.sizes.h / 2, wide: plan.sizes.w / 2 };
+    return { xe, w0, w1, tip: w1 + HEAD.front, h0, h1, xb: xe - barBack(design), zb: flat ? 0 : BAR.upright, arm: plan.sizes.h / 2, wide: plan.sizes.w / 2 };
   }
 
   /** Balls along a path, hulled pair by pair: a round channel (a tunnel, a wire's groove). Each ball's points lie a little
@@ -94,7 +109,7 @@
    */
   function alterArm(K, design, solid, plan) {
     const P = YS.CORNER_PARTS.POST, vx = YS.biquad.REFL_IN, M = marks(design, plan), cuts = [];
-    for (const bx of P.bolts) cuts.push(K.cylY(vx + bx, -40, M.arm / 2 - 1, P.bolt, 80), K.cylY(vx + bx, -40, -(M.arm / 2 - 1), P.bolt, 80));
+    for (const bx of saddleOf(design).bolts) cuts.push(K.cylY(vx + bx, -40, M.arm / 2 - 1, P.bolt, 80), K.cylY(vx + bx, -40, -(M.arm / 2 - 1), P.bolt, 80));
     const s = BAR.w / 2 + BAR.play, wire = design.elements[0].d + HOLE;
     if (!isFlat(design)) {
       cuts.push(K.box(M.xb - s, M.xb + s, -M.wide - 1, M.wide + 1, M.zb - s, M.zb + s));
@@ -118,7 +133,7 @@
     return K.cut(body, cuts);
   }
 
-  /** The diamond's centreline, rounded as bent, near its far tip (for the clip's groove), in the arm's frame. */
+  /** The diamond's centerline, rounded as bent, near its far tip (for the clip's groove), in the arm's frame. */
   function tipPath(design, sg) {
     const B = YS.biquad, b = design.biquad, xe = B.REFL_IN + b.S, P = B.bentPath(B.diamond(b, sg, 0), b.radius, 8).map((p) => [xe, p[1], p[2]]);
     const far = Math.max(...P.map((p) => sg * p[1]));
@@ -148,7 +163,7 @@
     o.boomName = "Arm";
     o.extra = (K, add) => {
       const plan = planned;
-      add("post", "Post (print two)", C.post(K, design, plan, lay), [180, 0, 0], "Standing on its block, the saddle up, as the file has it. The sockets' roofs bridge 10 mm. Print two: one goes over the arm, the other under it, turned over, and two M3 x 50 bolts go through both saddles and the arm.");
+      add("post", "Post (print two)", C.post(K, design, plan, lay), [180, 0, 0], "Standing on its block, the saddle up, as the file has it. The sockets' roofs bridge 10 mm. Print two: one goes over the arm, the other under it, turned over, and four M3 x 30 bolts go across, two through each saddle and the arm.");
       if (C.railFits(design, plan.bed, lay)) add("rail", "Rail (print four)", C.rail(K, design, o0.fit, "whole", lay), null, "Flat on the bed, as the file has it, so the rods' holes come out round. Print four: a top and a bottom one each side, all alike.");
       else {
         add("rail_inner", "Rail, inner piece (print four)", C.rail(K, design, o0.fit, "inner", lay), null, "Flat on the bed, as the file has it, its lap on the bed. A whole rail is too long for your bed, so each is two pieces, lapped over two rods' holes: the rods through the lap pin them. Print four.");
@@ -174,15 +189,22 @@
     L.push("", "Cut:");
     rows.forEach((r) => L.push(`- ${r.name}: ${r.count} x ${r.L.toFixed(1)} mm of ${r.d} mm ${r.material} (${r.note}).`));
     L.push("", "Assembly:",
-      "1. The reflector: push a rod through each hole of a top rail and a bottom rail, the rails' inner ends together; the rods stand 2 mm past each rail's outer face. A drop of CA at each hole holds them square.",
-      "2. Put one post over the arm at the reflector's bolt holes, the other under it, and bolt them together through the arm with two M3 x 50 bolts and nuts. Slide each side's rails into the posts' sockets and push the first rod down through each block and rail: it pins them.",
+      "1. The reflector: push a rod through each hole of a top rail and a bottom rail, the rails' inner ends together; the rods stand 2 mm past each rail's outer face. A drop of CA glue (super glue) at each hole holds them square.",
+      "2. Put one post over the arm at the reflector's bolt holes, the other under it, and bolt each to the arm with two M3 x 30 bolts and nuts, side to side through its saddle. Slide each side's rails into the posts' sockets and push the first rod down through each block and rail: it pins them.",
       flat
-        ? "3. Bend each diamond round a 6 mm bar or drill shank at every corner (4 mm on the wire's centreline, as the model has it; the cut list's lengths are on the centreline), its two ends level, 6 mm apart. Push one diamond's ends into the head's holes from its side and the other's from the other side, till they meet in the window. Solder the two upper ends together to the coax's centre conductor and the two lower ends to its braid, short, with a ferrite choke on the coax where it leaves the arm."
-        : "3. Bend both diamonds. Push the long one's stubs down through the arm's top hole and up through its bottom hole into the window, 3 mm apart; solder the other diamond's ends onto the stubs at the arm's top and bottom faces, and the coax across the gap (centre to the upper stub, braid to the lower), with a ferrite choke where it leaves the arm.",
+        ? "3. Bend each diamond round a 6 mm bar or drill shank at every corner (4 mm on the wire's centerline, as the model has it; the cut list's lengths are on the centerline), its two ends level, 6 mm apart. Push one diamond's ends into the head's holes from its side and the other's from the other side, till they meet in the window. Solder the two upper ends together to the coax's center conductor and the two lower ends to its braid, short, with a ferrite choke on the coax where it leaves the arm."
+        : "3. Bend both diamonds. Push the long one's stubs down through the arm's top hole and up through its bottom hole into the window, 3 mm apart; solder the other diamond's ends onto the stubs at the arm's top and bottom faces, and the coax across the gap (center to the upper stub, braid to the lower), with a ferrite choke where it leaves the arm.",
       "4. Push each spreader half into its socket, screw an M3 x 12 down into it, and press each diamond's far tip into its clip.",
       "", "Then: mount the arm's tail as any Yagi Studio boom's, sweep at the connector, and if the valley is low trim the diamonds (bend the far tips in a little, or cut and rejoin). Seal the window with its cap on neutral cure silicone after sweeping.");
     return L.join("\n");
   }
 
-  YS.BIQUAD_PARTS = { armDesign, layout, marks, alterArm, spreader, tipPath, tunnelPath, build, notes, HEAD, WIN, HOLE, BAR, CLIP };
+  /** The posts' bolts and the spreader's screws, where they sit once it's built (as parts.js fastenersOf's). */
+  function fasteners(design, plan) {
+    const M = marks(design, plan), flat = isFlat(design), out = YS.CORNER_PARTS.fasteners(design, plan, layout(design)), y = flat ? HEAD.half - BAR.depth / 2 : M.wide / 2;
+    for (const s of [1, -1]) out.push({ kind: "screw", at: [M.xb, s * y, flat ? HEAD.top : M.arm], dir: [0, 0, 1], len: 12 });
+    return out;
+  }
+
+  YS.BIQUAD_PARTS = { armDesign, fasteners, layout, saddleOf, marks, alterArm, spreader, tipPath, tunnelPath, build, notes, HEAD, WIN, HOLE, BAR, CLIP };
 })(typeof self !== "undefined" ? self : globalThis);

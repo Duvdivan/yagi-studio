@@ -19,11 +19,12 @@
   const BOOM_W = 16, BOOM_H = 20;  // the boom's width (y) and height (z), for rods up to 3.2 mm: the hole's length holds the rod straight
   const REAR = -32;                // the boom's rear end, from the reflector: a tail for a mount's socket, which stops behind the reflector
   const MOUTH = -5;                // where a mount's socket ends, behind the reflector, so the reflector stays glued in the boom while it's mounted
+  const WINDOW_CLEAR = 4;          // mm: plastic left between the solder window and the hole of the rod behind it
   const TAIL_H = 38.3;             // mm: the tail's height on every tapered boom whose driven element needs no more, so that one clamp fits them all (the owner, 2026-11-11: the tested DuvYagi's)
   const FRONT = 10;                // how far it runs past the last rod
   const END_R = 6;                 // mm: the radius rounding the two corners of a boom's front end, seen from above (the owner, 2026-11-29); under half the boom's width, so the cutting gauge's end wall beyond its V stays nearly 6 mm thick
   const FIT = 0.05;                // rod holes over the rod's diameter, before hole compensation
-  const HOLE_COMP = 0.125;         // the slicer's X-Y hole compensation these are modelled for, per side
+  const HOLE_COMP = 0.125;         // the slicer's X-Y hole compensation these are modeled for, per side
   const CLEAR = 3.6;               // over a 3 mm rod's size: a mount's holes, which the rod passes loosely
   const M3 = 3.4, M3_BOOM = 3.0;   // M3 clearance in a mount, without compensation; in the boom, with it
   const NUT_FLATS = 5.45, NUT_DEPTH = 3.6;   // M3 nut trap
@@ -139,6 +140,21 @@
     return out;
   }
 
+  /** A mesh from its corners (x, y, z in a row) and its triangles' indices; t, the triangles written out, is made only when asked for. */
+  function meshOf(v, i) {
+    let t = null;
+    return {
+      v, i,
+      get t() {
+        if (t) return t;
+        const p = (k) => [v[3 * k], v[3 * k + 1], v[3 * k + 2]];
+        t = new Array(i.length / 3);
+        for (let k = 0; k < t.length; k++) t[k] = [p(i[3 * k]), p(i[3 * k + 1]), p(i[3 * k + 2])];
+        return t;
+      },
+    };
+  }
+
   /** The solids this file makes, on top of Manifold, keeping hold of them all to free together at the end. */
   function kit(wasm) {
     if (wasm.setup) wasm.setup();
@@ -218,11 +234,11 @@
         const s = keep(keep(keep(t.translate([-b.min[0], -b.min[1], -b.min[2]])).scale([scale, scale, 1])).simplify(0.001));   // no slivers too thin for an STL's numbers
         return K.tidy(s);
       },
+      /* Its corners and its triangles' indices, copied out of the library's memory; .t writes the triangles out, when a file needs them. */
       mesh: (m) => {
-        const g = m.getMesh(), n = g.numProp, v = g.vertProperties, tv = g.triVerts, t = [];
-        const pt = (i) => [v[i * n], v[i * n + 1], v[i * n + 2]];
-        for (let i = 0; i < tv.length; i += 3) t.push([pt(tv[i]), pt(tv[i + 1]), pt(tv[i + 2])]);
-        return { t };
+        const g = m.getMesh(), n = g.numProp, v = g.vertProperties, c = new Float32Array(v.length / n * 3);
+        for (let i = 0, k = 0; i < v.length; i += n) { c[k++] = v[i]; c[k++] = v[i + 1]; c[k++] = v[i + 2]; }
+        return meshOf(c, Uint32Array.from(g.triVerts));
       },
     };
     return K;
@@ -316,7 +332,7 @@
     };
     // and the next piece's fork, which starts at the prongs' tips, mustn't land on it either
     const forkOnWide = (t) => !!wide && wide(t - JOINT.forkTip - prongTipR(J, t), Infinity, true, rods, false) === false;
-    let x0 = REAR, usable = rear, floor = rods[0].x + JOINT.sectionMin + JOINT.flare[0];
+    let x0 = REAR, usable = rear, floor = (rods[0].driven ? MOUTH : rods[0].x) + JOINT.sectionMin + JOINT.flare[0];      // a dipole's arm has its one rod at the far end, so there it's from the mount: counted from the rod, an arm was never split
     while (!spanOK(x0, front, usable, !joints.length, joints.length ? 2 * J.thick : sizes.w, true)) {
       const top = Math.min(x0 + usable - 0.2, front - JOINT.down[1] - 2), first = !joints.length, bw = first ? sizes.w : 2 * J.thick;
       const scan = (clean) => { for (let t = top; t >= floor; t -= 0.5) { if (!spanOK(x0, t, usable, first, bw)) continue; const j = jointAt(t, rods, J, clean); if (j && !forkOnWide(t)) return j; } return null; };
@@ -513,9 +529,10 @@
         // the driven element's labels sit between its screws, so they shrink if those are close to the middle
         const room = r.split ? (screws && T.drivenScrews && sec.i === 0 ? T.zs - under : hz(r.x) - 1.2) - 1.5 : hz(r.x) - 1.2 - under;
         const k = Math.min(ROD_TEXT.k, room / 5), H = 5 * k, pitch = 4.4 * k, W = textWidth(text, k, pitch);
-        // centred on the rod, or slid along to keep off a joint or the socket's mouth, as long as it still reaches the rod
-        const x = Math.min(Math.max(r.x, a + W / 2), b - W / 2);
-        if (k < 0.5 || b - a < W || Math.abs(x - r.x) > W / 2 - 1) return;
+        // centred on the rod, or slid along to keep off a joint, the socket's mouth or the last rod's own, as long as it still reaches the rod
+        const near = out.filter((l) => l.sec === sec.i && (r.split || l.driven ? true : Math.abs(l.z0 + under + H) < H)), clear = Math.max(a, ...near.map((l) => l.x + l.W / 2 + 1.5));
+        const x = Math.min(Math.max(r.x, clear + W / 2), b - W / 2);
+        if (k < 0.5 || b - a < W || x - W / 2 < clear - 1e-6 || Math.abs(x - r.x) > W / 2 - 1) return;
         if (keepOut(design, rods).some(([p, q]) => x + W / 2 > p - 1 && x - W / 2 < q + 1)) return;
         const z0s = r.split ? [1.5, -1.5 - H] : [-under - H];      // the halves' two well apart, so their points don't read as a colon
         z0s.forEach((z0) => out.push({ sec: sec.i, rod: r.name, driven: r.split, x, z0, text, k, pitch, W, H }));
@@ -584,7 +601,9 @@
       // The driven element is on a later piece (a boom longer than the bed: the 2 m start, or a two-beam hub whose stubs don't
       // fit the first piece). The first piece still tapers to a TAIL_H tail, so it fits the one clamp like every other boom (the
       // owner's rule, 2026-11-11; the owner's catch, 2026-11-30: that hub's tail was the plain 20 mm).
-      m = Math.min((TAIL_H / 2 - h2) / (end - MOUTH), Math.tan(TAPER_MAX * Math.PI / 180));
+      // A boom already taller than that (rods over 6.2 mm) stays level: it came out narrowing toward its tail, by a taper the boom
+      // ignored and the mount's socket followed, so the two didn't go together (2026-12-27).
+      m = Math.max(0, Math.min((TAIL_H / 2 - h2) / (end - MOUTH), Math.tan(TAPER_MAX * Math.PI / 180)));
       capped = false;
     } else if (driven && driven.x < end - 1 && !level) {
       const want = (WINDOW[1] + sizes.h) / 2;               // the window, with a plain rod's grip either side
@@ -651,7 +670,9 @@
     const ridge = (s) => {
       const at = (x) => [[x, s * base, hb], [x, s * base, -hb], [x, s * (J.tongue + V.tipOut), ht], [x, s * (J.tongue + V.tipOut), -ht]];
       const end = (x) => [[x, s * J.tongue, 0.01], [x, s * J.tongue, -0.01], [x, s * base, hb], [x, s * base, -hb]];
-      return K.hull([...at(t - V.full[0]), ...at(t - V.full[1]), ...end(t - V.ease[0]), ...end(t - V.ease[1])]);
+      // a wider boom's tongue is thicker, and the fork's crotch round it bigger: the ridge ends that much sooner, or it stops the joint closing
+      const e = J.tongue - JOINT.tongue;
+      return K.hull([...at(t - V.full[0]), ...at(t - V.full[1] - e), ...end(t - V.ease[0]), ...end(t - V.ease[1] - e)]);
     };
     return K.fuse([body, ridge(-1), ridge(1)]);
   }
@@ -669,7 +690,13 @@
       const at = (x) => [[x, s * (face + V.depth), 0], [x, s * (face - 0.25), h], [x, s * (face - 0.25), -h]];
       return K.hull([...at(tip - 2), ...at(t + JOINT.crotch - 3.5), [t + JOINT.crotch - 1, s * face, 0], [t + JOINT.crotch - 1, s * (face - 0.25), h / 3], [t + JOINT.crotch - 1, s * (face - 0.25), -h / 3]]);
     };
-    return K.cut(K.prism(pts, -z, z), [groove(-1), groove(1)]);
+    const cuts = [groove(-1), groove(1)];
+    if (J.hb > BOOM_W / 2) {
+      // and on a boom wider than the tested 16 mm, the prongs' round tips are trimmed to the tongue's flare, which they'd run into
+      const xs = steps(tip - tipR - 1, tip + 0.01, 24), line = (s) => xs.map((x) => [x, s * (tongueY(J, t, x) + JOINT.play)]);
+      cuts.push(K.prism([...line(-1), ...line(1).reverse()], -z, z));
+    }
+    return K.cut(K.prism(pts, -z, z), cuts);
   }
 
   /* The coax's groove along the boom's side: a flat floor and a roof sloping up at 45 degrees to the face, so that it prints with
@@ -906,6 +933,40 @@
     }
     if (raised.some(Boolean)) s = K.fuse([s, ...raised.filter(Boolean)]);
     return s;
+  }
+
+  /**
+   * The screws, bolts and nuts a boom's holes are made for, where they sit once it's built, in the boom's frame: what the notes count
+   * and the whole antenna's picture shows (src/hardware.js). Each is { kind: "screw" or "nut", at: under its head, or the nut's face
+   * against the plastic, dir: the way it points from there, away from the plastic, len: the screw's, rod: the rod it holds }.
+   */
+  function fastenersOf(sections, rods, sizes, T, o) {
+    const J = jointY(sizes.w), B = JOINT.bolt, out = [];
+    sections.forEach((sec) => {
+      if (sec.prev) sec.prev.bolts.forEach((x) => {
+        out.push({ kind: "screw", at: [x, J.thick - B.headDepth, 0], dir: [0, 1, 0], len: jointBolt(sizes.w) });
+        out.push({ kind: "nut", at: [x, B.nutDepth - J.thick, 0], dir: [0, -1, 0], up: true });
+      });
+      if (!o.screws) return;
+      const through = sec.next ? sec.next.through : [];
+      sectionRods(rods, sec).forEach((r) => {
+        if (through.includes(r)) return;
+        // where a joint's fork is still thicker than the boom, the screw starts further out
+        const face = sec.prev && r.x > sec.prev.t && r.x < sec.prev.t + JOINT.down[1] ? outerY(J, sec.prev.t, r.x) : sizes.w / 2, len = m3For(face - r.d / 2 + 1);
+        (r.split ? (T.drivenScrews ? [-T.zs, T.zs] : []) : [0]).forEach((z) => out.push({ kind: "screw", at: [r.x, -(r.d / 2 + len), z], dir: [0, -1, 0], len, rod: r }));
+      });
+    });
+    return out;
+  }
+  /* The joint's bolts, as long as this boom's prongs need. */
+  const jointBolt = (w) => { const grip = 2 * jointY(w).thick - JOINT.bolt.headDepth - JOINT.bolt.nutDepth + JOINT.bolt.nut; return [20, 25, 30, 35, 40, 50].find((n) => n >= grip) || Math.ceil(grip); };
+  /** The screws holding the rods, by length, for a list: "7 M3 x 8 and 1 M3 x 10 (D3's, where the joint makes the boom thicker)". */
+  function rodScrewList(list) {
+    const by = new Map();
+    list.filter((f) => f.kind === "screw" && f.rod).forEach((f) => { if (!by.has(f.len)) by.set(f.len, []); by.get(f.len).push(f.rod); });
+    const usual = [...by].sort((a, b) => b[1].length - a[1].length)[0];
+    return { n: list.filter((f) => f.rod).length, usual: usual ? usual[0] : 0, lens: [...by.keys()].sort((a, b) => a - b),
+      text: [...by].sort((a, b) => b[1].length - a[1].length).map(([len, rs]) => `${rs.length} M3 x ${len}${len === usual[0] ? "" : ` (${[...new Set(rs.map((r) => r.name))].join(" and ")}, where the joint makes the boom thicker)`}`).join(" and ") };
   }
 
   /* A V along the top, so it prints without supports and a rod lies true in it. Open along its top and off the rear end, like the
@@ -1228,7 +1289,8 @@
     });
     // the M3 from the seat into the tail's back nut, its head in a recess opening into the seat
     const zc = sizes.taper.zb(REAR + 7) + sizes.taper.Ht / 2;
-    cuts.push(K.cylX(px, 0, zc, M3, REAR + 2 - px), K.cylX(px, 0, zc, 7.15, sx0 - 14 - px));
+    const [by, bz] = roll ? [zc, 0] : [0, zc];      // turned with the socket, where the rods lie flat: it missed the tail's hole by up to 15 mm
+    cuts.push(K.cylX(px, by, bz, M3, REAR + 2 - px), K.cylX(px, by, bz, 7.15, sx0 - 14 - px));
     // the block's two front corners rounded, top to keel
     const R = CORNER_R;
     [-1, 1].forEach((sg) => cuts.push(K.cut(K.box(sx0 - R, sx0 + 1, sg > 0 ? VW / 2 - R : -VW / 2 - 1, sg > 0 ? VW / 2 + 1 : -VW / 2 + R, -vz, vz),
@@ -1330,7 +1392,7 @@
   function poleSocket(K) {
     const half = TRIPOD.size / 2, P = YS.POLE_SOCKET;
     const raw = K.fromData(P.positions, P.triangles), z0 = raw.boundingBox().min[2];
-    const boss = K.at(raw, [0, 0, POLE.plate - 1 - z0]);    // its solid end a millimetre into the plate
+    const boss = K.at(raw, [0, 0, POLE.plate - 1 - z0]);    // its solid end a millimeter into the plate
     const plate = K.cut(K.turn(K.rbox(0, POLE.plate, -half, half, -half, half, SOFT.block, SOFT.rim), [0, -90, 0]), poleBolts(K, 0, -1, POLE.plate + 2));
     // a fillet where the boss meets the plate, which a sideways load bends most, and a rounded lip on the open end
     const r0 = P.radius, c = 3, top = POLE.plate - 1 + P.height, arc = (cx, cy, r, a0, a1) => Array.from({ length: 9 }, (_, i) => { const a = a0 + (a1 - a0) * i / 8; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
@@ -1342,6 +1404,8 @@
   const poleBolts = (K, cx, z0, h) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => K.cyl(cx + a * POLE.bolts, b * POLE.bolts, z0, M3, h));
   /* Where the pole's axis ends up behind the reflector, as x. */
   const poleBehind = () => -(TRIPOD.back + TRIPOD.size / 2 + 18);
+  /* Where the pole's socket bolts on, turned over, under its arm's block: for the whole antenna's picture (maker.js). */
+  const poleSocketAt = (plan, flat) => [poleBehind(), 0, -((flat ? plan.sizes.w : plan.sizes.sockH) / 2 + WALL + PLAY)];
 
   /* ---------- the solder window's cap ---------- */
   /* A rectangle's outline with its corners rounded to r, in a plane's two coordinates. */
@@ -1377,15 +1441,17 @@
   function coupon(K, rods, screws) {
     const sizes = [];
     rods.forEach((r) => { if (!sizes.find((s) => Math.abs(s.d - r.d) < 0.001)) sizes.push({ d: r.d, material: r.material }); });
-    const OFFSETS = [-0.1, -0.05, 0, 0.05, 0.1], n = sizes.length, two = n === 2;
-    const length = two ? 64 : 74, width = 2 + 12 * n, height = 12;
+    const OFFSETS = [-0.1, -0.05, 0, 0.05, 0.1], n = sizes.length, two = n === 2, big = Math.max(...sizes.map((q) => q.d));
+    // 10 mm from hole to hole, and further apart for thick rods, which left half a millimeter between them, or nothing
+    const px = Math.max(10, big + 4), py = Math.max(12, big + 4), y0 = Math.max(7, big / 2 + 2), more = 5 * (px - 10);
+    const length = (two ? 64 : 74) + more, width = 2 * y0 + py * (n - 1), height = 12;
     let s = K.box(0, length, 0, width, 0, height);
     const cuts = [];
     sizes.forEach((rod, row) => {
-      const y = 7 + 12 * row;
+      const y = y0 + py * row;
       const name = { aluminium: "AL", brass: "BR", copper: "CU" }[rod.material] || "AL";
       OFFSETS.forEach((off, i) => {
-        const x = 17 + 10 * i;
+        const x = 17 + (px - 10) / 2 + px * i;
         cuts.push(K.cyl(x, y, -1, rod.d + off, height + 2));
         if (row !== 0 && row !== n - 1) return;       // the notches count along the edge a row is next to
         const edge = row === 0 ? [-1, 1] : [width - 1, width + 1];
@@ -1395,17 +1461,18 @@
         (LETTERS[ch] || []).forEach((b) => cuts.push(K.bar(1.5 + 5 * j + b[0], y - 2.5 + b[1], 1.5 + 5 * j + b[2], y - 2.5 + b[3], height - 0.6, height + 1, 0.8)));
       });
     });
-    const mx = two ? 7 : 69, my = two ? 13 : width / 2;
+    const mx = two ? 7 : 69 + more, my = two ? width / 2 : width / 2;
     cuts.push(K.cyl(mx, my, -1, M3_BOOM, height + 2), K.hex(mx, my, NUT_FLATS, -1, NUT_DEPTH));
     if (screws) {
       // the boom's screw holes, each from a face into a rod's hole as deep as the boom's, marked 1, 2 and 3 notches for the sizes
-      s = K.fuse([s, K.box(-30, 0, 0, width, 0, height)]);
-      const r = rods.find((q) => !q.driven) || rods[0], deep = BOOM_W / 2;
+      const r = rods.find((q) => !q.driven) || rods[0], step = Math.max(10, r.hole + 4), deep = Math.max(BOOM_W / 2, r.hole / 2 + 5);
+      s = K.fuse([s, K.box(-3 * step, 0, 0, Math.max(width, deep + r.hole / 2 + 2), 0, height)]);
+      const back = Math.max(width, deep + r.hole / 2 + 2);
       SCREW.pilots.forEach((d, i) => {
-        const x = -25 + 10 * i, rod = { x, hole: r.hole };
+        const x = -2.5 * step + step * i, rod = { x, hole: r.hole };
         cuts.push(K.cyl(x, deep, -1, r.hole, height + 2));
         cuts.push(...screwHole(K, rod, 0, deep, d).map((c) => K.at(c, [0, deep, height / 2])));
-        for (let k = 0; k <= i; k++) cuts.push(K.box(x - 3.5 + 1.3 * k, x - 3.5 + 1.3 * k + 0.6, width - 1, width + 1, 9, 13));
+        for (let k = 0; k <= i; k++) cuts.push(K.box(x - 3.5 + 1.3 * k, x - 3.5 + 1.3 * k + 0.6, back - 1, back + 1, 9, 13));
       });
     }
     s = K.cut(s, cuts);
@@ -1413,13 +1480,35 @@
   }
 
   /* ---------- what the page calls ---------- */
+  /* M3 lengths as they're sold, and the first that reaches: through this much, its nut included. */
+  const M3_SOLD = [6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100];
+  const m3For = (through) => M3_SOLD.find((n) => n >= through - 0.05) || Math.ceil(through / 10) * 10;
+  const NUT_T = 2.4;
+  /**
+   * What to buy for a mount, its bolts as long as this boom needs (they were fixed numbers from when the tail was 20 mm tall, and
+   * the pin for three of the mounts was 20 mm too short: found 2026-12-27). clamp: whether it's the owner's own.
+   */
+  function hardwareFor(mount, plan, owners, flat) {
+    const { sizes } = plan, T = sizes.taper, H2 = sizes.sockH + 2 * WALL + 2 * PLAY, W2 = sizes.w + 2 * WALL + 2 * PLAY;
+    const pin = m3For((mount === "grip" ? Math.max(GRIP.width, H2) : H2) + NUT_T), pinned = `1 M3 x ${pin} bolt and nut, to pin the boom. The nut sits in the recess in the bulge under the socket`;
+    if (mount === "pole") return [`4 M3 x ${m3For((flat ? W2 : H2) + POLE.plate + NUT_T)} bolts with nuts, joining the socket's plate to the arm (or M3 threaded rod, cut to length)`, pinned];
+    if (mount === "grip") return [pinned, "Optional: a lanyard through the hole at the bottom"];
+    if (mount === "tripod") return [pinned, "1 1/4-20 UNC nut, 7/16 in (11.1 mm) across flats, dropped into the top"];
+    if (mount !== "mast") return [];
+    const px = REAR + 7, bot = T.zb(px), top = bot + T.Ht, deep = NUT_SLOT.in + NUT_T + NUT_SLOT.thick;
+    const up = owners ? 16 : m3For(H2 / 2 - top + deep), down = owners ? 16 : m3For(bot + deep + H2 / 2), through = owners ? 50 : m3For(H2 + NUT_T);
+    return ["2 worm-drive hose clamps, bands up to 15 mm (1/2 in is 12.7 mm)",
+      `${up === down ? `2 M3 x ${up} screws, one from the top and one from the bottom,` : `1 M3 x ${up} screw from the top and 1 M3 x ${down} from the bottom,`} into the nuts in the boom's tail. Or 1 M3 x ${through} straight through, with a nut`]
+      .concat(MOUNTS.mast.hardware.slice(2));
+  }
+
   const MOUNTS = {
     none: { name: "No mount" },
     mast: { name: "Mast or pole clamp", tested: true, hardware: ["2 worm-drive hose clamps, bands up to 15 mm (1/2 in is 12.7 mm)", "2 M3 x 16 screws, one from the top and one from the bottom, into the nuts in the boom's tail. Or 1 M3 x 50 straight through, with a nut", "1 M3 x 30 socket-head screw, from the pole's seat into the nut in the tail's end. Its head sits in the recess in the seat", "3 M3 nuts of the kind chosen for the tail, pushed into its slots from the screws' side"],
       print: "Print it as the file has it: lying on the back face of the keel under the block, with the socket pointing up at 45 degrees. Every face that hangs over the bed then slopes at 45 degrees, the strap slots' roofs too, so it needs no supports at all. The layers run across the socket and the block's arms, so they're strongest where a fall or a twist would break it. ASA, 5 walls, 40-50% gyroid infill, and a brim: it stands on a narrow face, and its weight sits close to that face's edge. Check a strap slides through every slot before it goes outside." },
-    pole: { name: "Painter pole", hardware: ["4 M3 x 40 bolts with nuts, joining the socket's plate to the arm", "1 M3 x 30 bolt and nut, to pin the boom. The nut sits in the recess in the bulge under the socket"], print: "Two pieces, each printed its best way. The arm stands on its block, socket up, and the pole socket lies tilted as the file has it, thread end up, the angle of the socket that's proven on a pole. Give it tree supports from the bed, and clear any from the thread." },
-    grip: { name: "Hand grip", hardware: ["1 M3 x 40 bolt and nut, to pin the boom. The nut sits in the recess in the bulge under the socket", "Optional: a lanyard through the hole at the bottom"], print: "Stand it as the file has it, with the grip lying on the bed and the socket pointing up, and no supports." },
-    tripod: { name: "Camera tripod", hardware: ["1 M3 x 30 bolt and nut, to pin the boom. The nut sits in the recess in the bulge under the socket", "1 1/4-20 UNC nut, 7/16 in (11.1 mm) across flats, dropped into the top"], print: "Stand it on the block, socket up, as the file has it, with no supports." },
+    pole: { name: "Painter pole", print: "Two pieces, each printed its best way. The arm stands on its block, socket up, and the pole socket lies tilted as the file has it, thread end up, the angle of the socket that's proven on a pole. Give it tree supports from the bed, and clear any from the thread." },
+    grip: { name: "Hand grip", print: "Stand it as the file has it, with the grip lying on the bed and the socket pointing up, and no supports." },
+    tripod: { name: "Camera tripod", print: "Stand it on the block, socket up, as the file has it, with no supports." },
     pod: { name: "Node pod (a sealed housing for the node)", print: "Each part as its file has it; see the node pod's notes." },
   };
 
@@ -1448,6 +1537,14 @@
     const room = far && !armOf(design) ? rodRoom(rods, sizes) : 0;
     rods.forEach((r) => { r.x += room; });
     sizes.room = room;
+    // a hairpin's window runs back along the boom from the driven element: not into the hole of the rod behind it
+    rods.forEach((r, i) => {
+      if (!i || !r.driven) return;
+      const was = rods[i - 1], most = r.x - was.x - was.hole / 2 - WINDOW_CLEAR;
+      if (r.winBack <= most || !design.hairpin) return;      // (without one the window is short, and rods too close for it are refused below)
+      warnings.push(`The hairpin is ${fmt1(design.hairpin.length)} mm long, and the solder window stops ${fmt1(r.winBack - most)} mm short of taking all of it, to keep clear of ${was.name === "Reflector" ? "the reflector" : was.name}. Bend its far end up out of the window, or use a coil or a shorter hairpin.`);
+      r.winBack = Math.max(WINDOW[0] / 2, most);
+    });
     sizes.front = design.front != null ? design.front : Math.max(FRONT, design.frontRoom || 0);      // design.front: exactly this far past the last rod (a two-beam hub ending where its stubs meet)
     sizes.capTop = !!design.capTop;      // a two-beam hub's top stops rising at the tail's height (planTaper)      // a two-beam hub ending at its driven element runs on past it, for its taper
     sizes.levelTop = !design.capTop;      // a Yagi's boom levels off at the tail's height too, but keeps its gauge on top where it can (planGauge)
@@ -1473,7 +1570,7 @@
       noDE();
       for (let i = 0; i < 4; i++) {
         const over = leanLength(taper, sections[0], sizes.h) - (sections[0].x1 - sections[0].x0);
-        if (sections.length === 1 || over <= less + 1e-6) break;
+        if (over <= less + 1e-6) break;      // a boom in one piece leans too
         less = over + 0.2;
         sections = planSections(rods, b, o.scale, sizes, less, cleanFirst, o.wide);
         taper = planTaper(rods, sections, sizes);
@@ -1501,7 +1598,7 @@
     sections.forEach((s) => { s.place = YS.placeOn(bed, (s.i === 0 ? leanLength(taper, s, sizes.h) : s.x1 - s.x0) * o.scale + BRIM, s.wide * o.scale + BRIM, s.i === 0 ? taper.peak : sizes.h); });
     sections.forEach((s) => {
       if (!s.next || !s.next.through.length) return;
-      warnings.push(`${s.next.through.map((r) => r.name).join(" and ")} ${s.next.through.length > 1 ? "go" : "goes"} through a joint's tongue, between the prongs, and its bolts have moved to clear ${s.next.through.length > 1 ? "them" : "it"}. Glue ${s.next.through.length > 1 ? "those rods" : "that rod"} in with CA, or use a wider spacing or a bigger bed to avoid it.`);
+      warnings.push(`${s.next.through.map((r) => r.name).join(" and ")} ${s.next.through.length > 1 ? "go" : "goes"} through a joint's tongue, between the prongs, and its bolts have moved to clear ${s.next.through.length > 1 ? "them" : "it"}. Glue ${s.next.through.length > 1 ? "those rods" : "that rod"} in with CA glue (super glue), or use a wider spacing or a bigger bed to avoid it.`);
     });
     const driven0 = rods.find((r) => r.driven);
     if (driven0 && !sizes.tunnel) warnings.push("There's no room for the coax's tunnel down from the solder window, so it runs in an open groove along the boom's coax side instead.");
@@ -1510,13 +1607,15 @@
     else if (driven0 && taper.capped) warnings.push(`The driven element is close to ${sections.length > 1 ? "the joint" : "the boom's front end"}, so the boom can only widen to ${Math.round(2 * taper.hzD)} mm there, and each half of it passes through ${taper.grip.toFixed(0)} mm of plastic.`);
     if (o.screws && driven0 && !taper.drivenScrews && !design.noDrivenScrews) warnings.push("There's no room for screws in the driven element's halves, so they have none. The silicone in the window, or glue, holds them.");
     if (o.screws && sections.some((s) => s.next && s.next.through.length)) warnings.push("A rod through a joint's tongue has no screw hole, as the prongs are in the way. Glue it.");
-    // what the other choice would do, so the page can say when corner to corner is worth trying
-    let cornerPieces = null;
+    // what the other choice would do, so the page can say what corner to corner saves
+    let cornerPieces = null, straightPieces = sections.length;
     if (!bed.corner) {
       try { cornerPieces = choose(Object.assign({}, bed, { corner: true })).sections.length; } catch (e) { cornerPieces = null; }
+    } else if (sections.some((s) => s.place && s.place.how === "corner")) {
+      try { straightPieces = choose(Object.assign({}, bed, { corner: false })).sections.length; } catch (e) { straightPieces = null; }
     }
     const boom = rods[rods.length - 1].x - REAR + (sizes.front || FRONT);
-    if (boom > FLOPPY) warnings.push(`At ${Math.round(boom)} mm, a printed boom will sag and flex. A metal or fibreglass boom suits this better, and metal changes the tuning.`);
+    if (boom > FLOPPY) warnings.push(`At ${Math.round(boom)} mm, a printed boom will sag and flex. A metal or fiberglass boom suits this better, and metal changes the tuning.`);
     if (sizes.w > BOOM_W) warnings.push(`These rods are thick, so the boom grows to ${sizes.w} x ${sizes.h} mm, a size nobody has printed and tried yet.`);
     // the gauge and the notches are separate choices; the notches use the gauge's layout, and its labels only if it's on
     const lengths = lengthsFor(sections, taper);
@@ -1532,7 +1631,7 @@
     const custom = planCustom(sections, rods, sizes, taper, gauge && gauge.fits ? gauge : null, notches, Object.assign({}, o, { lengthLabels: lengths }), faces);
     if (custom) warnings.push(...custom.warnings);
     if (o.notches && !notches) warnings.push(`There's no clear ${CAL_SPAN} mm stretch on the first piece's top for the check notches, away from the rods and the driven element's window. To check the print's size instead, measure with calipers between the outsides of two rods' holes far apart, and compare with their spacing plus a hole's width.`);
-    return { o, rods, sizes, sections, taper, gauge: gauge && gauge.fits ? gauge : null, notches, faces, lengths, custom, warnings, boom, bed, cornerPieces, onePiece: boom * o.scale + BRIM };
+    return { o, rods, sizes, sections, taper, gauge: gauge && gauge.fits ? gauge : null, notches, faces, lengths, custom, warnings, boom, bed, cornerPieces, straightPieces, onePiece: boom * o.scale + BRIM };
   }
 
   /**
@@ -1568,11 +1667,12 @@
   /** Makes the solids. Returns [{ id, name, file, mesh, size, volume, print }] and the same plan as planParts. */
   function buildParts(wasm, design, opts) {
     const plan = planParts(design, opts), { o, rods, sizes, sections } = plan;
+    let pod = null, size = null;
     // o.stepKit (src/step.js): the same parts over OpenCascade, as true surfaces for STEP files, full size and unmeshed
     const step = o.stepKit, K = step || kit(wasm), out = [];
     if (step && !step.word) step.word = (...a) => wordOf(step, ...a);
     if (plan.sleeve) { if (step) return { parts: out, plan, skipped: ["the sleeve dipole's parts"] }; return sleeveParts(wasm, design, plan, K, out); }
-    const safe = design.name.replace(/[^\w-]+/g, "_"), skipped = [];
+    const safe = YS.fileName(design.name), skipped = [];
     const add = (id, name, solid, turn, print) => {
       if (step) {
         const placed = o.inPlace ? solid : typeof turn === "function" ? K.place(turn(solid)) : K.place(solid, turn);
@@ -1582,7 +1682,7 @@
       // inPlace, for tests: left where it sits on the antenna, unturned and unscaled, so that parts can be fitted together
       // a turn can be a function, for turns about more than one axis in an order of its own
       const placed = o.inPlace ? K.at(solid, [0, 0, 0]) : typeof turn === "function" ? K.place(turn(solid), null, o.scale) : K.place(solid, turn, o.scale), b = placed.boundingBox();
-      if (placed.status() !== "NoError") throw new Error(`${name} didn't come out as a solid: ${placed.status()}`);
+      if (placed.status() !== "NoError") throw new Error(`${name} didn't come out as a solid (${placed.status()}). Try other options, such as no gauge or no text. Please report it too, in Issues on Yagi Studio's GitHub page, with the design's JSON file from the Cut list tab.`);
       out.push({ id, name, file: `${safe}_${id}.stl`, mesh: K.mesh(placed), volume: placed.volume(), genus: placed.genus(),
         size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]], print });
       const p = out[out.length - 1];
@@ -1599,9 +1699,12 @@
         const T = plan.taper, lean = sec.i === 0 && T.m > 0;
         // o.boomTurn, o.boomPrint: another module's way of laying it on the bed (src/moxon-parts.js: a frame fused to it, on its side)
         if (o.boomTurn) { add(id, o.boomName || nameIt, solid, o.boomTurn, o.boomPrint); return; }
+        const k = out.length;
         add(id, nameIt, solid, lean ? [0, T.ang, 0] : null, lean
-          ? `As the file has it, lying on one of its sloped faces, so its rods' holes stand ${T.ang.toFixed(1)} degrees off vertical${sec.next ? ", and the joint's faces standing" : ""}. A brim helps.`
-          : "As the file has it, lying flat with its side up, and the joint's faces standing. A brim helps.");
+          ? `As the file has it, lying on one of its sloped faces, so its rods' holes stand ${T.ang.toFixed(1)} degrees off vertical${sec.next ? ", and the joint's faces standing" : ""}. A brim helps: in ASA, an outer brim of 8 mm.`
+          : `As the file has it, lying flat with its side up${sections.length > 1 ? ", and the joint's faces standing" : ""}. A brim helps: in ASA, an outer brim of 8 mm.`);
+        // laid as it was planned: its raised writing stands in the brim's room, and counted again here it was 0.004 mm too long for the bed it was split for
+        if (!step) Object.assign(out[k], { place: sec.place, placing: placing(sec.place, plan.bed) });
       });
       const roll = rollFor(design.polarization), soft = o.soft !== false;
       // turned so the chamfer it lies on faces down: about z to square it with y, then -y onto the bed
@@ -1624,6 +1727,8 @@
         const P = YS.POD.build(wasm, podOpts, { Ht: T.Ht, w: sizes.w, m: T.m || 0, zb: T.zb });
         try {
           P.parts.forEach((q) => add(q.id, q.name, o.inPlace ? K.at(q.inPod ? q.inPod() : q.solid, P.toAntenna) : q.solid, null, q.print));
+          pod = P.seat;      // where it sits on a pole and its antenna's socket, in the boom's frame, for the whole antenna's picture
+          size = podSize(P.layout);
           if (podOpts.mount === "pad") add("pod_pole_socket", "Pod: painter pole socket", poleSocket(K), [90 - POLE.tilt, 0, 0], "Tilted, thread end up, as the file has it: the angle of the socket that's proven on a pole. Tree supports from the bed; clear any from the thread.");
         } finally {
           P.K.free();
@@ -1637,61 +1742,85 @@
     } finally {
       K.free();
     }
-    return { parts: out, plan, skipped };
+    return { parts: out, plan, skipped, pod, podSize: size };
   }
 
   /** A sleeve dipole's parts (src/sleeve-parts.js), placed and meshed as buildParts's are. */
   function sleeveParts(wasm, design, plan, K, out) {
-    const o = plan.o, safe = design.name.replace(/[^\w-]+/g, "_"), PK = YS.POD.kit(wasm);
+    const o = plan.o, safe = YS.fileName(design.name), PK = YS.POD.kit(wasm);
     const add = (id, name, solid, turn, print) => {
       const placed = K.place(solid, turn, o.scale), b = placed.boundingBox();
-      if (placed.status() !== "NoError") throw new Error(`${name} didn't come out as a solid: ${placed.status()}`);
+      if (placed.status() !== "NoError") throw new Error(`${name} didn't come out as a solid (${placed.status()}). Try other options, such as no gauge or no text. Please report it too, in Issues on Yagi Studio's GitHub page, with the design's JSON file from the Cut list tab.`);
       out.push({ id, name, file: `${safe}_${id}.stl`, mesh: K.mesh(placed), volume: placed.volume(), genus: placed.genus(), size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]], print });
       const p = out[out.length - 1];
       p.place = YS.placeOn(plan.bed, p.size[0] + BRIM, p.size[1] + BRIM, p.size[2]);
       p.placing = placing(p.place, plan.bed);
     };
     try {
+      let size = null;
       const r = YS.SLEEVE.solids(wasm, PK, design, o, Object.assign(podOptions(o, design), { sma: "no" }));
       r.out.forEach((q) => add(q.id, q.name, q.solid, q.turn, q.print));
       if (r.pod) {
+        size = podSize(r.pod.layout); plan.podSize = size;
         try { r.pod.parts.filter((q) => q.id !== "pod_top_sma").forEach((q) => add(q.id, q.name, q.solid, null, q.print)); } finally { r.pod.K.free(); }
       }
     } finally {
       PK.free(); K.free();
     }
-    return { parts: out, plan };
+    return { parts: out, plan, podSize: plan.podSize || null };
   }
 
   /** The pod's options from the print options: its own, the label from the boom's text if it has none, no socket with the
       rods horizontal. */
   const podOptions = (o, design) => Object.assign({}, YS.POD.OPTIONS, o.pod || {}, rollFor(design.polarization) ? { socket: "none" } : {});
 
-  /** The node pod's notes: how to print it, what to buy, what to measure, how it goes together (node_pod.py's cad/PRINT.md). */
-  function podNotes(p) {
-    const P = YS.POD, cell = P.CELLS[p.battery], L = ["THE NODE POD",
-      "A sealed, upright housing for a Heltec V4 node and its battery, with the boom's socket on its front. Everything that opens or passes through is at the bottom and faces down. The core (the plug with the board and the battery on it) slides out on its cables when you unscrew the ring, with the screen facing you.",
-      "TESTED: an earlier version of its body, ring and finial was printed and fits together, and its ports fit the first core, which broke where its spine stood on a few layer lines (it now ties into the rim, with fillets). NOT YET PRINTED: this version, and every other part.",
-      "", "PRINTING THE POD (ASA, 0.4 mm nozzle, 0.20 mm layers, 6 walls, no supports anywhere)",
-      "  Body: upright on its open end, ON A BRIM: outer brim only, 8 mm. Its end meets the bed on a ring under 1 mm wide, and a body came off the plate without one. Use a scarf seam (or seam at the back) for the body and the core: the seam crosses the O-ring's seal. 40% gyroid infill with the clamps' spine, else 25%. Light colour if you can: a sealed box in sun runs hot.",
-      "  Core: on its plug. Ring: on its lip. Finial: on its stub. Inserts and plugs: head down, as their files have them. Wedge, side arm: as their files have them. Magnet base: on its foot.",
+  /** What a pod's choices come to, for the page: plain numbers. */
+  const podSize = (L) => ({ bore: L.BORE, across: 2 * L.R_OUT, ring: 2 * L.R_RING_OUT, tall: L.Z_TOP, cone: L.Z_CEIL, oring: L.ORING, first: L.BORE === 55, lifted: L.RAIL_LOW !== null, charger: L.CHARGER,
+    ports: L.ports.map((p) => ({ where: p.where, kind: p.kind, at: p.xy })), sma: L.o.sma !== "no" ? L.smaAt : null });
+
+  /** The node pod's notes: how to print it, what to buy, what to measure, how it goes together (node_pod.py's cad/PRINT.md). p: its options; z: podSize. */
+  function podNotes(p, z) {
+    const P = YS.POD, cell = P.CELLS[p.battery] || P.CELLS.pouch, board = P.BOARDS[p.board] || P.BOARDS.heltec_v4, screwed = board.mount === "screws", held = cell.shape === "holder", H = P.TRAYS[p.battery] || P.HOLDER, o55 = z ? z.oring : [49, 3];
+    const port = (w) => (P.PORT_TYPES[p[w]] || {}).name, L = ["THE NODE POD",
+      `A sealed, upright housing for a node (${board.name}) and its battery${p.socket === "boom" ? ", with the boom's socket on its front" : ""}. Everything that opens or passes through is at the bottom and faces down. The core (the plug with the board and the battery on it) slides out on its cables when you unscrew the ring, still working.`,
+      ...(z ? [`This one: ${fmt1(z.bore)} mm inside, ${fmt1(z.across)} mm across and ${Math.round(z.tall)} mm tall, not counting its socket, its back and what goes on top.${z.first ? "" : ` The first pods were 55 mm inside: "BORE ${z.bore}" is cut small in each part, so parts of different pods can be told apart.`}`] : []),
+      "TESTED: one has been printed in ASA, built, and put up on a pole with a 10 dBd DuvYagi in its socket (a pouch cell, a Heltec V4 and a PeakMesh Pro, held on with tape, as it came before the pegs; a 7 W solar panel on its top; no hood). Its ring, its finial, its printed TPU seal and the magnet base's feet have been printed and work. NOT PRINTED YET: the other batteries, boards, tops and ports, the power switch, the drip hood as it's drawn now (an earlier one came out right at half speed, and one in ASA failed), and the bolt-on mounts. Print the core first and try your board, your battery and your connectors in it.",
+      "", "PRINTING THE POD (ASA, 0.4 mm nozzle, 0.20 mm layers, 6 walls)",
+      `  Body: upright on its open end, ON A BRIM: outer brim only, 8 mm. Its end meets the bed on a ring under 1 mm wide, and a body came off the plate without one. Use a scarf seam (or seam at the back) for the body and the core: the seam crosses the seal. 40% gyroid infill with the clamps' spine, else 25%. Light color if you can: a sealed box in sun runs hot.${p.hood === "yes" ? " Supports: from the build plate only, under the drip hood's foot. Print the bottom 2.5 cm at half speed." : " No supports."}`,
+      `  The hard part is where the inside closes into its cone${z ? `, from ${Math.round(z.cone)} mm up` : ""}: in ASA one print's inner rings didn't bond there and it came loose. Use 0.12 mm layers from 2 mm under it to the top, slow overhangs (20 mm/s), overhang cooling on, and Z hop. What worked on the pod that was built: the top cut off and printed on its own, its cone filled solid, then welded on with acetone.`,
+      "  Core: on its plug. Ring: on its lip. Seal: flat, in TPU 85A, 100%. Finial: on its stub. Inserts, plugs and the solar cap: as their files have them. Wedge, side arm: as their files have them. Magnet base: on its foot.",
       "", "WHAT TO BUY FOR THE POD",
-      `  A battery: ${cell.name}. It must be 1S and protected (its own protection board or BMS): the V4 has none of its own.`,
-      "  One 49 x 3 mm O-ring, EPDM or silicone, and a dab of silicone grease, for the plug.",
-      ...["back", "front"].filter((w) => p[w] !== "none").map((w) => `  A ${P.PORT_TYPES[p[w]].name} (${w === "back" ? "away from the antenna" : "toward it"}). Hold its nut with a flat toward the plug's middle as you turn it in.`),
+      `  A battery: ${cell.name}. It must be 1S and protected (its own protection board or BMS)${/heltec/.test(p.board) ? ": the Heltec has none of its own" : ": check what your board has"}.`,
+      ...(held ? [`  Four ${H.screw} screws for the holder, driven from inside it, under the cells. The holes' places were measured from ${P.TRAYS[p.battery] ? "its files" : "a photo, so check them with calipers before you print"}: ${H.holes[0]} mm apart across and ${H.holes[1]} along. Charge both cells to the same voltage, within 0.05 V, before they go in together.`] : []),
+      ...(screwed ? [`  ${board.holes.length === 3 ? "Three" : "Four"} M2.5 x 6 self-tapping screws for the board.`] : []),
+      `  One ${o55[0]} x ${o55[1]} mm O-ring (inside diameter x thickness), EPDM or silicone, and a dab of silicone grease, for the plug; or print the TPU seal in its place.`,
+      ...["back", "front"].filter((w) => p[w] !== "none" && port(w)).map((w) => `  A ${port(w)} (on the ${w === "back" ? "battery's" : "board's"} side).${p[w] === "patch" ? " It goes on the floor inside, over the 4 mm hole." : " Hold its nut with a flat toward the plug's middle as you turn it in."}`),
+      ...(p.switch === "yes" ? ["  A 12 mm latching push button (12 mm thread, a nut 14 mm across flats, 31 mm from under its head to the end of its plug), wired between the battery and the board."] : []),
       ...(p.sma === "yes" ? ["  An SMA bulkhead jack for the base (0.235 in D-hole, an 8 mm hex on its body, a flat of the hex parallel to the thread's flat), on a pigtail to the board's U.FL, and an SMA male-male barrel to join the antenna's lead."] : []),
+      ...(p.sma === "n" ? ["  An N female bulkhead jack for the base (16 mm thread with two flats 13.5 mm apart, a nut up to 22.9 mm across), on a pigtail to the board's U.FL."] : []),
+      ...(z && z.charger ? ["  A PeakMesh Pro solar charger, pushed onto its two pegs over the board, BAT and SYS up. Try it on the test plate first. Lift it off to slide the board out."] : []),
       ...(p.socket === "boom" ? ["  One M3 x 25 socket head screw and an M3 nut: the boom's lock, down through the roof and the wedge into the nut in the tail's top slot."] : []),
-      ...(p.top === "solar" ? ["  The finial, or the solar roof: a 30 mm piece of 1/8 in rod (or an M3 x 30 and nut) as its pin, VHB tape (3M 5952 or 4910), and a 5 V panel of about 136 x 110 mm."] : []),
+      ...(p.top === "solar" ? ["  For the top: the finial closes it. Or the solar roof: a 30 mm piece of 1/8 in rod (or an M3 x 30 and nut) as its pin, VHB tape (3M 5952 or 4910), and a 5 V panel of about 136 x 110 mm. Or the cap for a camera-style solar panel's swivel: three M4 x 12 screws and three M4 nuts, slid into the channels from the rim."] : []),
+      ...(p.top === "mount" ? ["  For the top: a camera-style solar panel (5 V) with a swivel mount on a 70 mm base, three M4 x 12 screws and three M4 nuts (7 mm across flats), slid into the channels from the rim."] : []),
       ...(p.top === "sleeve" ? ["  An 18 x 2.5 mm O-ring under the sleeve dipole's insert's head, greased, as under the SMA insert. Seal round the coax where it leaves the tube's socket with neutral cure silicone, so nothing runs down the tube into the pod."] : []),
       ...(p.top === "sma" ? ["  An SMA bulkhead jack with a long enough thread (the insert's head is 2 mm: the thread must reach through it, a lock washer and its nut, and leave enough for the antenna), and an 18 x 2.5 mm O-ring under the insert's head."] : []),
       ...(p.top === "n" ? ["  An N bulkhead jack (16 mm thread, two flats 13.5 mm apart), and a 34 x 2.5 mm O-ring under the insert's head. The insert's 3 mm head is a guess: check your connector's thread reaches through it and its nut."] : []),
       ...(p.mount === "clamps" ? ["  Two 1/2 in (12.7 mm) worm-drive hose clamps, long enough for the pole."] : ["  Four M3 hex nuts for the pad's side slots, and four M3 x 16 (the block) or M3 x 12 (a plate) to fix the mount. The block: a 1/4-20 nut for a tripod, or four M3 x 16 and nuts for the painter pole socket. The wall plate: two #8 or M4 pan head screws, 84 mm apart, one above the other. The magnet plate: three 43 mm rubber-coated magnets with a threaded hole (about 30 lb each; the plate is drawn for M5) and three M5 x 8 flat head screws, screwed on from behind before the plate goes on the pad."]),
-      "  The magnet base, if you'll use it: three 43 mm rubber-coated magnets with a threaded hole and their own M5 flat head screws, driven from above down the buttresses' counterbores: each head sits 9.3 mm above its magnet, for 14.3 mm screws into a 5.35 mm thread. The magnets stand out under it, so only their rubber touches the steel.",
+      "  The magnet base, if you'll use it: three 43 mm rubber-coated magnets with a threaded hole and their own M5 flat head screws, driven from above down the buttresses' counterbores: each head sits 10.8 mm above its magnet, for 14.3 mm screws into a 5.35 mm thread. The magnets stand out under it, so only their rubber touches the steel.",
       "", "BEFORE YOU PRINT IT",
-      "  The board's slots are cut for a 1.2 mm board. Measure yours at a long edge: if it isn't 1.2 mm, use cad/node_pod.py's PCB_T, or test-fit a core before the body.",
+      ...(screwed ? [`  The board's posts are placed for ${board.name}${board.sure ? ", from its maker's model" : ", from its maker's drawing: hold your board against the file's sizes first"}.`]
+        : [`  The board's slots are cut for a board ${board.t} mm thick and ${board.w} mm across. Measure yours at a long edge. If it isn't, print a core on its own and try the board in it before you print the body.${board.sure ? "" : ` For the ${board.name} some heights are estimates, so try the core first in any case.`}`]),
       "", "PUTTING IT TOGETHER",
-      "  1. The ports into the plug, nuts inside. The SMA goes in from inside, facing down: its hex drops into the pocket in the floor, which stops it spinning, and its lock washer and nut go on from below. 2. Wire the board: the pigtail to its LoRa U.FL, the solar cable (a 5 V panel) through the gland to its solar socket, the battery to its socket. 3. The board into its slots from the top, USB end up, screen out; the battery into its pocket behind the spine. 4. Test it now, with the screen in front of you. 5. The O-ring into the plug's groove, greased; the core up into the body, keys into the notches; screw the ring on until it clicks. 6. The top piece. 7. The boom: its nut into the tail's top slot, the tail in, TOP up, then the wedge, then the M3 x 25 down through the roof. 8. The mast.",
-      "  A cold note: lithium cells shouldn't be charged below 0 C, and nothing in the pod stops that.",
+      `  1. The ports into the plug, nuts inside. ${p.sma === "yes" ? "The SMA goes in from inside, facing down: its hex drops into the pocket in the floor, which stops it spinning, and its lock washer and nut go on from below." : p.sma === "n" ? "The N jack goes in from below, its gasket outside and its nut inside." : ""}`,
+      `  2. Wire the board: ${p.sma === "no" ? "" : "the pigtail to its LoRa U.FL, "}the solar cable (a 5 V panel) through the gland to its solar socket${z && z.charger ? ", or to the PeakMesh" : ""}, the battery to its socket. Connect the antenna before you power it: a transmitter with none can be damaged.`,
+      `  3. ${screwed ? "The board onto its posts, its parts facing out, with its screws." : "The board into its slots from the top, screen out, either end up (the one that's been built has its USB end down)."} ${held ? "The holder on the spine's back, its lower end on the ledge, its lower lead down the ledge's gap, held by its screws from inside, with the cells out." : "The battery into its pocket behind the spine, on a strip of mounting tape."} A zip tie round the core over the board, and one round the battery, keep it all still.`,
+      "  4. Test it now, with everything in front of you.",
+      "  5. The O-ring or the seal into the plug's groove, greased; the core up into the body, keys into the notches; screw the ring on by hand until it clicks. Nothing else holds it shut. The core goes in either way round: turn it so that the antenna's connector is on the side the boom's coax comes out of.",
+      "  6. The top piece.",
+      ...(p.socket === "boom" ? ["  7. The boom: its nut into the tail's top slot, the tail into the socket, TOP up, the wedge in over it, and the M3 x 25 down through the roof into the nut. Bring the coax down past the front to the SMA, with a dip below the pod so rain drips off."] : []),
+      `  ${p.socket === "boom" ? "8" : "7"}. ${p.mount === "clamps" ? "On the mast: the pole in the V, a hose clamp through each tunnel and round the pole. Snug, about 1 N.m." : "The mount on the pad with its four screws, then on its tripod, pole, wall or steel."} Give every cable a dip below the pod.`,
+      "  To open it: unscrew the ring, and the whole node slides down out of the body on its cables, still working.",
+      "  A cold note: lithium cells shouldn't be charged below 0 C (32 F) or above about 45 C (113 F), and nothing in the pod stops that.",
     ];
     return L;
   }
@@ -1707,25 +1836,28 @@
 
   const sizesRoom = (plan) => plan.sizes.room || 0;
 
+  /** The M3 that holds a rod: how far in its tip meets the thinnest rod, and the length that gets there with a little to spare. */
+  const rodScrew = (plan) => { const reach = plan.sizes.w / 2 - Math.min(...plan.rods.map((r) => r.d)) / 2; return { reach, len: m3For(reach + 1) }; };
+
   /** What to print and buy, as text to keep with the files. */
   function partsNotes(design, result) {
-    if (result.plan && result.plan.sleeve) return YS.SLEEVE.notes(design, result) + (result.plan.o.mount === "pod" ? "\n" + podNotes(Object.assign(podOptions(result.plan.o, design), { top: "sleeve", socket: "none", sma: "no" })).join("\n") + "\n" : "");
+    if (result.plan && result.plan.sleeve) return YS.SLEEVE.notes(design, result) + (result.plan.o.mount === "pod" ? "\n" + podNotes(Object.assign(podOptions(result.plan.o, design), { top: "sleeve", socket: "none", sma: "no" }), result.podSize).join("\n") + "\n" : "");
     const { plan, parts } = result, { o, rods, sections } = plan, L = [];
     const joints = sections.length - 1, driven = rods.find((r) => r.driven), dip = YS.dipole && YS.dipole.isDipole(design);
     const pin = design.hairpin && design.hairpin.length > 0 ? design.hairpin : null, cap = design.seriesC > 0 ? design.seriesC : 0;
     const stub = design.seriesStub && design.seriesStub.length > 0 ? design.seriesStub : null, cable = stub ? ((YS.CABLES || {})[stub.cable] || { name: stub.cable }).name : "";
-    if (dip) L.push(`${design.name}: printing and building`, "", "NOT YET BUILT: a vertical dipole from this tab hasn't been printed, built or swept. Its arm is the tested boom's tail and solder window, and the mast clamp is the tested one; the hairpin and capacitor match, the longer window and the arm itself are new.", "");
-    L.push(...(dip ? [] : [`${design.name}: printing and building`, ""]), ...(dip ? [] : ["TESTED: a boom from this tab has been printed in ASA, built into a working antenna and tuned, with its joint, gauge, check notches and screw holes, and the mast clamp, with the boom's tail (its nut slots were loosened on 2026-12-02 and not reprinted yet). NOT YET PRINTED: the coax's way past the reflector and out of the boom's side, with the rods 10 mm further from the mount for it (2026-12-23), the other mounts, and the rod lengths written on the boom's side. Test-fit those before you rely on them.", ""]), "PRINTING", `The boom: 0.2 mm layers, 5 walls, 15% gyroid infill, in plain PETG or ASA, no supports.`, ...(o.mount === "mast" ? ["The mast clamp: ASA, 5 walls, 40-50% gyroid infill, a brim, lying on its keel as the file has it, no supports (below)."] : []), "Not carbon fiber filled filament: its fibers conduct, and around the rods they would detune the antenna and soak up power. Glass fiber filled should be fine for the antenna, but print a new coupon in it, as it shrinks differently.",
-      `X-Y hole compensation ${HOLE_COMP} mm for the boom and coupon: their holes are modelled for it and come out too small without it. A mount's fine with or without it.`,
-      o.scale === 1 ? "Set your filament's shrinkage in the slicer, or the lengths will be short. For SUNLU ASA it's estimated at 99.65%, from a printed boom. Other brands differ." : `These are scaled ${(100 * o.scale).toFixed(2)}% across the bed for your printer's shrinkage. Leave the slicer's shrinkage at 100%.`, "");
+    if (dip) L.push(`${design.name}: printing and building`, "", "NOT YET BUILT: a vertical dipole from this tab hasn't been built or swept. Its arm has been printed, and printed well; its tail is the tested boom's, and the mast clamp is the tested one. Its longer window and its match haven't been tried.", "");
+    L.push(...(dip ? [] : [`${design.name}: printing and building`, ""]), ...(dip ? [] : ["TESTED: a boom from this tab has been printed in ASA, built into a working antenna and tuned, with its joint, gauge, check notches, screw holes and the rod lengths on its side, and the mast clamp, with the boom's tail; and one node pod, with a boom in its socket. The coax's way past the reflector and out of the boom's side has been printed since (December 2026), and a cable goes through it well. NOT TRIED YET: the tail's nut slots as they were loosened on December 2, 2026, the painter pole arm, the hand grip and the tripod mount. Test-fit those before you rely on them.", ""]), "PRINTING", `The boom: 0.2 mm layers, 5 walls, 40% infill, in plain PETG or ASA. Supports only under the solder window's roof, if your slicer wants them there.`, ...(o.mount === "mast" ? ["The mast clamp: ASA, 5 walls, 40-50% gyroid infill, a brim, lying on its keel as the file has it, no supports (below)."] : []), "ASA gives off fumes as it prints: use an enclosed printer, in a room with plenty of fresh air.", "Not carbon fiber filled filament: its fibers conduct, and around the rods they would detune the antenna and soak up power. Glass fiber filled should be fine for the antenna, but print a new coupon in it, as it shrinks differently.",
+      `X-Y hole compensation ${HOLE_COMP} mm for the boom and coupon: their holes are modeled for it and come out too small without it. A mount's fine with or without it.`,
+      o.scale === 1 ? "Set your filament's shrinkage in the slicer, or the lengths will be short. ASA on a Bambu X2D has come to about 99.65%. Yours will differ, so print and measure the test bar." : `These are scaled ${(100 * o.scale).toFixed(2)}% across the bed, from what your test bar measured. Print them with the same slicer settings as that bar, its shrinkage setting included.`, "");
     parts.forEach((p) => L.push(`${p.file}: ${p.size.map((v) => v.toFixed(1)).join(" x ")} mm. ${p.print}${p.placing ? " " + p.placing : ""}`));
     if (parts.some((p) => p.place && p.place.how === "corner")) L.push("", "CORNER TO CORNER: check that your slicer lets you use the plate's corners. Some printers keep an edge or a corner clear for purge lines, clips or the wipe tower.");
     if (plan.notches) L.push("", plan.gauge ? "CHECK THE PRINT BEFORE USING THE GAUGE" : "CHECK THE PRINT'S SIZE", `Set your calipers' outside jaws into the two notches on the boom's ${plan.notches.under ? "bottom face" : "top"} and close them on the stretch ${plan.notches.under ? "of that face" : "of top"} between the notches, against the notches' inner walls. It should read ${CAL_SPAN.toFixed(2)} mm, within about 0.15 mm. If it's off, the gauge's marks are off by about the same share, so fix the shrinkage and reprint, or cut with calipers instead.`);
     if (plan.gauge) {
-      L.push("", "CUTTING RODS WITH THE GAUGE", (plan.gauge.under ? "The gauge is in the boom's bottom face, which stays flat end to end where the top bends: turn the boom over. " : "") + `Lay the rod in the V ${plan.gauge.under ? "along that face" : "on top of the boom"}, with its end against the wall at the V's front end, by the 0. It can run off the boom's rear end. Each mark runs over the edge and down the side to its rod's name. Each mark is 0.6 mm wide and its middle is the length: its edge toward the 0 is 0.3 mm short, its other edge 0.3 mm long. Cut a little past the mark, away from the 0, then file to the mark's middle. Measure the first rod with calipers before you trust the rest.`);
+      L.push("", "CUTTING RODS WITH THE GAUGE", (plan.gauge.under ? "The gauge is in the boom's bottom face, which stays flat end to end where the top bends: turn the boom over. " : "") + `Lay the rod in the V ${plan.gauge.under ? "along that face" : "on top of the boom"}, with its end against the wall at the V's front end, by the 0. It can run off the boom's rear end. Each mark runs over the edge and down the side to its rod's name. Each mark is 0.6 mm wide and its middle is the length: its edge toward the 0 is 0.3 mm short, its other edge 0.3 mm long. Wear eye protection, as cut-off ends fly. Cut a little past the mark, away from the 0, then file to the mark's middle. Measure the first rod with calipers before you trust the rest.`);
       plan.gauge.marks.forEach((m) => L.push(`  ${m.rod}: ${m.length.toFixed(1)} mm`));
     }
-    if (joints) L.push("", "THE JOINT" + (joints > 1 ? "S" : ""), "Slide the tongue into the fork, ridges into grooves, until it stops. If it binds, sand the ridges, not the tongue's faces. Tighten the bolts only until the prongs close on the V: too much bends them. If you'll never take it apart, weld it: in ASA, brush a little acetone on the mating faces just before bolting it together, and the faces fuse into one piece (the owner's ASA joint couldn't be separated even with the bolts out). Keep it out of the rod holes, and let it stand a day before loading it. Acetone barely touches PETG; use glue there. If a rod passes through the tongue, slide the joint together before fitting that rod.");
+    if (joints) L.push("", "THE JOINT" + (joints > 1 ? "S" : ""), "Slide the tongue into the fork, ridges into grooves, until it stops. If it binds, sand the ridges, not the tongue's faces. Tighten the bolts only until the prongs close on the V: too much bends them. If a rod passes through the tongue, slide the joint together before fitting that rod. If you'll never take it apart, you can weld it. In ASA, brush a little acetone on the mating faces just before bolting: one joint made that way couldn't be pulled apart even with the bolts out. Acetone catches fire easily, so work in fresh air, well away from flames and sparks. Keep it out of the rod holes, and let the joint stand a day before loading it. Acetone barely touches PETG: use glue there.");
     if (plan.lengths && plan.lengths.labels.length) {
       const seen = [], each = plan.lengths.labels.filter((l) => !seen.includes(l.rod) && seen.push(l.rod));
       L.push("", "ROD LENGTHS ON THE BOOM", `Each rod's length to cut is written on the screws' side, beside its hole, so the boom says which rods it takes. The driven element's two halves each have their own: the length to cut each half${plan.o.allowance > 0 ? `, ${(+plan.o.allowance).toFixed(1)} mm longer in all than the model's guess` : ", with no trimming allowance set"}, as on the gauge and the Cut list. Then trim both tips equally by the VNA's readings, not to a length.`, ...each.map((l) => `  ${l.rod}: ${l.text} mm${l.driven ? " each half" : ""}`));
@@ -1737,27 +1869,26 @@
     if (plan.faces && (plan.faces.top || plan.faces.arrows.length)) L.push("", "WHICH WAY UP", "TOP marks the boom's top, the face with the gauge's V, and the arrows on both sides point to it.");
     const T = plan.taper;
     if (driven) {
-      L.push("", "THE DRIVEN ELEMENT", `Its window is ${T.win} mm long along the rods, so there's room to clip a heat sink, such as an alligator clip or hemostats, on each rod between the joint and the plastic. PETG softens at about 80 C and ASA at about 100 C, and brass carries heat fast, so keep the iron's touch short:`,
+      L.push("", "THE DRIVEN ELEMENT", `Its window is ${T.win} mm long along the rods, so there's room to clip a heat sink, such as an alligator clip or hemostats, on each rod between the joint and the plastic. Work in fresh air, with eye protection. PETG softens at about 80 C and ASA at about 100 C, and brass carries heat fast, so keep the iron's touch short:`,
         "  1. Tin both rods' inner ends and the coax's core and shield before the rods go in the boom.",
-        `  2. Slide the rods in and set the ${design.gap || 3} mm gap between them, centred in the window.`,
+        `  2. Slide the rods in and set the ${design.gap || 3} mm gap between them, centered in the window.`,
         "  3. Clip the heat sink on, touch each joint with a hot iron for about a second, and let it cool.",
         o.screws && T.drivenScrews ? "  4. Only then fit the two screws, so that they cut into cool plastic." : "  4. Let it cool fully before handling.",
         "  5. Sweep and trim it first. Then close the window with its printed cap (a two-beam's hub has one on the chamfer behind arm B, and one more on its side where the hairpin runs): press it in on a bead of neutral cure silicone, as the kind that smells of vinegar is acid and attacks brass and copper, and wipe off what squeezes out. Sweep again once it has cured, as it changes the tuning a little.");
     }
+    const holds = rodScrewList(fastenersOf(sections, rods, plan.sizes, T, o));
     if (o.screws) {
-      const through = sections.flatMap((s) => (s.next ? s.next.through : []));
-      const n = rods.filter((r) => !r.split && !through.includes(r)).length + (T.drivenScrews ? 2 * rods.filter((r) => r.split).length : 0);
-      L.push("", "SCREWS HOLDING THE RODS", `${n} holes in the boom's back, ${o.pilot} mm, under M3 so that the screw cuts its own thread. Check the size on the coupon first. A screw's tip reaches the rod about ${(plan.sizes.w / 2 - rods[0].hole / 2).toFixed(1)} mm in, so an M3 x 8 stands about 1.5 mm proud when it's tight. Turn it in only until it presses on the rod.`,
+      L.push("", "SCREWS HOLDING THE RODS", `${holds.n} holes in the boom's back, ${o.pilot} mm, under M3 so that the screw cuts its own thread. Check the size on the coupon first. A screw's tip reaches the rod about ${rodScrew(plan).reach.toFixed(1)} mm in, so an M3 x ${rodScrew(plan).len} stands about ${(rodScrew(plan).len - rodScrew(plan).reach).toFixed(1)} mm proud when it's tight. Turn it in only until it presses on the rod.${holds.lens.length > 1 ? ` Use ${holds.text}: a shorter one there would bottom out before it touched the rod.` : ""}`,
         "In the models, a screw at a rod's middle changes nothing, because it sits where the field across the rod is zero. The two on the driven element move the tuning by about 1 MHz. Fit them all before you trim on the VNA, and leave them in.");
     }
     if (dip) {
-      L.push("", stub ? "THE MATCH: A HAIRPIN AND A COAX STUB" : "THE MATCH: A HAIRPIN AND A CAPACITOR", `A dipole is about 73 ohm. ${pin && (cap || stub) ? `These two bring it to 50, for an SWR the model puts at about 1.15 across the band, against about 1.45 without them.` : "This one has no match, so expect an SWR of about 1.45 at best."}`);
+      L.push("", stub ? "THE MATCH: A HAIRPIN AND A COAX STUB" : cap ? "THE MATCH: A HAIRPIN AND A CAPACITOR" : "NO MATCH", `A dipole is about 73 ohm. ${pin && (cap || stub) ? `These two bring it to 50, for an SWR the model puts at about 1.15 across the band, against about 1.45 without them.` : "This one has no match, so expect an SWR of about 1.45 at best."}`);
       if (pin) L.push(`  1. The hairpin: a U of ${pin.d} mm bare copper wire (${pin.d >= 1 ? "18 AWG" : "about 20 AWG"}), its two legs ${fmt1(pin.spacing)} mm apart and ${fmt1(pin.length)} mm long from the rods' inner ends to the short across their far ends. Solder each leg to its half ${fmt1((pin.spacing - (design.gap || 3)) / 2)} mm out from the half's inner end, so the legs stand ${fmt1(pin.spacing)} mm apart, and run them back along the window, away from the dipole, flat and in the open: plastic or silicone around it changes it. The window runs ${PIN_ROOM} mm past it, so the short can be moved: the Tune tab says which way and how far.`);
-      if (stub) L.push(`  2. The stub, in place of a capacitor: ${fmt1(stub.length + 2)} mm of ${cable}, open at its far end, to be trimmed to ${fmt1(stub.length)} mm from where its braid is soldered to its open end's cut. It goes in series with the feed coax's centre conductor: the feed's centre conductor to the stub's braid at one end, the stub's centre conductor (at the same end) to the upper half (and the hairpin's leg on it). The feed coax's shield goes to the lower half (and the other leg). So the stub's braid isn't grounded: lay it back along the window beside the hairpin, not toward the dipole. Cut the open end clean, its centre conductor well clear of the braid, and seal it with neutral cure silicone: water in it changes it a lot. It acts as a capacitor, the longer the bigger: trim half a millimetre at a time on the VNA, as the Tune tab says. It only gets shorter, which is why it starts 2 mm long.`);
-      if (cap) L.push(`  2. The capacitor: a ${cap} pF C0G (NP0) ceramic chip capacitor, 0805 or 0603, rated 50 V or more. It goes in series with the coax's centre conductor: centre conductor, capacitor, then the upper half (and the hairpin's leg on it). The coax's shield goes to the lower half (and the other leg). Keep every lead as short as it will go: at 900 MHz each extra millimetre counts.`);
+      if (stub) L.push(`  2. The stub, in place of a capacitor: ${fmt1(stub.length + 2)} mm of ${cable}, open at its far end, to be trimmed to ${fmt1(stub.length)} mm from where its braid is soldered to its open end's cut. It goes in series with the feed coax's center conductor: the feed's center conductor to the stub's braid at one end, the stub's center conductor (at the same end) to the upper half (and the hairpin's leg on it). The feed coax's shield goes to the lower half (and the other leg). So the stub's braid isn't grounded: lay it back along the window beside the hairpin, not toward the dipole. Cut the open end clean, its center conductor well clear of the braid, and seal it with neutral cure silicone: water in it changes it a lot. It acts as a capacitor, the longer the bigger: trim half a millimeter at a time on the VNA, as the Tune tab says. It only gets shorter, which is why it starts 2 mm long.`);
+      if (cap) L.push(`  2. The capacitor: a ${cap} pF C0G (NP0) ceramic chip capacitor, 0805 or 0603, rated 50 V or more. It goes in series with the coax's center conductor: center conductor, capacitor, then the upper half (and the hairpin's leg on it). The coax's shield goes to the lower half (and the other leg). Keep every lead as short as it will go: at 900 MHz each extra millimeter counts.`);
       L.push(`  ${pin || cap || stub ? (pin && (cap || stub) ? 3 : 2) : 1}. The coax leaves the dipole's middle at right angles and must stay that way along the arm to the mast, or it becomes part of the antenna and skews the pattern. Clip a ferrite choke rated for UHF onto it where it leaves the arm, and run it down the mast from there.`);
-      L.push("", "MOUNTING", `Push the arm's tail into the socket until it stops, and fit the pin. On a ${fmt1(design.mast.d)} mm mast the clamp holds the dipole ${Math.round(design.mast.behind)} mm from the mast's middle, as the design has it: ${design.mast.on ? "the mast is in the model, and its pattern is lopsided by it, as the Design tab shows" : "the design takes the pole to be wood, fiberglass or plastic; a metal one would make its pattern lopsided"}. A thicker mast sits further back in the clamp's V.`);
-    } else if (o.mount !== "none") L.push("", "MOUNTING", `Push the boom's tail into the socket until it stops, and fit the pin. The socket ends ${fmt1(sizesRoom(plan) - MOUTH)} mm behind the reflector, so the reflector stays in the boom, glued if you like.`);
+      L.push("", "MOUNTING", `Push the arm's tail into the socket until it stops, and fit its screws (below). On a ${fmt1(design.mast.d)} mm mast the clamp holds the dipole ${Math.round(design.mast.behind)} mm from the mast's middle, as the design has it: ${design.mast.on ? "the mast is in the model, and its pattern is lopsided by it, as the Design tab shows" : "the design takes the pole to be wood, fiberglass or plastic; a metal one would make its pattern lopsided"}. A thicker mast sits further back in the clamp's V.`);
+    } else if (o.mount !== "none") L.push("", "MOUNTING", `Push the boom's tail into the socket until it stops, and fit ${o.mount === "mast" ? "its screws (below)" : "the bolt that pins it"}. The socket ends ${fmt1(sizesRoom(plan) - MOUTH)} mm behind the reflector, so the reflector stays in the boom, glued if you like.`);
     const clamp = parts.find((p) => p.id === "mast_mount");
     if (clamp) L.push("", "THE MAST CLAMP", clamp.owners
       ? "This is the clamp that was printed and tested, every fillet, with its socket cut to this boom's tail so the boom sits level. Put the boom in with TOP up: upside down it sits a few degrees off level, and its screws may not line up."
@@ -1766,28 +1897,23 @@
     const tun = plan.sizes.tunnel;
     if (driven && tun && tun.level) {
       const past = tun.rod !== null, ahead = fmt1(tun.x1 - MOUTH);
-      L.push("", "THE COAX", `It ${past ? "stays inside the boom past the reflector" : "runs inside the arm"}: from the back of the solder window, across to the coax's side${past ? ", past the reflector's exact middle," : ""} and out of the ${past ? "boom" : "arm"}'s side ${ahead} mm ahead of the mount. ${past ? "A rod has no voltage at its middle, and a wire square to it takes nothing from its current, so there the coax hardly counts, where hung beside the reflector or run back loosely across it, it changed the SWR a lot. " : ""}Push the coax's bare end in at that opening until it comes out in the window, before soldering. Outside, take it back along the mount's side and tie it there, then down the mast${past ? ": left to hang where it comes out, it still moves the SWR some" : ""}. Let it dip below the opening first, so that rain drips off it. ${past ? "The tunnel falls a little from the window to the reflector and is then level" : "The tunnel is nearly level"}, so it won't drain a wet window: fill the window with silicone or fit its cap, and seal round the coax at the opening. ${TUNNEL.d} mm across: made for RG316 (2.5 mm) or thinner. NOT YET PRINTED: this way out${past ? `, and the ${fmt1(sizesRoom(plan))} mm more boom between the reflector and the mount that it needs,` : ""} new on 2026-12-23. Try the coax in it before you solder. Every mount fits as before, ones already printed too.`);
+      L.push("", "THE COAX", `It ${past ? "stays inside the boom past the reflector" : "runs inside the arm"}: from the back of the solder window, across to the coax's side${past ? ", past the reflector's exact middle," : ""} and out of the ${past ? "boom" : "arm"}'s side ${ahead} mm ahead of the mount. ${past ? "At a rod's middle the coax hardly counts. Hung beside the reflector, or run back loosely across it, it changed the SWR a lot. " : ""}Push the coax's bare end in at that opening until it comes out in the window, before soldering. Outside, take it back along the mount's side and tie it there, then down the mast${past ? ": left to hang where it comes out, it still moves the SWR some" : ""}. Let it dip below the opening first, so that rain drips off it. The tunnel won't drain a wet window, so fill the window with silicone or fit its cap, and seal round the coax at the opening. It's ${TUNNEL.d} mm across, for RG316 (2.5 mm) or thinner. One has been printed, and a cable goes through it well: try yours in it before you solder. Every mount fits as before, ones already printed too.`);
     }
     else if (driven && tun) L.push("", "THE COAX", `It runs in a tunnel ${tun.low ? `from the solder window's lower wall (there's no room behind the window for one that enters level at its middle), down and back at ${tun.deg} degrees` : `that enters the solder window level through the middle of its back wall, pointing straight at the feed point between the driven element's halves, then bends down and back at ${tun.deg} degrees`} and out through the boom's bottom face ${fmt1(driven.x - tun.x1)} mm behind the driven element${joints && plan.sections.findIndex((s) => driven.x >= s.x0 && driven.x <= s.x1) > 0 ? ", on the piece that holds it" : ""}. Being downhill from the bend, rain can't run up it into the solder, but water in the window's lower half can't drain out through it, so fill the window with silicone or fit its cap. Thread the coax up through it from below before soldering${tun.low ? "" : ": it comes out square to the window's back wall, ready to split to the two halves"}. Keep it off the reflector: take it back tight against the boom's underside to the mast, not loosely, as where it crosses the reflector lower down it changes the SWR, with a drip loop at the mast. ${TUNNEL.d} mm across: made for RG316 (2.5 mm) or thinner. Seal round the coax at the bottom with neutral cure silicone.`);
     else if (driven && plan.sections[0].x1 >= driven.x) L.push("", "THE COAX", "There's no room for a tunnel down from the window, so it lies in the open groove along the boom's coax side, back to the rear end. Tape it in, and seal where it leaves the window with neutral cure silicone.");
     L.push("", "HARDWARE");
     rods.forEach((r) => L.push(`  ${r.driven ? `${r.name}: 2 rods` : `${r.name}: 1 rod`}, ${r.d} mm ${r.material === "aluminium" ? "aluminum" : r.material}`));
     if (joints) {
-      const grip = 2 * jointY(plan.sizes.w).thick - JOINT.bolt.headDepth - JOINT.bolt.nutDepth + JOINT.bolt.nut, bolt = [20, 25, 30, 35, 40, 50].find((n) => n >= grip) || Math.ceil(grip);
-      L.push(`  ${2 * joints} M3 x ${bolt} socket-head bolts with nuts, across the joint${joints > 1 ? "s" : ""}. The heads and nuts sit in the recesses in the prongs`);
+      L.push(`  ${2 * joints} M3 x ${jointBolt(plan.sizes.w)} socket-head bolts with nuts, across the joint${joints > 1 ? "s" : ""}. The heads and nuts sit in the recesses in the prongs`);
     }
     if (driven) L.push("  Coax, RG316 or thinner, soldered at the window at the driven element, through the tunnel");
     if (dip && pin) L.push(`  About 60 mm of ${pin.d} mm bare copper wire, for the hairpin`);
     if (dip && cap) L.push(`  One ${cap} pF C0G (NP0) chip capacitor, 0805 or 0603, 50 V or more. Buy a few: they're tiny`);
     if (dip && stub) L.push(`  About 50 mm of ${cable} coax for the stub, and a dab of neutral cure silicone for its open end`);
     if (dip) L.push("  A clip-on ferrite choke rated for UHF, for the coax at the mast");
-    if (o.screws) {
-      const through = sections.flatMap((s) => (s.next ? s.next.through : []));
-      const n = rods.filter((r) => !r.split && !through.includes(r)).length + (T.drivenScrews ? 2 * rods.filter((r) => r.split).length : 0);
-      L.push(`  ${n} M3 x 8 screws, steel or stainless, to hold the rods`);
-    }
-    (MOUNTS[o.mount].hardware || []).forEach((h) => L.push("  " + h));
-    if (o.mount === "pod") L.push("", ...podNotes(podOptions(o, design)));
+    if (o.screws) L.push(`  ${holds.text} screws, steel or stainless, to hold the rods`);
+    hardwareFor(o.mount, plan, !!(clamp && clamp.owners), design.polarization === "horizontal").forEach((h) => L.push("  " + h));
+    if (o.mount === "pod") L.push("", ...podNotes(podOptions(o, design), result.podSize));
     L.push("", "IF IT GOES ON A ROOF OR A MAST", "Look up first and stay well clear of power lines, including while raising it. Ground the mast and coax as your local rules require, and check any permits. Don't raise it in wind or near storms.");
     L.push("", "These parts come from Yagi Studio. They're a model's answer until you've swept the real antenna with a VNA.");
     return L.join("\n") + "\n";
@@ -1817,9 +1943,9 @@
     return loading;
   }
 
-  Object.assign(YS, { PARTS: { MOUNTS, CAP, CAP_PRINT, windowCap, BRIM, HOLE_COMP, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, NUT_SLOT, LETTERS, JOINT,
+  Object.assign(YS, { PARTS: { MOUNTS, CAP, CAP_PRINT, windowCap, BRIM, HOLE_COMP, fastenersOf, rodScrewList, jointBolt, m3For, clampAt, PIN_NUT, POLE, TRIPOD, STRAP, CRADLE, GROOVE_COAX: COAX, CAL_SPAN, FIT, REAR, MOUTH, SCREW, WINDOW, POLE_BEHIND: -poleBehind(), POLE_TILT: POLE.tilt, NUTS, NUT_SLOT, LETTERS, JOINT,
     // the fork-and-tongue joint's pieces, for another module's booms (src/twobeam-parts.js: a two-beam hub's arms)
-    joint: { y: jointY, tongue, tongueOutline, fork, teardrop, hexUp, outerY, prongTipR }, screwHole, SCREW_RELIEF, BRIM }, planParts, buildParts, partsNotes, forkPiece, mastBehind, mastBehindRod, loadManifold, partPlacing: placing });
+    joint: { y: jointY, tongue, tongueOutline, fork, teardrop, hexUp, outerY, prongTipR }, screwHole, SCREW_RELIEF, BRIM, poleSocketAt }, planParts, buildParts, partsNotes, forkPiece, mastBehind, mastBehindRod, loadManifold, meshOf, partPlacing: placing });
   // a vertical dipole's arm: the closest it can stand to a 42 mm mast's middle in the clamp, and the arm for a design
   YS.ARM = { min: Math.ceil(mastBehind(42) + ARM_MIN), of: armOf };
   YS.PARTS.JOINT = JOINT;

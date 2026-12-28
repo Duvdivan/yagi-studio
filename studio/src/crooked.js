@@ -110,7 +110,7 @@
    *     az     which way the tip goes: 0 forward, away from the reflector; 180 toward the reflector; 90 to +y
    *     from   where along the half it starts, mm from the centre (default: where it leaves the boom)
    *     curve  an even curve from there, reaching deg at the tip, instead of a sharp bend
-   *     radius a bend round a circle of this radius (mm, to the rod's centreline) from there, then straight: a real
+   *     radius a bend round a circle of this radius (mm, to the rod's centerline) from there, then straight: a real
    *            rod can't take a sharp corner, and a Moxon's (src/moxon.js) corners are about twice the rod's width
    */
   function aimAt(c, u, ends) {
@@ -138,8 +138,8 @@
     return out;
   }
 
-  /** One rod's mesh in space. */
-  function buildRod(w, c) {
+  /** One rod's mesh in space. like: the same rod in another version of the antenna (variants, below), to be cut into panels as it was. */
+  function buildRod(w, c, like) {
     let M = 2 * w.m, s = new Float64Array(M + 1);
     const h = w.h;
     for (let j = 0; j <= w.m; j++) { s[w.m + j] = w.z[j]; s[w.m - j] = -w.z[j]; }
@@ -149,22 +149,25 @@
     for (const [half, dir] of [[c.upper, 1], [c.lower, -1]]) {
       if (!half || half.curve || half.radius) continue;
       const from = half.from === undefined ? BOOM_FACE : half.from;
+      if (!(from > 0) || from >= (dir > 0 ? ends[1] : -ends[0])) continue;      // from the rod's very middle, where there's a node already
       let best = 1, far = Infinity;
       for (let j = 1; j < w.m; j++) { const e = Math.abs(Math.abs(s[w.m + dir * j]) - from); if (e < far) { far = e; best = j; } }
       s[w.m + dir * best] = dir * from;
     }
     // panels no longer than a sixth of a round bend's arc over it and a radius each side, so that the chords follow it
-    let mid = w.m;
+    let mid = w.m, cuts = null;
     if ((c.upper && c.upper.radius) || (c.lower && c.lower.radius)) {
       const out = [];
+      cuts = new Array(M).fill(1);
       for (let i = 0; i < M; i++) {
         out.push(s[i]);
+        if (like && like.cuts) { const n = cuts[i] = like.cuts[i]; for (let q = 1; q < n; q++) out.push(s[i] + (s[i + 1] - s[i]) * q / n); continue; }
         const half = 0.5 * (s[i] + s[i + 1]) >= 0 ? c.upper : c.lower;
         if (!half || !half.radius) continue;
         const from = half.from === undefined ? BOOM_FACE : half.from, arc = half.radius * half.deg * RAD;
         const lo = Math.abs(s[i]) < Math.abs(s[i + 1]) ? Math.abs(s[i]) : Math.abs(s[i + 1]), hi = Math.max(Math.abs(s[i]), Math.abs(s[i + 1]));
         if (hi < from - half.radius || lo > from + arc + half.radius) continue;
-        const n = Math.ceil((s[i + 1] - s[i]) / (arc / 6));
+        const n = cuts[i] = Math.ceil((s[i + 1] - s[i]) / (arc / 6));
         for (let q = 1; q < n; q++) out.push(s[i] + (s[i + 1] - s[i]) * q / n);
       }
       out.push(s[M]);
@@ -199,7 +202,7 @@
     // dipole's tube, whose top face is at the gap's lower edge
     const ap = new Float64Array(M), step = c.stepAt === undefined ? 0 : c.stepAt;
     for (let j = 0; j < M; j++) ap[j] = c.lowerA && 0.5 * (s[j] + s[j + 1]) < step ? c.lowerA : w.a;
-    return { a: w.a, ap, sigma: w.sigma, M, mid, s, p, d, tan, pts, off: 0, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
+    return { a: w.a, ap, sigma: w.sigma, M, mid, s, p, d, tan, pts, cuts, off: 0, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
   }
 
   /** Panel edges along a straight piece, fine at both its ends, as solver.js grades toward a tip. */
@@ -215,16 +218,16 @@
    * A folded dipole as one closed loop of rod: up from the feed at the middle of one leg, across the top,
    * down the other leg, across the bottom and back to the feed. The legs are fold.gap apart, along x (the boom)
    * or y (across it), and the current has no ends: its tents run right round the loop. The corners are sharp, or round
-   * (fold.radius, mm on the wire's centreline: a quarter circle, as a wire bent round a former).
+   * (fold.radius, mm on the wire's centerline: a quarter circle, as a wire bent round a former).
    * e.L is the length of the legs, centre to centre of the links. The legs are centred on the boom unless fold.at gives the
    * fed leg's place across it (along y only, as a loop Yagi's loop stands out to one side with its fed leg in the boom), and
    * a negative gap puts the other leg on the -y side.
    * Or fold.path gives the loop's corners in space, mm, in order, the first where it's fed (a biquad's diamond, fed at its
    * inner corner); the loop closes back to it, and every corner but that one is rounded by fold.radius. fold.runA, mm, is
-   * the radius of the straight pieces each side of the feed: a biquad's two diamonds share one feed stub, modelled as two
+   * the radius of the straight pieces each side of the feed: a biquad's two diamonds share one feed stub, modeled as two
    * stubs side by side, touching, each of radius a / sqrt 2, which together act as the one stub of radius a.
    */
-  function buildFolded(e, fold, lam, q) {
+  function buildFolded(e, fold, lam, q, like) {
     const a = e.d / 2, h = e.L / 2, dx = fold.along === "x" ? fold.gap : 0, dy = fold.along === "x" ? 0 : fold.gap;
     const x0 = e.x - dx / 2, y0 = fold.along !== "x" && fold.at !== undefined ? fold.at : -dy / 2;
     const corners = fold.path ? fold.path.concat([fold.path[0]]) : [[x0, y0, 0], [x0, y0, h], [x0 + dx, y0 + dy, h], [x0 + dx, y0 + dy, -h], [x0, y0, -h], [x0, y0, 0]];
@@ -244,7 +247,7 @@
       } else { pieces.push({ A: from, B: C }); from = C; }
     }
     pieces.push({ A: from, B: corners[corners.length - 1] });
-    const pts = [corners[0]], s = [0], run = [];      // run: whether each panel is on a feed piece (the first or the last)
+    const pts = [corners[0]], s = [0], run = [], cuts = [];      // run: whether each panel is on a feed piece (the first or the last); cuts: how each straight piece is cut, as parts of its length
     for (const [ip, pc] of pieces.entries()) {
       const onRun = ip === 0 || ip === pieces.length - 1;
       const A = pc.A, B = pc.B;
@@ -263,7 +266,8 @@
       }
       const len = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
       if (len < 1e-9) continue;
-      const edges = gradedPiece(len, onRun && fold.runA ? Math.min(a, fold.runA) : a, lam, q);
+      const edges = like && like.cuts ? like.cuts[cuts.length].map((v) => v * len) : gradedPiece(len, onRun && fold.runA ? Math.min(a, fold.runA) : a, lam, q);
+      cuts.push(edges.map((v) => v / len));
       for (let i = 1; i < edges.length; i++) {
         const u = edges[i] / len;
         pts.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u]);
@@ -290,13 +294,13 @@
     });
     const material = YS.MATERIALS[e.material] || YS.MATERIALS.aluminium;
     const ap = fold.runA ? Float64Array.from(run, (on) => (on ? fold.runA : a)) : undefined;
-    return { a, ap, sigma: e.sigma !== undefined ? e.sigma : material.sigma, M, s: Float64Array.from(s), p, d, tan, pts: rules, off: 0, closed: true, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
+    return { a, ap, sigma: e.sigma !== undefined ? e.sigma : material.sigma, M, s: Float64Array.from(s), p, d, tan, pts: rules, cuts, off: 0, closed: true, shapes: RULES.map((rule) => new Float64Array(4 * M * rule.x.length)) };
   }
 
   /**
    * A collinear (src/collinear.js): one upright rod fed off its middle, its lower part a tube of another radius (a sleeve
    * dipole's), and above the feed rod sections joined end to end, each joint bridged by a shorted two-wire stub. The rod is
-   * modelled whole through the joints, as it is through the feed gap, and each stub is a load in series at a node put on
+   * modeled whole through the joints, as it is through the feed gap, and each stub is a load in series at a node put on
    * the joint's middle: its own field and its coupling to the rod are left out, as NEC's TL card leaves them out.
    * c: { below (mm from the feed's middle down to the lower tip), lowerA (mm, the radius below the gap; the rod's if none),
    * sections (mm: the feed's middle to the first joint's middle, joint to joint, the last to the top tip), joints: [{ gap,
@@ -509,13 +513,13 @@
     const wires = YS.buildWires(design, opt);
     const q = typeof opt.quality === "number" ? opt.quality : YS.QUALITY[opt.quality || "normal"], lam = C * 1000 / design.f0;
     const list = design.elements.concat(design.extra || []);
-    const gap = design.gap === undefined ? 3 : design.gap;
-    const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q) : buildRod(w, list[i].crook || {})));
+    const gap = design.gap === undefined ? 3 : design.gap, like = opt.like ? opt.like.rods : [];
+    const rods = wires.map((w, i) => (list[i].colin ? (list[i].colin.joints.some((jt) => jt.stub && jt.stub.out > 0) ? buildCollinearWire : buildCollinear)(list[i], list[i].colin, i === design.feed ? gap : 0, lam, q) : list[i].fold ? buildFolded(list[i], list[i].fold, lam, q, like[i]) : buildRod(w, list[i].crook || {}, like[i])));
     if (design.braid && design.braid.path && design.braid.path.length) rods.push(buildBraid(design.braid, rods, design.feed, gap, lam, q));
     let N = 0;
     for (const r of rods) { r.off = N; N += r.closed || r.joint ? r.M : r.M - 1; }
     for (const r of rods) if (r.joint) rods[r.joint.rod].extra = { panel: r.joint.panel, end: r.joint.end, sign: r.joint.sign, unknown: r.off };
-    return { design, rods, N, gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], phasing: design.phasing || null, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
+    return { design, rods, N, counts: wires.map((w) => w.m), gap: design.gap === undefined ? 3 : design.gap, z0: design.z0 || 50, feed: design.feed, feeds: design.feeds || [design.feed], phasing: design.phasing || null, leadX: wires[design.feed].leadX || 0, match: YS.matchOf(design), lastY: 0,
       re: new Float64Array(N * N), im: new Float64Array(N * N), xr: new Float64Array(N), xi: new Float64Array(N), v: new Float64Array(N) };
   }
 
@@ -569,6 +573,11 @@
     E.fill(0);
     const Q = RULES[rule].x.length, pa = A.pts[rule], pb = B.pts[rule], sa = A.shapes[rule], sb = B.shapes[rule], a = A.a;
     const c = A.tan[3 * i] * B.tan[3 * j] + A.tan[3 * i + 1] * B.tan[3 * j + 1] + A.tan[3 * i + 2] * B.tan[3 * j + 2];
+    // Between two rods the kernel is its mean round both of them, not that of their axes: each a uniform tube, as solver.js has it.
+    // In x = R^2, with rho the way across from one to the other, the mean of f is f + (a^2 + b^2) (f' + rho^2 f'') to second order,
+    // which is all a mast needs (a^2 / rho^2 is 0.06 for 42 mm at 85). Nothing for a braid, which is measured from a rod's skin.
+    const ra = skin ? 0 : A.ap ? A.ap[i] : A.a, rb = B.ap ? B.ap[j] : B.a, aa = ra * ra + rb * rb, T = ra > rb ? A : B, o3 = 3 * (ra > rb ? i : j);
+    const tx = T.tan[o3], ty = T.tan[o3 + 1], tz = T.tan[o3 + 2];
     for (let u = 0; u < Q; u++) {
       const oa = 3 * (i * Q + u), ax = pa[oa], ay = pa[oa + 1], az = pa[oa + 2], fa = 4 * (i * Q + u);
       const f0 = sa[fa], f1 = sa[fa + 1], g0 = sa[fa + 2], g1 = sa[fa + 3];
@@ -576,7 +585,12 @@
         const ob = 3 * (j * Q + v), dx = ax - pb[ob], dy = ay - pb[ob + 1], dz = az - pb[ob + 2], fb = 4 * (j * Q + v);
         const D = Math.sqrt(dx * dx + dy * dy + dz * dz + (skin ? skin * skin : 0));
         if (same && !apart) { if (A.ap) tubeKernel2(D, A.ap[i], A.ap[j], k); else tubeKernel(D, a, k); }
-        else { const kR = k * D; gr = Math.cos(kR) / D; gi = -Math.sin(kR) / D; }
+        else {
+          const kR = k * D, ck = Math.cos(kR), sk = Math.sin(kR), inv = 1 / D, inv2 = inv * inv, w = 0.5 * aa * inv2;
+          const s = dx * tx + dy * ty + dz * tz, across = skin || w > 0.25 ? 0 : 0.5 * w * (1 - s * s * inv2), q = 3 - kR * kR;      // rho^2 / R^2 times w / 2
+          gr = inv * (ck - w * (ck + kR * sk) + across * (q * ck + 3 * kR * sk));
+          gi = -inv * (sk + w * (kR * ck - sk) - across * (3 * kR * ck - q * sk));
+        }
         const f2 = sb[fb], f3 = sb[fb + 1], g2 = sb[fb + 2], g3 = sb[fb + 3];
         const e00 = k * c * f0 * f2 - g0 * g2 / k, e01 = k * c * f0 * f3 - g0 * g3 / k;
         const e10 = k * c * f1 * f2 - g1 * g2 / k, e11 = k * c * f1 * f3 - g1 * g3 / k;
@@ -586,8 +600,11 @@
     }
   }
 
-  /** Fills the impedance matrix at wavenumber k: every pair of panels, then the skin effect. */
-  function fill(sys, k, omega) {
+  /**
+   * Fills the impedance matrix at wavenumber k: every pair of panels, then the skin effect. kept: { re, im, same }, the matrix of
+   * an antenna with the same mesh and which of its rods are the very same here, whose part of it is copied (variants).
+   */
+  function fill(sys, k, omega, kept) {
     const { rods, N, re, im } = sys, pre = ETA / (4 * Math.PI);
     re.fill(0); im.fill(0);
     fillShapes(sys, k);
@@ -618,6 +635,14 @@
       const A = rods[ra];
       for (let rb = ra; rb < rods.length; rb++) {
         const B = rods[rb], same = ra === rb;
+        if (kept && kept.same[ra] && kept.same[rb]) {
+          const a1 = ra + 1 < rods.length ? rods[ra + 1].off : N, b1 = rb + 1 < rods.length ? rods[rb + 1].off : N;
+          for (let m = A.off; m < a1; m++) for (let n = B.off; n < b1; n++) {
+            re[m * N + n] = kept.re[m * N + n]; im[m * N + n] = kept.im[m * N + n];
+            if (!same) { re[n * N + m] = kept.re[n * N + m]; im[n * N + m] = kept.im[n * N + m]; }
+          }
+          continue;
+        }
         for (let i = 0; i < A.M; i++) {
           const ax = 0.5 * (A.p[3 * i] + A.p[3 * i + 3]), ay = 0.5 * (A.p[3 * i + 1] + A.p[3 * i + 4]), az = 0.5 * (A.p[3 * i + 2] + A.p[3 * i + 5]);
           for (let j = same ? i : 0; j < B.M; j++) {
@@ -643,7 +668,7 @@
         }
       }
       // skin effect: a surface impedance per unit length, over the tents' overlaps
-      if (isFinite(A.sigma)) {
+      if (isFinite(A.sigma) && !(kept && kept.same[ra])) {
         const rs = Math.sqrt(omega * MU0 / (2 * A.sigma));
         for (let j = 0; j < A.M; j++) {
           const zs = (A.sp ? Math.sqrt(omega * MU0 / (2 * A.sp[j])) : rs) / (2 * Math.PI * (A.ap ? A.ap[j] : A.a) * 1e-3) * 1e-3;
@@ -816,7 +841,8 @@
           sr += ir * cr - ii * ci;
           si += ir * ci + ii * cr;
         }
-        for (let a = 0; a < 3; a++) { out[2 * a] += sr * r.tan[3 * j + a]; out[2 * a + 1] += si * r.tan[3 * j + a]; }
+        const c = ux * r.tan[3 * j] + uy * r.tan[3 * j + 1] + uz * r.tan[3 * j + 2], tube = YS.tubeFactor(k * (r.ap ? r.ap[j] : r.a), Math.sqrt(Math.max(0, 1 - c * c)));
+        for (let a = 0; a < 3; a++) { out[2 * a] += tube * sr * r.tan[3 * j + a]; out[2 * a + 1] += tube * si * r.tan[3 * j + a]; }
       }
     }
     return out;
@@ -853,8 +879,15 @@
     sys.v.set(vA); luSolve(sys); const aR = sys.xr.slice(), aI = sys.xi.slice();
     sys.re.set(re0); sys.im.set(im0); sys.v.set(vB); luSolve(sys); const bR = sys.xr.slice(), bI = sys.xi.slice();
     const dot = (v, r, i) => { let s = 0, t = 0; for (let n = 0; n < N; n++) { s += v[n] * r[n]; t += v[n] * i[n]; } return [s, t]; };
-    const Y11 = dot(vA, aR, aI), Y21 = dot(vB, aR, aI), Y12 = dot(vA, bR, bI), Y22 = dot(vB, bR, bI);
-    // the line: electrical length and loss as theta = beta l - j alpha l
+    const Y11 = dot(vA, aR, aI), Y21 = dot(vB, aR, aI), Y12 = dot(vA, bR, bI), Y22 = dot(vB, bR, bI), { VB, I } = throughLine(P, Y11, Y12, Y21, Y22, f);
+    for (let n = 0; n < N; n++) { sys.xr[n] = aR[n] + VB[0] * bR[n] - VB[1] * bI[n]; sys.xi[n] = aI[n] + VB[0] * bI[n] + VB[1] * bR[n]; }
+    sys.v.set(vA);
+    sys.lastPhase = { VB, Y11, Y12, Y21, Y22 };
+    return I;
+  }
+  /** The line P between two ports, from their admittances: with 1 V at the front port, the rear one's voltage and the source's current. */
+  function throughLine(P, Y11, Y12, Y21, Y22, f) {
+    // electrical length and loss as theta = beta l - j alpha l
     const lam = C * 1000 / f, beta = 2 * Math.PI / (lam * (P.vf || 1)), alpha = (P.loss || 0) / 8.686 / 1000;   // per mm
     const th = [beta * P.length, -alpha * P.length], c = cx.cos(th), s = cx.sin(th), z0 = P.z0, jZs = cx.mul([0, z0], s);
     // the far end's voltage V' and current out I' with the rear port on it (crossed: the port sees -V', -I'):
@@ -864,11 +897,17 @@
     const VB = [-sg * Vp[0], -sg * Vp[1]];
     const Ip = cx.add([-sg * Y21[0], -sg * Y21[1]], cx.mul(Y22, Vp));
     const Iline = cx.add(cx.mul(cx.div(cx.mul([0, 1], s), [z0, 0]), Vp), cx.mul(c, Ip));
-    const Isrc = cx.add(cx.add(Y11, cx.mul(Y12, VB)), Iline);
-    for (let n = 0; n < N; n++) { sys.xr[n] = aR[n] + VB[0] * bR[n] - VB[1] * bI[n]; sys.xi[n] = aI[n] + VB[0] * bI[n] + VB[1] * bR[n]; }
-    sys.v.set(vA);
-    sys.lastPhase = { VB, Y11, Y12, Y21, Y22 };
-    return Isrc;
+    return { VB, I: cx.add(cx.add(Y11, cx.mul(Y12, VB)), Iline) };
+  }
+
+  /** The filled matrix solved for 1 V at the feed: the feed's current, [re, im], the currents left in sys. */
+  function drive(sys, k, f) {
+    if (sys.phasing) return phasedSolve(sys, k, f);
+    let yr = 0, yi = 0;
+    excite(sys, k);
+    luSolve(sys);
+    for (let i = 0; i < sys.N; i++) { yr += sys.v[i] * sys.xr[i]; yi += sys.v[i] * sys.xi[i]; }
+    return [yr, yi];
   }
 
   /** One frequency. wide: also find the beam's peak and how far off the boom it points. */
@@ -876,13 +915,7 @@
     const k = 2 * Math.PI / (C * 1000 / f), omega = 2 * Math.PI * f * 1e6;
     fill(sys, k, omega);
     addLoads(sys, f, k);
-    let yr = 0, yi = 0;
-    if (sys.phasing) [yr, yi] = phasedSolve(sys, k, f);
-    else {
-      excite(sys, k);
-      luSolve(sys);
-      for (let i = 0; i < sys.N; i++) { yr += sys.v[i] * sys.xr[i]; yi += sys.v[i] * sys.xi[i]; }
-    }
+    const [yr, yi] = drive(sys, k, f);
     const den = yr * yr + yi * yi, z = YS.feedMatch([yr / den, -yi / den + sys.leadX * f], sys.match, f);
     sys.lastY = yr;
     const front = gainAlong(sys, k, yr, 1, 0, 0), back = gainAlong(sys, k, yr, -1, 0, 0);
@@ -901,7 +934,84 @@
     return out;
   }
 
-  /** The lowest SWR on a grid, then a finer grid round it, then a parabola through the neighbours. */
+  /** The matrix's LU factors, in place, with partial pivoting: the rows' order. For more than one right-hand side (luSolve does one, faster). */
+  function luFactor(sys) {
+    const n = sys.N, a = sys.re, b = sys.im, order = Array.from({ length: n }, (_, i) => i);
+    for (let c = 0; c < n; c++) {
+      let best = c, mag = -1;
+      for (let r = c; r < n; r++) { const i = r * n + c, m = a[i] * a[i] + b[i] * b[i]; if (m > mag) { mag = m; best = r; } }
+      if (best !== c) {
+        for (let j = 0; j < n; j++) { const i1 = c * n + j, i2 = best * n + j; let t = a[i1]; a[i1] = a[i2]; a[i2] = t; t = b[i1]; b[i1] = b[i2]; b[i2] = t; }
+        const t = order[c]; order[c] = order[best]; order[best] = t;
+      }
+      const ic = c * n, dr = a[ic + c], di = b[ic + c], den = dr * dr + di * di;
+      for (let r = c + 1; r < n; r++) {
+        const ir = r * n, ar = a[ir + c], ai = b[ir + c];
+        if (ar === 0 && ai === 0) continue;
+        const fr = (ar * dr + ai * di) / den, fi = (ai * dr - ar * di) / den;
+        a[ir + c] = fr; b[ir + c] = fi;
+        for (let j = c + 1; j < n; j++) { const pr = a[ic + j], pi = b[ic + j]; a[ir + j] -= fr * pr - fi * pi; b[ir + j] -= fr * pi + fi * pr; }
+      }
+    }
+    return order;
+  }
+  /** The currents for the voltages v, from luFactor's factors, into sys.xr and sys.xi. */
+  function luBack(sys, order, v) {
+    const n = sys.N, a = sys.re, b = sys.im, xr = sys.xr, xi = sys.xi;
+    for (let r = 0; r < n; r++) {
+      const ir = r * n;
+      let sr = v[order[r]], si = 0;
+      for (let j = 0; j < r; j++) { const fr = a[ir + j], fi = b[ir + j]; sr -= fr * xr[j] - fi * xi[j]; si -= fr * xi[j] + fi * xr[j]; }
+      xr[r] = sr; xi[r] = si;
+    }
+    for (let r = n - 1; r >= 0; r--) {
+      const ir = r * n;
+      let sr = xr[r], si = xi[r];
+      for (let j = r + 1; j < n; j++) { const pr = a[ir + j], pi = b[ir + j]; sr -= pr * xr[j] - pi * xi[j]; si -= pr * xi[j] + pi * xr[j]; }
+      const dr = a[ir + r], di = b[ir + r], den = dr * dr + di * di;
+      xr[r] = (sr * dr + si * di) / den; xi[r] = (si * dr - sr * di) / den;
+    }
+  }
+
+  /**
+   * One antenna and many versions of it, each with a rod or two a little different, at one frequency (kindtune.js: what each size
+   * does, for the experimental kinds' Build check and Tune tabs). designs: the solver's, the first the one the rest were changed
+   * from, all with the same rods in the same order. Every version is cut into panels as the first was, so what differs between two
+   * answers is the change and not the mesh; and what the unchanged rods do to each other, most of the work, is worked out once.
+   *
+   * ports: the rods taken as ports at their middles, a list of lists (rods in one list are fed alike, as a biquad's two diamonds).
+   * dirs: compass directions, degrees, 0 forward. For each version: y, the ports' short-circuit admittances, [re, im] of y[i][j] for
+   * j <= i in a row; and e, for each port and then each direction, the far field for 1 V there with the other ports closed, as
+   * they are in a rod in one piece: [vertical re, im, level re, im].
+   */
+  function variants(designs, ports, f, dirs, options) {
+    const o = options || {}, k = 2 * Math.PI / (C * 1000 / f), omega = 2 * Math.PI * f * 1e6;
+    const base = prepare(designs[0], { quality: o.quality || "draft" }), out = [];
+    let kept = null;
+    designs.forEach((d, i) => {
+      const sys = i ? prepare(d, { quality: o.quality || "draft", counts: base.counts, like: base }) : base;
+      if (i && sys.N !== base.N) throw new Error("A changed antenna's mesh didn't match the first one's.");
+      const alike = (r, q) => r.M === q.M && r.a === q.a && r.sigma === q.sigma && r.p.every((v, j) => v === q.p[j]);
+      fill(sys, k, omega, i ? { re: kept.re, im: kept.im, same: sys.rods.map((r, j) => alike(r, base.rods[j])) } : null);
+      if (!i) kept = { re: sys.re.slice(), im: sys.im.slice() };      // solving overwrites it
+      addLoads(sys, f, k);
+      const drives = ports.map((list) => { sys.v.fill(0); list.forEach((r) => exciteRod(sys, sys.rods[r], k)); return sys.v.slice(); }), order = luFactor(sys), y = [], e = [];
+      drives.forEach((v, p) => {
+        luBack(sys, order, v);
+        for (let q = 0; q <= p; q++) { let sr = 0, si = 0; const w = drives[q]; for (let n = 0; n < sys.N; n++) { sr += w[n] * sys.xr[n]; si += w[n] * sys.xi[n]; } y.push(sr, si); }
+        for (const deg of dirs) { const ux = Math.cos(deg * RAD), uy = Math.sin(deg * RAD), F = radiation(sys, k, ux, uy, 0); e.push(F[4], F[5], -uy * F[0] + ux * F[2], -uy * F[1] + ux * F[3]); }
+      });
+      out.push({ y, e });
+    });
+    return out;
+  }
+  /** dBi from variants' far field and feed resistance. */
+  function gainOf(h, r, f) {
+    const k = 2 * Math.PI / (C * 1000 / f), p = h[0] * h[0] + h[1] * h[1] + h[2] * h[2] + h[3] * h[3];
+    return 10 * Math.log10(Math.max(4 * Math.PI * ETA * Math.pow(k / (4 * Math.PI), 2) * p / r, 1e-30));
+  }
+
+  /** The lowest SWR on a grid, then a finer grid round it, then a parabola through the neighbors. */
   function valley(sys, lo, hi, n) {
     const scan = (a, b, m) => {
       let best = Infinity, at = 0;
@@ -1006,5 +1116,5 @@
     return { nth, nph, g };
   }
 
-  YS.crooked = { prepare, solve, valley, walk, metrics, sweep, pattern3d, wireStubZ, BOOM_FACE };
+  YS.crooked = { variants, gainOf, throughLine, prepare, solve, valley, walk, metrics, sweep, pattern3d, wireStubZ, BOOM_FACE };
 })(typeof globalThis !== "undefined" ? globalThis : this);

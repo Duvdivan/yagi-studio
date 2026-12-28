@@ -65,7 +65,7 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   ok("the new Yagi is set for Meshtastic at that frequency, with the brass driven element", made.f0 === lf && made.use === "meshtastic" && made.dd === 3.175 && made.dm === "brass", JSON.stringify(made));
   const all = await p.$$eval("#p-mount option", (o) => o.filter((q) => !q.hidden).length);
   ok("and the Experimental badge goes", !(await seen("#exp-badge")));
-  ok("a new Yagi puts the Yagi path back, its every mount offered again", (await p.getAttribute("#app", "data-kind")) === "yagi" && all > 2 && await seen("text=Rod-cutting gauge on top of the boom"), `${all} mounts`);
+  ok("a new Yagi puts the Yagi path back, its every mount offered again", (await p.getAttribute("#app", "data-kind")) === "yagi" && all > 2 && await seen("#view-print [data-gauge-at]") && /^(on top of|under) the boom$/.test(await p.textContent("#view-print [data-gauge-at]")), `${all} mounts, its gauge ${await p.textContent("#view-print [data-gauge-at]")}`);
   await p.evaluate(() => YS.app.go("design")); await p.waitForTimeout(800);
   ok("its design screen has directors again", await seen("#add-dir"));
   await p.click("#undo"); await p.waitForTimeout(1500);

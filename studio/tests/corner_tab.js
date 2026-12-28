@@ -52,13 +52,13 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   await p.evaluate(() => YS.app.go("cut")); await p.waitForTimeout(500);
   const cut = await p.textContent("#cr-cut");
   ok("Cut list: the dipole's halves and the rods, marked untested", /Experimental: untested/.test(cut) && /Dipole/.test(cut) && /Reflector rods/.test(cut) && /18 ×/.test(cut));
+  const seen2 = (q) => p.evaluate((x) => [...document.querySelectorAll(x)].some((e) => e.offsetParent), q);
   await p.evaluate(() => YS.app.go("check")); await p.waitForTimeout(300);
-  ok("Build check says it doesn't handle a corner reflector yet", /doesn't handle a corner reflector yet/.test(await p.textContent("#host-cr-check")));
+  ok("Build check takes a corner reflector, with its own errors to try", await seen2("#t-kind input") && !(await seen2("#t-rod")) && /Which sizes matter/.test(await p.textContent("#view-check")));
   await p.evaluate(() => YS.app.go("print")); await p.waitForTimeout(300);
-  await p.click("#cr-p-run");
-  await p.waitForFunction(() => /files/.test(document.querySelector("#cr-p-state").textContent) || /Couldn't/.test(document.querySelector("#cr-p-state").textContent), null, { timeout: 120000 });
+  await p.waitForFunction(() => /files/.test(document.querySelector("#cr-p-status").textContent) || /Couldn't/.test(document.querySelector("#cr-p-status").textContent), null, { timeout: 120000 });
   const files = await p.textContent("#cr-p-files");
-  ok("3D print makes the arm, the posts and the rails", /Arm/.test(files) && /Post/.test(files) && /Rail/.test(files), (await p.textContent("#cr-p-state")) + " " + files.replace(/\s+/g, " ").slice(0, 300));
+  ok("3D print makes the arm, the posts and the rails", /Arm/.test(files) && /Post/.test(files) && /Rail/.test(files), (await p.textContent("#cr-p-status")) + " " + files.replace(/\s+/g, " ").slice(0, 300));
 
   await p.click("#new-design"); await p.waitForSelector("#k-moxon"); await p.check("#k-ok"); await p.click("#k-moxon"); await p.waitForSelector("[data-use]");
   await p.click('[data-use="other"]'); await p.click("#radio-next");

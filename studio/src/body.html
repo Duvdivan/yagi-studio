@@ -1,33 +1,37 @@
 <div id="app">
   <header class="top">
-    <div class="brand" aria-label="Yagi Studio">
-      <!--bee.svg-->
-      <b>Yagi Studio</b>
-    </div>
-    <input class="design-name" id="design-name" aria-label="Design name" spellcheck="false">
-    <span class="kind-badge" id="kind-badge"></span>
-    <span class="exp-badge" id="exp-badge" hidden title="This kind of antenna hasn't been built or tested yet: designed and checked on the computer only. Sweep anything you build before you trust it.">Experimental: untested</span>
-    <div class="tools">
-      <button class="btn primary" id="new-design">New design</button>
-      <button class="btn" id="open">Open</button>
-      <button class="btn" id="save">Save</button>
-      <button class="btn icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3L2.500 6.500L6 10"/><path d="M3 6.500H10A3.500 3.500 0 0 1 10 13.500H7"/></svg>
-      </button>
-      <button class="btn icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L13.500 6.500L10 10"/><path d="M13 6.500H6A3.500 3.500 0 0 0 6 13.500H9"/></svg>
-      </button>
+    <div class="bar">
+      <div class="brand" aria-label="Yagi Studio">
+        <!--bee.svg-->
+        <b>Yagi Studio</b>
+      </div>
+      <div class="doc">
+        <input class="design-name" id="design-name" aria-label="Design name" title="The design's name: click to change it" spellcheck="false" autocomplete="off">
+        <span class="kind-badge" id="kind-badge"></span>
+        <span class="exp-badge" id="exp-badge" hidden title="This kind of antenna hasn't been built or tested yet: designed and checked on the computer only. Sweep anything you build before you trust it.">Experimental: untested</span>
+      </div>
+      <div class="tools file-tools">
+        <button class="btn primary" id="new-design">New design</button>
+        <button class="btn" id="open" aria-haspopup="menu">Open</button>
+        <button class="btn" id="save">Save</button>
+        <button class="btn icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3L2.500 6.500L6 10"/><path d="M3 6.500H10A3.500 3.500 0 0 1 10 13.500H7"/></svg>
+        </button>
+        <button class="btn icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L13.500 6.500L10 10"/><path d="M13 6.500H6A3.500 3.500 0 0 0 6 13.500H9"/></svg>
+        </button>
+      </div>
+      <div class="tools util-tools">
+        <span class="status" id="status" aria-live="off" title="How long the last simulation took, and how finely"></span>
+        <button class="btn" id="about" title="How far to trust it"><svg class="only-small" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.200"/><path d="M8 7.300V11.200"/><path d="M8 4.900V5"/></svg><span class="not-small">How far to trust it</span></button>
+        <button class="btn icon" id="theme" title="Light or dark" aria-label="Switch between light and dark">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 2A6 6 0 0 1 8 14Z" fill="currentColor" stroke="none"/></svg>
+        </button>
+      </div>
     </div>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Views"></nav>
-    <div class="spacer"></div>
-    <div class="tools">
-      <span class="status" id="status" aria-live="off"></span>
-      <button class="btn" id="about">How far to trust it</button>
-      <button class="btn icon" id="theme" title="Light or dark" aria-label="Switch between light and dark">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 2A6 6 0 0 1 8 14Z" fill="currentColor" stroke="none"/></svg>
-      </button>
-    </div>
   </header>
+  <div class="live" id="live" hidden></div>
   <main>
     <div id="host-quick" hidden></div>
     <div id="host-design"></div>

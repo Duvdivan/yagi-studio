@@ -6,7 +6,7 @@
  * `split`), each window with the standard cap. The coax comes in at the boom's side near its tail, past the rear rod's middle, through its window on the open side
  * of the joint, into the front window, as on a Yagi. The phasing
  * line, RG178, lies in a channel along the boom from window to window, above the tunnel's way in (the tunnel enters the front
- * window level at its middle), and crosses over inside the rear window: its centre conductor goes to the front rod's upper
+ * window level at its middle), and crosses over inside the rear window: its center conductor goes to the front rod's upper
  * half and the rear rod's lower half.
  *
  * Frame: the boom's, as parts.js builds it.
@@ -42,7 +42,7 @@
   /** The parts. opts: the 3D print tab's options. */
   function build(wasm, design, opts) {
     const boom = boomDesign(design), o0 = opts || {};
-    const o = Object.assign({}, o0, { gauge: false, notches: false });
+    const o = Object.assign({}, o0, { gauge: false, notches: false, allowance: 0 });      // its rods are cut as the cut list says, with no extra
     o.alter = (K, solid, sec, plan) => alterBoom(K, solid, sec, plan);
     const R = YS.buildParts(wasm, boom, o);
     R.parts.forEach((p) => { if (p.id === "window_cap") { p.name = "Solder window cap (print two)"; p.print += " Print two: one for each rod's window."; } });
@@ -61,10 +61,10 @@
     rows.forEach((r) => L.push(r.role === "line" ? `- ${r.name}: 1 x ${r.L.toFixed(1)} mm of ${H.LINE.name} (${r.note}).` : `- ${r.name}: 2 x ${r.L.toFixed(1)} mm of ${H.ROD.name} (${r.note}).`));
     L.push("", "Assembly:",
       `1. The rods: push each rod's upper half down into its window from the top and the lower half up from below, ${design.gap} mm apart in the window, as a Yagi's driven element. Tighten their screws.`,
-      `2. The phasing line: strip ${line ? (H.LINE.lead).toFixed(0) : 3} mm of lead at each end, no more. Lay it in the channel between the windows. At the FRONT window: centre conductor to the upper half, braid to the lower half. At the REAR window it crosses: centre conductor to the LOWER half, braid to the upper half. That crossing is what makes the beam point forward; uncrossed it points backward and much weaker.`,
-      "3. The feed: solder the rear joint first, then push the coax in at the opening in the boom's side near its tail, across the rear window on the open side of its joint, and on into the front window, and solder it to the same two terminals as the line: centre to the upper half, braid to the lower half, with a ferrite choke on the coax where it leaves the boom. No match.",
+      `2. The phasing line: strip ${line ? (H.LINE.lead).toFixed(0) : 3} mm of lead at each end, no more. Lay it in the channel between the windows. At the FRONT window: center conductor to the upper half, braid to the lower half. At the REAR window it crosses: center conductor to the LOWER half, braid to the upper half. That crossing is what makes the beam point forward; uncrossed it points backward and much weaker.`,
+      "3. The feed: solder the rear joint first, then push the coax in at the opening in the boom's side near its tail, across the rear window on the open side of its joint, and on into the front window, and solder it to the same two terminals as the line: center to the upper half, braid to the lower half, with a ferrite choke on the coax where it leaves the boom. No match.",
       "4. Sweep at the connector before sealing. Then seal both windows with their caps on neutral cure silicone.",
-      "", "Tuning: the front rod sets where the SWR valley falls. If it's low in frequency, trim the front rod's two tips equally, 0.5 mm at a time. The rear rod and the line set the front to back: leave them as cut unless the pattern is wrong. If the beam seems to point backward, the line isn't crossed.");
+      "", "Tuning: the front rod sets where the SWR valley falls. If it's low in frequency, trim the front rod's two tips equally, 0.5 mm at a time. The rear rod and the line set the front-to-back: leave them as cut unless the pattern is wrong. If the beam seems to point backward, the line isn't crossed.");
     return L.join("\n");
   }
 

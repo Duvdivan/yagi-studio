@@ -53,13 +53,26 @@
     const out = [];
     const add = (label, length, d, count) => {
       const same = out.find((c) => Math.abs(c.length - length) < 0.05 && Math.abs(c.d - d) < 0.01);
-      if (same) { same.label += "/" + label; same.count += count; } else out.push({ label, length, d, count });
+      if (same) { same.names.push(label); same.count += count; } else out.push({ names: [label], length, d, count });
     };
     design.elements.slice().sort((a, b) => a.x - b.x).forEach((e) => {
       if (e.type === "driven") add("DE", (e.L + (allowance || 0) - design.gap) / 2, e.d, 2);
       else add(e.name === "Reflector" ? "R" : e.name, e.L, e.d, 1);
     });
+    out.forEach((c) => { c.label = namesOf(c.names); delete c.names; });
     return out.sort((a, b) => b.length - a.length);
+  }
+
+  /** Several rods' names as one label: D1/D3, and a run of three or more as D1-D8, as twelve of them written out were longer than the rods. */
+  function namesOf(names) {
+    const out = [];
+    for (let i = 0; i < names.length; i++) {
+      const at = (j) => { const m = /^D(\d+)$/.exec(names[j] || ""); return m ? +m[1] : null; };
+      let j = i;
+      while (at(j) !== null && at(j + 1) === at(j) + 1) j++;
+      if (j - i >= 2) { out.push(`${names[i]}-${names[j]}`); i = j; } else out.push(names[i]);
+    }
+    return out.join("/");
   }
 
   /** What calibration measured: the scale for the guide, and whether the number looks like a mistake. */
@@ -168,10 +181,11 @@
       return top;
     });
     const inset = (WALL - 7 * LETTER) / 2;
-    channels.forEach((c, i) => letters(mesh, `${c.label} ${c.length.toFixed(1)}`, 2, slot[i][1] + inset, top));
+    // each label on its wall, whole: a shorter one where the names don't fit the block, never lettering that hangs past its end
+    const labels = channels.map((c) => [`${c.label} ${c.length.toFixed(1)}`, `${c.count} RODS ${c.length.toFixed(1)}`, c.length.toFixed(1), ""].find((t) => 2 + lettersWidth(t) <= length - 1));
+    labels.forEach((t, i) => letters(mesh, t, 2, slot[i][1] + inset, top));
     // the end to file at, where there's room for it along the last wall
-    const note = "< FILE FLUSH", last = channels[channels.length - 1];
-    const used = 2 + lettersWidth(`${last.label} ${last.length.toFixed(1)}`) + 6;
+    const note = "< FILE FLUSH", used = 2 + lettersWidth(labels[labels.length - 1]) + 6;
     if (used + lettersWidth(note) < length) letters(mesh, note, used, slot[slot.length - 1][1] + inset, top);
     // scaled in x and y only: the height sets no rod's length, and layers don't shrink the same way
     mesh.t = mesh.t.map((tri) => tri.map((p) => [p[0] * k, p[1] * k, p[2]]));
@@ -186,6 +200,9 @@
     return { mesh, length: BAR.length, width: BAR.width, height: BAR.height + RAISE, modelLength: BAR.length, modelWidth: BAR.width };
   }
 
+  /** A design's name as a file's: letters and digits of any alphabet, anything else as one underscore (in Cyrillic, every name came out as "_"). */
+  const fileName = (name) => String(name || "").normalize("NFC").replace(/[^\p{L}\p{N}_-]+/gu, "_").replace(/^_+|_+$/g, "") || "antenna";
+
   /* A zip: local headers, the files, then the central directory. CRC-32 by the usual table. files: [{ name, data: Uint8Array,
      packed? }]: data is the file itself; packed, if given, is it deflated (raw), and is written in its place, as method 8. */
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -195,9 +212,9 @@
     let at = 0;
     const head = (sig, fields) => { const b = new DataView(new ArrayBuffer(fields.reduce((s, [n]) => s + n, 4))); b.setUint32(0, sig, true); let o = 4; for (const [n, v] of fields) { n === 2 ? b.setUint16(o, v, true) : b.setUint32(o, v, true); o += n; } return new Uint8Array(b.buffer); };
     for (const f of files) {
-      const name = enc.encode(f.name), crc = crc32(f.data), n = f.data.length, body = f.packed || f.data, m = f.packed ? 8 : 0, c = body.length;
-      const local = head(0x04034b50, [[2, 20], [2, 0], [2, m], [2, 0], [2, 0x21], [4, crc], [4, c], [4, n], [2, name.length], [2, 0]]);
-      dir.push([head(0x02014b50, [[2, 20], [2, 20], [2, 0], [2, m], [2, 0], [2, 0x21], [4, crc], [4, c], [4, n], [2, name.length], [2, 0], [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), name]);
+      const name = enc.encode(f.name), utf8 = name.length > f.name.length ? 0x800 : 0 /* says the name is UTF-8 */, crc = crc32(f.data), n = f.data.length, body = f.packed || f.data, m = f.packed ? 8 : 0, c = body.length;
+      const local = head(0x04034b50, [[2, 20], [2, utf8], [2, m], [2, 0], [2, 0x21], [4, crc], [4, c], [4, n], [2, name.length], [2, 0]]);
+      dir.push([head(0x02014b50, [[2, 20], [2, 20], [2, utf8], [2, m], [2, 0], [2, 0x21], [4, crc], [4, c], [4, n], [2, name.length], [2, 0], [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), name]);
       chunks.push(local, name, body);
       at += local.length + name.length + c;
     }
@@ -259,7 +276,7 @@
     const fix = (v) => v.toFixed(4);
     for (const t of mesh.t) {
       const at = t.map((c) => c.map(fix).join(" "));
-      if (at[0] === at[1] || at[1] === at[2] || at[0] === at[2]) continue;     // a sliver thinner than these numbers: its neighbours close the gap
+      if (at[0] === at[1] || at[1] === at[2] || at[0] === at[2]) continue;     // a sliver thinner than these numbers: its neighbors close the gap
       const u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
       const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
       lines.push(`facet normal ${fix(n[0] / l)} ${fix(n[1] / l)} ${fix(n[2] / l)}`, " outer loop");
@@ -340,5 +357,5 @@
     return placeOn(bed, guide.modelLength + 4, guide.modelWidth + 4, 0).fits;
   }
 
-  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, partsTo3mf, zipStored, zipFiles, guideFits, bedOf, longestOn, placeOn, placeShape });
+  Object.assign(YS, { GUIDE: { BAR, BED_DEFAULT }, guideChannels, guideScale, buildGuide, buildBar, meshToStl: toStl, fileName, partsTo3mf, zipStored, zipFiles, guideFits, bedOf, longestOn, placeOn, placeShape });
 })(typeof globalThis !== "undefined" ? globalThis : this);

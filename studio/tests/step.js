@@ -1,17 +1,20 @@
 /*
  * STEP files (src/step.js): the parts made again over OpenCascade, against the same parts made over Manifold.
  *
- *     node tests/step.js
+ *     node tests/step.js [share/of]
+ *
+ * share/of: some of the cases, as 1/4 to 4/4, to run them side by side (each takes up to a minute).
  *
  * Needs the internet the first time: it fetches the same OpenCascade build the page does, from jsDelivr, into the temp folder,
  * and checks it against the page's SHA-256 before running it.
  *
- * For a Yagi with every mount, a short Yagi (a colleague's 6-element 915 MHz, 8 dBd) and two two-beam hubs: every part comes
- * out as one valid solid (OpenCascade's own checker), its volume within 0.05% of the mesh's, the boom with its rod holes as
- * true cylinders; the pod is left out and said so; and a second run in a fresh instance gives the same.
+ * For a Yagi with every mount, a short Yagi (a colleague's 6-element 915 MHz, 8 dBd), three two-beam hubs, and the parts that once
+ * lost some of themselves on the way (2026-12-27: the clamp for rods lying flat and for a taller tail, the wire Moxon's frame): every
+ * part comes out as one valid solid (OpenCascade's own checker), its volume within 0.05% of the mesh's, the boom with its rod
+ * holes as true cylinders; the pod is left out and said so; and a second run in a fresh instance gives the same.
  */
 const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto");
-for (const f of ["solver", "crooked", "rf", "dipole", "guide", "pole-socket", "mast-clamp", "parts", "pod-bee", "pod", "twobeam", "twobeam-parts", "step"]) require(path.join(__dirname, "..", "src", f + ".js"));
+for (const f of ["solver", "crooked", "rf", "dipole", "guide", "pole-socket", "mast-clamp", "parts", "pod-bee", "pod", "twobeam", "twobeam-parts", "moxon", "moxon-parts", "loopyagi", "loopyagi-parts", "step"]) require(path.join(__dirname, "..", "src", f + ".js"));
 const YS = globalThis.YS, TB = YS.twobeam, O = YS.STEP.OCC;
 let bad = 0;
 const truth = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "FAIL"}  ${n}${d !== undefined ? ": " + d : ""}`); };
@@ -48,8 +51,15 @@ async function occFiles() {
     ["a 6-element 915 MHz on a 200 mm boom", (mf, o) => YS.buildParts(mf, pirate, Object.assign({ mount: "mast", bed: BED, screws: true }, o))],
     ["two-beam, 90 degrees, reflector", (mf, o) => YS.TWOBEAM_PARTS.build(mf, YS.makeDesign(TB.make({ angle: 90, version: "bis" })), Object.assign({ mount: "none", bed: BED, coupon: false }, o))],
     ["two-beam, 180 degrees, two pieces", (mf, o) => YS.TWOBEAM_PARTS.build(mf, YS.makeDesign(TB.make({ angle: 180, version: "bis+yel" })), Object.assign({ mount: "none", bed: BED, coupon: false }, o))],
+    ["two-beam, 150 degrees, all its writing", (mf, o) => YS.TWOBEAM_PARTS.build(mf, YS.makeDesign(TB.make({ angle: 150, version: "bis+yel" })), Object.assign({ mount: "none", bed: BED, coupon: false, screws: true, customText: "KD9XYZ" }, o))],
+    ["DuvYagi 8 dBd, its rods lying flat, mast clamp", (mf, o) => YS.buildParts(mf, Object.assign(YS.PRESETS.duvyagi8(), { polarization: "horizontal" }), Object.assign({ mount: "mast", bed: BED, screws: true, coupon: false }, o))],
+    ["a 435 MHz Yagi on a taller tail, mast clamp", (mf, o) => YS.buildParts(mf, YS.PRESETS.seventy(), Object.assign({ mount: "mast", bed: BED, screws: true, coupon: false }, o))],
+    ["the wire Moxon's frame", (mf, o) => YS.MOXON_PARTS.build(mf, YS.makeDesign(YS.moxon.make({ form: "wire" })), Object.assign({ mount: "none", bed: BED, coupon: false }, o))],
+    ["the rod Moxon, its jig and clips", (mf, o) => YS.MOXON_PARTS.build(mf, YS.makeDesign(YS.moxon.make({ form: "rod" })), Object.assign({ mount: "none", bed: BED, screws: true, clip: true }, o))],
+    ["a loop Yagi of 4, its formers", (mf, o) => YS.LOOP_PARTS.build(mf, YS.makeDesign(YS.loopyagi.make({ n: 4 })), Object.assign({ mount: "none", bed: BED, screws: true }, o))],
   ];
-  for (const [title, make] of cases) {
+  const [share, of] = (process.argv[2] || "1/1").split("/").map(Number);
+  for (const [title, make] of cases.filter((_, i) => i % of === share - 1)) {
     const mf0 = await mfMake(); if (mf0.setup) mf0.setup();
     const mesh = make(mf0, {}), oc = await init(), mf = await mfMake(); if (mf.setup) mf.setup();
     const t = Date.now(), K = YS.STEP.kit(oc, mf);
@@ -58,9 +68,7 @@ async function occFiles() {
     const rows = [];
     for (const p of R.parts) {
       const m = mesh.parts.find((q) => q.id === p.id), text = quiet(() => YS.STEP.stepOf(oc, K, p.node, p.name)), s = K.exact(p.node);
-      const valid = new oc.BRepCheck_Analyzer(s, true, false).IsValid();
-      let solids = 0; const ex = new oc.TopExp_Explorer(s, oc.TopAbs_ShapeEnum.TopAbs_SOLID, oc.TopAbs_ShapeEnum.TopAbs_SHAPE); for (; ex.More(); ex.Next()) solids++;
-      const v = p.node.volume(), dv = Math.abs(v / m.volume - 1), cyl = (text.match(/CYLINDRICAL_SURFACE/g) || []).length;
+      const { valid, solids, volume } = K.about(s), dv = Math.abs(volume / m.volume - 1), cyl = (text.match(/CYLINDRICAL_SURFACE/g) || []).length;
       rows.push({ p, valid, solids, dv, cyl, ok: valid && solids === 1 && dv < 5e-4 && /^ISO-10303-21;/.test(text) && p.file.endsWith(".step") });
     }
     truth(`${title}: every part one valid solid, its volume the mesh's`, rows.length === mesh.parts.length && rows.every((r) => r.ok),
@@ -69,7 +77,7 @@ async function occFiles() {
     if (boom) truth(`${title}: the ${boom.p.id}'s rod and screw holes are true cylinders`, boom.cyl >= 5, `${boom.cyl} cylindrical faces`);
   }
   // the pod isn't made as STEP: it's left out, and the result says so
-  {
+  if (share === of) {
     const oc = await init(), mf = await mfMake(); if (mf.setup) mf.setup();
     const R = YS.buildParts(mf, duv, { mount: "pod", bed: BED, coupon: false, stepKit: YS.STEP.kit(oc, mf) });
     truth("the node pod is left out of the STEP files, and said so", !R.parts.some((p) => /^pod/.test(p.id)) && R.skipped.includes("the node pod") && R.parts.some((p) => p.id === "boom" || /^boom/.test(p.id)), R.parts.map((p) => p.id).join(", "));

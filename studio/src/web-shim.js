@@ -34,9 +34,25 @@
       return true;
     } catch (e) {
       if (e.name === "AbortError") return false;
-      return null;
+      return e.name === "NotAllowedError" ? again(name, file) : null;
     }
   }
+  /* The share sheet only opens straight after a tap, and a big file, or the second of several, comes too long after it: ask for
+     another tap. */
+  const again = (name, file) => new Promise((done) => {
+    if (!(root.YS && YS.app && YS.app.modal)) return done(null);
+    YS.app.modal(`<h2>Your file is ready</h2><p id="again-name" style="overflow-wrap:anywhere"></p>
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="again-go">Save it</button><button class="btn" id="again-no">Cancel</button></div>`, (back, close) => {
+      let out = false;
+      back.querySelector("#again-name").textContent = name;
+      back.onclosed = () => done(out);
+      back.querySelector("#again-no").onclick = close;
+      back.querySelector("#again-go").onclick = async () => {
+        try { await nav.share({ files: [file] }); out = true; } catch (e) { out = e.name === "AbortError" ? false : null; }
+        close();
+      };
+    });
+  });
 
   root.ysWeb = { ios, save, androidApp: ANDROID_APP };
 

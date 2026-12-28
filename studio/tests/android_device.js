@@ -114,7 +114,7 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
   await sleep(2500);
   ok("Philly Mesh sets the target", (await p.ev("YS.app.S.design.f0")) === 919.5);
   ok("the solver ran in worker threads", (await p.ev("YS.app.pool.threads")) >= 1 && (await p.ev("YS.app.S.rows && YS.app.S.rows.length")) > 10, `${await p.ev("YS.app.pool.threads")} threads, ${await p.ev("YS.app.S.rows.length")} frequencies, ${(await p.ev("YS.app.S.solveMs")).toFixed(0)} ms`);
-  ok("the numbers match the PC's", Math.abs((await p.ev("YS.sweep(YS.toSolver(YS.PRESETS.duvyagi1()), [910.525], {quality:'normal'})[0].z[0]")) - 40.012) < 0.01);
+  ok("the numbers match the PC's", Math.abs((await p.ev("YS.sweep(YS.toSolver(YS.PRESETS.duvyagi1()), [910.525], {quality:'normal'})[0].z[0]")) - 39.984) < 0.01);
   ok("WebGL for the 3D view", await p.ev(`!!document.createElement("canvas").getContext("webgl")`));
   const fonts = await p.ev(`document.fonts.ready.then(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family).join(", "))`);
   ok("the bundled fonts load with no network", fonts.includes("IBM Plex Sans"), fonts);
@@ -162,7 +162,7 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
 
   /* ---- the kinds added since 1.8, each opened and solved ---- */
   for (const k of ["twobeam", "moxon", "corner", "loopyagi", "biquad", "hb9cv"]) {
-    const r = await p.ev(`(async () => { const M = YS[${JSON.stringify(k)}]; if (!M || !M.make) return null; YS.app.loadDesign(M.make({})); YS.app.go("design"); const q = (await YS.app.pool.sweep(YS.toSolver(YS.app.S.design), [YS.app.S.design.f0], "draft"))[0]; return [q.swr, q.gainDbd]; })()`);
+    const r = await p.ev(`(async () => { const M = YS[${JSON.stringify(k)}]; if (!M || !M.make) return null; YS.app.loadDesign(YS.makeDesign(M.make({}))); YS.app.go("design"); const q = (await YS.app.pool.sweep(YS.toSolver(YS.app.S.design), [YS.app.S.design.f0], "draft"))[0]; return [q.swr, q.gainDbd]; })()`);
     ok(`a ${k} opens and solves`, !!r && r[0] < 2 && r[1] > 2, r ? `SWR ${r[0].toFixed(2)}, ${r[1].toFixed(1)} dBd` : "no maker");
     await sleep(300);
   }
@@ -173,6 +173,14 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
   const pics = await p.ev(`(async () => { const u = [...new Set(document.documentElement.innerHTML.match(/quick\\/[a-z0-9_]+\\.jpg/g) || [])]; let ok = 0; for (const s of u) { const i = new Image(); i.src = s; try { await i.decode(); ok++; } catch (e) { /* counted */ } } return [ok, u.length]; })()`);
   ok("Quick Build opens, its photos from inside the APK", pics[1] > 3 && pics[0] === pics[1], pics.join(" of "));
   shot("5-quick");
+  await p.ev(`document.querySelector('.qb-pick[data-k="pod"]').click()`);
+  await sleep(800);
+  const podPics = await p.ev(`(async () => { const u = [...new Set([...document.querySelectorAll("#qb-steps .qb-shots img")].map((i) => i.getAttribute("src")))]; let ok = 0; for (const s of u) { const i = new Image(); i.src = s; try { await i.decode(); ok++; } catch (e) { /* counted */ } } return [ok, u.length, document.querySelectorAll('[data-fig^="pod-"] svg').length, document.documentElement.scrollWidth <= innerWidth + 1]; })()`);
+  ok("and the node pod's guide, with its photos and drawings, at this width", podPics[0] === 7 && podPics[1] === 7 && podPics[2] === 3 && podPics[3], podPics.join(", "));
+  await p.ev(`document.querySelector('[data-fig="pod-cut"]').scrollIntoView({ block: "start" })`);
+  await sleep(1500);
+  shot("5-pod");
+  await p.ev(`document.querySelector('.qb-pick[data-k="ten"]').click()`);
   await p.ev(`(YS.app.loadDesign(JSON.parse(${JSON.stringify(kept)})), YS.app.go("design"))`);
   await sleep(800);
 
@@ -210,8 +218,9 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
   /* ---- the 3D print tab, with its library, from the design to the file ---- */
   await p.ev(`YS.app.go("print")`);
   await sleep(600);
-  await p.ev(`document.querySelector("#p-mount").value = "grip"; document.querySelector("#p-mount").dispatchEvent(new Event("change", { bubbles: true })); document.querySelector("#p-run").click()`);
-  await sleep(4000);
+  await p.ev(`document.querySelector("#p-mount").value = "grip"; document.querySelector("#p-mount").dispatchEvent(new Event("change", { bubbles: true }))`);
+  // the parts make themselves, on a worker, a moment after a change
+  for (let i = 0; i < 80 && !(await p.ev(`/^Done/.test(document.querySelector("#p-status").textContent) && [...document.querySelectorAll("#p-files [data-show]")].some((b) => b.textContent === "Hand grip")`)); i++) await sleep(500);
   const printed = await p.ev(`document.querySelector("#p-status").textContent`);
   ok("the geometry library starts, and parts come out", /^Done/.test(printed), printed);
   ok("the hand grip's among them", await p.ev(`[...document.querySelectorAll("#p-files [data-show]")].some((b) => b.textContent === "Hand grip")`));
@@ -248,7 +257,7 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
     for (let o = 0; b.readUInt32LE(o) === 0x04034b50;) { const n = b.readUInt32LE(o + 18), nl = b.readUInt16LE(o + 26); names.push(b.toString("utf8", o + 30, o + 30 + nl)); o += 30 + nl + n; }
     ok("with a STEP file for each part", names.length >= 4 && names.every((n) => n.endsWith(".step")), names.join(", "));
   }
-  await p.ev(`document.querySelector(".modal-back") && document.querySelector(".modal-back").remove()`);
+  await p.ev(`document.querySelector(".modal-back") && document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);      // closed as a person would: taken away, it leaves the page behind it out of reach
   await p.ev(`YS.app.go("design")`);
   await sleep(400);
 
@@ -292,7 +301,7 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
   p = await connect();
   await sleep(1500);
   shot("10-night");
-  ok("night mode turns the page dark", await p.ev(`matchMedia("(prefers-color-scheme: dark)").matches && getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() === "#0d151f"`));
+  ok("night mode turns the page dark", await p.ev(`matchMedia("(prefers-color-scheme: dark)").matches && parseInt(getComputedStyle(document.documentElement).getPropertyValue("--bg").trim().slice(1, 3), 16) < 40`));
   ok("and the design comes through it", (await p.ev("YS.app.S.design.f0")) === 919.5);
   sh("cmd uimode night no");
   await sleep(4000);
@@ -304,6 +313,7 @@ const topApp = () => { const m = /mCurrentFocus=.*?\{[^ ]+ [^ ]+ ([^}/ ]+)/.exec
   sh("input keyevent 4");
   await sleep(800);
   ok("Back closes a dialog", !(await p.ev(`!!document.querySelector(".modal-back")`)));
+  ok("and leaves the page behind it in reach", await p.ev(`!document.querySelector("#app").inert`));
   ok("and stays in the app", sh("dumpsys window | grep mCurrentFocus").includes(PKG));
   await p.ev(`YS.app.go("tune")`);
   await sleep(500);

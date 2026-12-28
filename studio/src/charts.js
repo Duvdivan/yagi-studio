@@ -12,7 +12,7 @@
     const g = (n) => c.getPropertyValue(n).trim();
     return { ink: g("--ink"), ink2: g("--ink2"), muted: g("--muted"), grid: g("--grid"), axis: g("--axis"), band: g("--band"), marker: g("--marker"),
       s1: g("--s1"), s2: g("--s2"), s3: g("--s3"), pin: g("--pin"), panel: g("--panel"), accent: g("--accent"), good: g("--good"), warn: g("--warn"), bad: g("--bad"),
-      mono: g("--mono"), sans: g("--sans") };
+      line2: g("--line2"), paper: g("--paper"), paperFine: g("--paper-fine"), paperBold: g("--paper-bold"), mono: g("--mono"), sans: g("--sans") };
   }
 
   /** Sizes a canvas to its box at the screen's pixel density and returns a ready context. */
@@ -102,9 +102,11 @@
       ctx.beginPath(); ctx.rect(left, y0, w - left - right, rowH); ctx.clip();
       for (const ref of row.refs || []) {
         if (ref.v < lo || ref.v > hi) continue;
-        ctx.strokeStyle = ref.color || T.axis; ctx.lineWidth = 1;
+        ctx.strokeStyle = ref.color || T.axis; ctx.lineWidth = 1; ctx.setLineDash(ref.dash || []);
         const yy = Math.round(Y(ref.v)) + 0.5;
         ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(w - right, yy); ctx.stroke();
+        ctx.setLineDash([]);
+        if (ref.label) { ctx.font = `11px ${T.sans}`; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.fillStyle = ref.color || T.muted; ctx.fillText(ref.label, w - right - 5, yy - 2); ctx.font = `11px ${T.mono}`; }
       }
       for (const s of row.series) {
         if (s.dots) {
@@ -284,6 +286,7 @@
     ctx.fillStyle = T.s1;
     count.forEach((c, i) => {
       if (!c) return;
+      if (opts.good !== undefined) ctx.fillStyle = lo + (i + 0.5) * (hi - lo) / bins <= opts.good ? T.s1 : T.warn;
       const bh = Math.max(1, c / mx * (base - top));
       const x = left + i * bw + 1, wd = Math.max(1, bw - 2), rad = Math.min(3, wd / 2, bh);
       ctx.beginPath();
@@ -304,6 +307,11 @@
       if (m.v < lo || m.v > hi) continue;
       ctx.strokeStyle = m.color || T.marker; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(X(m.v), top); ctx.lineTo(X(m.v), base); ctx.stroke();
+      if (m.label) {
+        ctx.font = `600 11px ${T.sans}`; const right = X(m.v) + ctx.measureText(m.label).width + 8 < w;
+        ctx.textAlign = right ? "left" : "right"; ctx.textBaseline = "top"; ctx.fillStyle = m.color || T.marker;
+        ctx.fillText(m.label, X(m.v) + (right ? 5 : -5), top);
+      }
     }
   }
 
@@ -311,7 +319,9 @@
   function drawRanked(canvas, rows, opts) {
     const { ctx, w, h } = prepare(canvas);
     const T = tokens();
-    const left = 96, right = 52, n = rows.length;
+    ctx.font = `12px ${T.sans}`;
+    // the labels' own width, up to half the chart: a loop Yagi's are longer than a rod's name
+    const left = Math.min(w * 0.5, Math.max(96, 14 + Math.max(0, ...rows.map((r) => ctx.measureText(r.label).width)))), right = 52, n = rows.length;
     const barH = Math.max(10, Math.min(18, (h - 4) / Math.max(n, 1) - 4)), gap = 4;
     const mx = Math.max(1e-9, Math.max.apply(null, rows.map((r) => Math.abs(r.v))));
     const mid = left + (w - left - right) / 2, scale = (w - left - right) / 2 / mx;

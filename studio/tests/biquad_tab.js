@@ -2,7 +2,7 @@
  * The biquad's path through the tabs (src/app-biquad.js), an experimental kind: New design offers it in the experimental zone,
  * it opens on the big reflector with the flat feed on its own screens, a side typed in changes it, the other feed, the small
  * reflector and the mast remake it, the Cut list gives the diamonds and rods, the 3D print tab makes the arm, posts, rails
- * and spreader, Build check says it doesn't handle one yet, and a loop Yagi then brings its own screens.
+ * and spreader, Build check has its own errors to try (tests/kindtune_tab.js goes through it), and a loop Yagi then brings its own screens.
  *
  *     python build.py
  *     node tests/biquad_tab.js chrome
@@ -51,13 +51,13 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   await p.evaluate(() => YS.app.go("cut")); await p.waitForTimeout(500);
   const cut = await p.textContent("#bq-cut");
   ok("Cut list: the diamonds' wire and the rods, marked untested", /Experimental: untested/.test(cut) && /Diamond with the stubs/.test(cut) && /Reflector rods/.test(cut));
+  const seen2 = (q) => p.evaluate((x) => [...document.querySelectorAll(x)].some((e) => e.offsetParent), q);
   await p.evaluate(() => YS.app.go("check")); await p.waitForTimeout(300);
-  ok("Build check says it doesn't handle a biquad yet", /doesn't handle a biquad yet/.test(await p.textContent("#host-bq-check")));
+  ok("Build check takes a biquad, with its own errors to try", await seen2("#t-kind input") && !(await seen2("#t-rod")) && /Which sizes matter/.test(await p.textContent("#view-check")));
   await p.evaluate(() => YS.app.go("print")); await p.waitForTimeout(300);
-  await p.click("#bq-p-run");
-  await p.waitForFunction(() => /files/.test(document.querySelector("#bq-p-state").textContent) || /Couldn't/.test(document.querySelector("#bq-p-state").textContent), null, { timeout: 120000 });
+  await p.waitForFunction(() => /files/.test(document.querySelector("#bq-p-status").textContent) || /Couldn't/.test(document.querySelector("#bq-p-status").textContent), null, { timeout: 120000 });
   const files = await p.textContent("#bq-p-files");
-  ok("3D print makes the arm, the post, a rail and a spreader half", /Arm/.test(files) && /Post/.test(files) && /Rail/.test(files) && /Spreader/.test(files), (await p.textContent("#bq-p-state")) + " " + files.replace(/\s+/g, " ").slice(0, 300));
+  ok("3D print makes the arm, the post, a rail and a spreader half", /Arm/.test(files) && /Post/.test(files) && /Rail/.test(files) && /Spreader/.test(files), (await p.textContent("#bq-p-status")) + " " + files.replace(/\s+/g, " ").slice(0, 300));
 
   await p.click("#new-design"); await p.waitForSelector("#k-loopyagi"); await p.check("#k-ok"); await p.click("#k-loopyagi"); await p.waitForSelector("[data-use]");
   await p.click('[data-use="other"]'); await p.click("#radio-next");

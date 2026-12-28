@@ -54,14 +54,14 @@ const ok = (n, pass, d) => { if (!pass) bad++; console.log(`${pass ? "pass" : "F
   await p.evaluate(() => YS.app.go("cut")); await p.waitForTimeout(500);
   const cut = await p.textContent("#tb-cut");
   ok("Cut list: its rods by length, marked untested", /Experimental: untested/.test(cut) && /Driven element/.test(cut) && /mm/.test(cut));
+  const seen2 = (q) => p.evaluate((x) => [...document.querySelectorAll(x)].some((e) => e.offsetParent), q);
   await p.evaluate(() => YS.app.go("check")); await p.waitForTimeout(300);
-  ok("Build check says it doesn't handle a two-beam yet", /doesn't handle a two-beam Yagi yet/.test(await p.textContent("#host-tb-check")));
+  ok("Build check takes a two-beam, with its own errors to try", await seen2("#t-kind input") && !(await seen2("#t-rod")) && /Which sizes matter/.test(await p.textContent("#view-check")));
   await p.evaluate(() => YS.app.go("tune")); await p.waitForTimeout(300);
-  ok("so does Tune", /doesn't handle a two-beam Yagi yet/.test(await p.textContent("#host-tb-tune")));
+  ok("and so does Tune, with its own sizes to measure", await seen2("#parts .size-name") && !(await seen2("#coax-route")));
   await p.evaluate(() => YS.app.go("print")); await p.waitForTimeout(300);
-  await p.click("#tb-p-run");
-  await p.waitForFunction(() => /files/.test(document.querySelector("#tb-p-state").textContent) || /Couldn't/.test(document.querySelector("#tb-p-state").textContent), null, { timeout: 120000 });
-  const files = await p.textContent("#tb-p-files"), state = await p.textContent("#tb-p-state");
+  await p.waitForFunction(() => /files/.test(document.querySelector("#tb-p-status").textContent) || /Couldn't/.test(document.querySelector("#tb-p-status").textContent), null, { timeout: 120000 });
+  const files = await p.textContent("#tb-p-files"), state = await p.textContent("#tb-p-status");
   ok("3D print makes the hub, the arm and the mast clamp", /Hub/.test(files) && /Arm/.test(files) && /clamp/i.test(files), `${state} ${files.replace(/\s+/g, " ").slice(0, 300)}`);
 
   await p.click("#new-design"); await p.waitForSelector("#k-yagi"); await p.click("#k-yagi"); await p.waitForSelector("[data-use]");

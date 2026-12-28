@@ -198,7 +198,20 @@
    */
   function applyRadio(design, r, scaleRods) {
     const old = design.f0, ratio = r.f / old;
-    if (scaleRods) design.elements.forEach((e) => { e.x = round3(e.x / ratio); e.L = round3(e.L / ratio); });
+    if (scaleRods) {
+      const to = (v) => Math.round(v / ratio * 10) / 10;
+      design.elements.forEach((e) => {
+        e.x = round3(e.x / ratio); e.L = round3(e.L / ratio);
+        // a sleeve dipole's tube is its choke, a quarter wave inside; a collinear's sections and their stubs go with the wave too
+        if (e.sleeve) { const up = to(e.L * ratio - e.sleeve.length); e.sleeve = Object.assign({}, e.sleeve, { length: to(e.sleeve.length) }); e.L = round3(up + e.sleeve.length); }
+        if (e.colin) { e.colin = Object.assign({}, e.colin, { sections: e.colin.sections.map(to), stub: Object.assign({}, e.colin.stub, { length: to(e.colin.stub.length) }) }); e.L = round3(e.colin.sections.reduce((a, b) => a + b, e.sleeve ? e.sleeve.length : 0)); }
+      });
+      // what's at the feed keeps its reactance: a hairpin, a stub and a coil grow with the wave (a capacitor comes in standard values)
+      if (design.hairpin && design.hairpin.length > 0) design.hairpin = Object.assign({}, design.hairpin, { length: to(design.hairpin.length) });
+      if (design.seriesStub && design.seriesStub.length > 0) design.seriesStub = Object.assign({}, design.seriesStub, { length: to(design.seriesStub.length) });
+      if (design.coil > 0) design.coil = to(design.coil);
+      if (design.tune) Object.assign(design.tune, { readings: [], measured: {}, sides: {}, range: null, sample: false });      // they were of the antenna this replaces
+    }
     const half = 0.5 * (design.band[1] - design.band[0]) * ratio;
     design.f0 = r.f;
     design.band = [round3(r.f - half), round3(r.f + half)];

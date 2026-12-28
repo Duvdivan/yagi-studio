@@ -1,9 +1,9 @@
 /*
  * Yagi Studio app: the screens an experimental kind with its own path through the tabs is made of (the Moxon, the corner
  * reflector, the loop Yagi, the biquad, the 2-element phased beam). Each kind's module describes itself to A.kindScreens:
- * its controls, a drawing of it, its sizes and what they do, its cut list and its printed parts; this makes the five tabs'
+ * its controls, a drawing of it, its sizes and what they do, its cut list and its printed parts; this makes the tabs'
  * screens from that, all alike: the figures, the pattern in 3D and from above, the sweep, the sizes to type a build error
- * into, Build check and Tune saying they don't handle it yet, the cut list, and the 3D print tab's parts and files.
+ * into, the cut list, and the 3D print tab's parts and files. Build check and Tune are the tabs' own (src/app-kindtune.js).
  *
  * Each kind registers with A.addKind: how to tell its designs, the prefix of its hosts' ids (host-<p>-<tab>), and its card in
  * New design's experimental zone. The solve loop is shared: YS.toSolver hands each kind's design to its own module.
@@ -14,7 +14,10 @@
   const { $, $$, esc } = A;
   const fmt = (v, d) => (v == null || !isFinite(v) ? "–" : (+v).toFixed(d));
   A.fmt = A.fmt || fmt;
-  A.MAST_CHOICES = [[25.4, "25.4 mm (1 in tube)"], [33.4, "33.4 mm (1 in pipe)"], [42, "42 mm (1 1/4 in pipe)"], [48.3, "48.3 mm (1 1/2 in pipe)"], [0, "No metal mast (wood, fibreglass, a wall bracket)"]];
+  /* The safety points a Yagi's Cut list and build notes have, for the kinds with screens of their own. */
+  A.safetyHtml = "<p><b>Before you mount it.</b> A roof or mast job needs care. Stay well clear of power lines, ground the mast and fit lightning protection as your local code asks, and check any permit rules first. Wear eye protection when you cut rod or wire, and solder in fresh air.</p>";
+  A.safetyText = "\n\nIF IT GOES ON A ROOF OR A MAST\nLook up first and stay well clear of power lines, including while raising it. Ground the mast and coax as your local rules require, and check any permits. Don't raise it in wind or near storms.\n";
+  A.MAST_CHOICES = [[25.4, "25.4 mm (1 in tube)"], [33.4, "33.4 mm (1 in pipe)"], [42, "42 mm (1 1/4 in pipe)"], [48.3, "48.3 mm (1 1/2 in pipe)"], [0, "No metal mast (wood, fiberglass, a wall bracket)"]];
 
   /* ---------- the registry: which kind a design is, its hosts, its card in New design ---------- */
   A.kindTests = A.kindTests || [];
@@ -32,18 +35,34 @@
     return A.kindViews[k.kind];
   };
 
+  /**
+   * A kind made again from its preset after one of its choices changed (its size, its mast, its angle), in place of the one that's
+   * open: with the readings, the text on its boom, the screws and the notes as they were, and its name if it isn't the one it
+   * would have been made with (auto).
+   */
+  A.remade = (made, was, auto) => {
+    for (const k of ["tune", "boomText", "screws", "notes", "txDbm", "cable"]) if (was[k] !== undefined) made[k] = was[k];
+    if (was.name !== auto) made.name = was.name;
+    A.loadDesign(made, true);
+  };
+
+  /** What a printed cut list starts with, as the screen's own header stays off the paper: which antenna, and its figures. */
+  A.sheetHead = (kind) => {
+    const d = S.design, at = S.rows && S.rows.length > 1 ? (k) => A.interp(S.rows, d.f0, k) : null;
+    return `<div class="only-print"><h1>${esc(d.name)}</h1><p class="note">${esc(kind)} · ${fmt(d.f0, 3)} MHz${at ? ` · predicted: ${fmt(at("gainDbi"), 1)} dBi, F/B ${fmt(Math.min(at("fb"), 40), 0)} dB, SWR ${fmt(at("swr"), 2)}` : ""}</p></div>`;
+  };
+
   function kpi(label, value, unit, sub) {
     return `<div class="kpi"><div class="k">${label}</div><div class="v">${value}${unit ? `<small>${unit}</small>` : ""}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
   }
 
   /**
    * The five tabs' screens for one kind, into V (A.kindViews[kind]). cfg:
-   *   p: the ids' prefix; title: its name on its screens; noun: "a Moxon", for "doesn't handle a Moxon yet"
+   *   p: the ids' prefix; title: its name on its screens
    *   controls(): html for the controls row; bind(): after mounting; what(): the line under the controls
    *   plan: { id, title, aria, draw(svg) -> the note beside the title }
    *   sizes: { note, list: [[key, label, { min, max, decimals }]], get(k), set(k, v), off() -> whether any is off the tuned, reset() }
    *   rods(): the rods table's html (thead and tbody); feed(): the line under it
-   *   notYet: what to say on Build check and Tune
    *   cut: { title, html(), text() }
    *   print: { mounts, extra: html of extra options, bindExtra(changed), syncExtra(), what(), options(), build(wasm, design, opts),
    *            notes(design, R), first: the note under the badge }
@@ -56,7 +75,7 @@
     function designHtml() {
       return `<div class="tb-view ${p}-view">
         <div class="card tb-intro"><div class="body stack">
-          <div class="row"><span class="exp-badge">Experimental</span><b>${esc(cfg.title)}</b><span class="note">Designed and checked on the computer only: not printed, built or swept. Sweep anything you build before you trust it.</span></div>
+          <div class="row"><span class="exp-badge">Experimental</span><b>${esc(cfg.title)}</b><span class="note">Designed and checked on the computer only: not built or swept yet. Sweep anything you build before you trust it.</span></div>
           <div class="row tb-controls">${cfg.controls()}</div>
           <p class="note" id="${p}-what"></p>
         </div></div>
@@ -82,10 +101,10 @@
       if (box && box.dataset.keys !== keys) {
         box.dataset.keys = keys;
         box.innerHTML = list.map(([k, n]) => `<div class="field"><label for="${p}-${k}">${esc(n)}</label><input class="num" id="${p}-${k}" inputmode="decimal"></div>`).join("");
-        list.forEach(([k, , o]) => A.bindNum($(id(k)), Object.assign({ min: 1, max: 1000, decimals: 2 }, o || {}, { get: () => cfg.sizes.get(k), set: (v) => cfg.sizes.set(k, v) })));
+        list.forEach(([k, , o]) => A.bindNum($(id(k)), Object.assign({ min: 1, max: 1000, decimals: 2 }, o || {}, { get: () => cfg.sizes.get(k), set: (v, c) => cfg.sizes.set(k, v, c) })));
       }
       list.forEach(([k]) => { const el = $(id(k)); if (el && el._refresh) el._refresh(); });
-      $(id("reset")).hidden = !cfg.sizes.off();
+      $(id("reset")).hidden = !cfg.sizes.off() && !A.feedParts(S.design);
     }
 
     function drawKpis() {
@@ -98,8 +117,8 @@
       el.innerHTML = [
         kpi("Gain forward", fmt(near.gainDbi, 2), "dBi", `${fmt(near.gainDbd, 2)} dBd`),
         kpi("SWR at " + fmt(f0, 3) + " MHz", fmt(near.swr, 2), "", ok.length ? `1.5 or better ${fmt(ok[0], 1)}–${fmt(ok[ok.length - 1], 1)} MHz` : "never 1.5 or better here"),
-        kpi("Front to back", fmt(Math.min(near.fb, 40), 1), "dB", near.fb > 25 ? "a deep null: it moves with everything" : ""),
-        kpi("Beam width", half != null ? "±" + fmt(half, 0) + "°" : "–", "", "−3 dB, round the horizon"),
+        kpi("Front-to-back", fmt(Math.min(near.fb, 40), 1), "dB", near.fb > 25 ? "a deep null: anything nearby shifts it" : ""),
+        kpi("Beamwidth", half != null ? "±" + fmt(half, 0) + "°" : "–", "", "−3 dB, round the horizon"),
       ].join("");
       $(id("solve-note")).textContent = S.solvedQuality ? `${S.solvedQuality}, ${fmt(S.solveMs, 0)} ms` : "";
     }
@@ -113,8 +132,8 @@
       if (pmode === "3d") {
         if (view3d && view3d.gl) {
           view3d.sizeBy = sizeBy;
-          view3d.update(d, m, S.detail.pattern, { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, patHigh: T.s1, surface: T.panel });
-          $(id("pnote")).textContent = sizeBy === "power" ? "Size in proportion to power: 3 dB down is half the reach. Drag to turn, scroll to zoom." : "Size in dB above a floor 30 dB down: weak lobes look stronger than they are. Drag to turn, scroll to zoom.";
+          view3d.update(d, m, S.detail.pattern, { rodLow: T.pin, rodHigh: T.s2, boom: T.axis, pin: T.pin, surface: T.panel, ink: T.ink });
+          $(id("pnote")).textContent = sizeBy === "power" ? "Size in proportion to power: a lobe 3 dB down is drawn half as long. The steady line round it is where it's half as strong (−3 dB), and the waves show which way it sends." + (cfg.ripples && d.mast.on ? " The bumps on it come from the mast behind." : "") + " Drag to turn; scroll or pinch to zoom." : "Size in dB above a floor 30 dB down: weak lobes look stronger than they are. The steady line round it is where it's half as strong (−3 dB), and the waves show which way it sends. Drag to turn; scroll or pinch to zoom.";
         } else $(id("pnote")).textContent = "3D needs WebGL, which this browser has turned off. From above shows the same pattern.";
       } else if (m.cuts) {
         YS.drawPolar($(id("polar")), { title: "Horizon, from above (dB, forward to the right)", ref: m.gainDbi, series: [{ name: "Horizon", color: T.s1, angles: m.cuts.angles, db: m.cuts.h }] });
@@ -128,12 +147,12 @@
       const s = (key) => ({ name: d.name, color: T.s1, pts: rows.map((r) => [r.f, Math.min(r[key], 40)]) });
       const maxSwr = Math.min(5, Math.max(3, 1.1 * Math.max(...rows.map((r) => Math.min(r.swr, 5)))));
       YS.drawSweep($(id("sweep")), { xr: S.range, band: d.band, target: d.f0, targetLabel: "", cursor: S.cursor,
-        rows: [{ key: "swr", title: "SWR", yr: [1, maxSwr], ticks: [1, 1.5, 2, 3], series: [s("swr")] }, { key: "gain", title: "Gain forward, dBi", series: [s("gainDbi")], minPad: 0.2 }, { key: "fb", title: "Front to back, dB", series: [s("fb")], minPad: 1 }] });
+        rows: [{ key: "swr", title: "SWR", yr: [1, maxSwr], ticks: [1, 1.5, 2, 3], series: [s("swr")] }, { key: "gain", title: "Gain forward, dBi", series: [s("gainDbi")], minPad: 0.2 }, { key: "fb", title: "Front-to-back, dB", series: [s("fb")], minPad: 1 }] });
     }
 
     function drawPlan() {
       const svg = $(id(cfg.plan.id));
-      if (!svg) return;
+      if (!svg || !svg.getBoundingClientRect().width) return;
       const note = cfg.plan.draw(svg);
       $(`${id(cfg.plan.id)}-note`).textContent = note || "";
     }
@@ -141,7 +160,7 @@
       const t = $(id("rods"));
       if (!t) return;
       t.innerHTML = cfg.rods();
-      $(id("feed")).textContent = cfg.feed();
+      $(id("feed")).textContent = [cfg.feed(), A.feedParts(S.design)].filter(Boolean).join(" ");
     }
 
     function refreshAll() { if (!inited) return; syncControls(); drawPlan(); drawRods(); drawKpis(); drawPattern(); drawSweep(); }
@@ -154,7 +173,7 @@
         $$(`${id("pmode")} button`).forEach((b) => { b.onclick = () => { pmode = b.dataset.m; drawPattern(); }; });
         $$(`${id("size")} button`).forEach((b) => { b.onclick = () => { sizeBy = b.dataset.s; drawPattern(); }; });
         view3d = new YS.View3D($(id("gl")));
-        new ResizeObserver(() => { drawSweep(); if (pmode !== "3d") drawPattern(); }).observe($(id("sweep")).parentElement);
+        new ResizeObserver(() => { if (S.view === "design" && inited) { drawSweep(); drawPlan(); if (pmode !== "3d") drawPattern(); } }).observe($(id("sweep")).parentElement);
         inited = true;
       },
       show() { refreshAll(); },
@@ -163,32 +182,29 @@
       retheme() { refreshAll(); },
     };
 
-    /* Build check and Tune: not yet for these kinds */
-    const notYet = (what) => ({
-      mount(host) {
-        host.innerHTML = `<div class="tb-view"><div class="card"><div class="body stack"><div class="row"><span class="exp-badge">Experimental</span><b>${what} doesn't handle ${esc(cfg.noun)} yet</b></div>
-          <p class="note">${cfg.notYet}</p></div></div></div>`;
-      },
-      show() {}, refreshDesign() {}, refreshResults() {}, retheme() {},
-    });
-    V.check = notYet("Build check");
-    V.tune = notYet("Tune my antenna");
+    /* Build check and Tune are the tabs' own, with this kind's sizes in them (src/app-kindtune.js) */
 
     /* Cut list */
     V.cut = {
       mount(host) {
-        host.innerHTML = `<div class="tb-view"><div class="tb-grid">
-          <div class="card tb-wide"><div class="head"><h2>${esc(cfg.cut.title)}</h2><button class="btn" id="${p}-cut-save">Save as text</button></div><div class="body stack" id="${p}-cut"></div></div></div></div>`;
-        $(id("cut-save")).onclick = () => A.download(`${S.design.name.replace(/[^\w-]+/g, "_")}_cut_list.txt`, cfg.cut.text(), "text/plain");
+        host.innerHTML = `<div class="tb-view"><div class="tb-grid tb-cut">
+          <div class="card sheet"><div class="head"><h2>${esc(cfg.cut.title)}</h2><div class="row no-print"><button class="btn small" id="${p}-cut-save">Save as text</button><button class="btn small" id="${p}-cut-file" title="The design as a file, to keep or share. Open, then Import a file, brings it back.">Design file</button><button class="btn small" id="${p}-cut-print">Print</button></div></div><div class="body stack" id="${p}-cut"></div></div>
+          <div class="card"><div class="head"><h2>${esc(cfg.plan.title)}</h2><span class="note" id="${p}-cut-plan-note"></span></div><div class="body"><svg id="${p}-cut-plan" class="tb-plan" role="img" aria-label="${esc(cfg.plan.aria)}"></svg></div></div></div></div>`;
+        const print = $(id("cut-print"));
+        print.hidden = !A.canPrint(); print.onclick = () => window.print();
+        new ResizeObserver(() => this.draw()).observe($(id("cut-plan")));
+        $(id("cut-file")).onclick = A.saveDesignFile;
+        $(id("cut-save")).onclick = () => A.download(`${YS.fileName(S.design.name)}_cut_list.txt`, cfg.cut.text() + (A.feedParts(S.design) ? "\n" + A.feedParts(S.design) : "") + A.safetyText, "text/plain");
       },
       show() { this.refreshDesign(); },
-      refreshDesign() { const el = $(id("cut")); if (el) el.innerHTML = cfg.cut.html(); },
-      refreshResults() {}, retheme() {},
+      refreshDesign() { const el = $(id("cut")); if (!el) return; el.innerHTML = A.sheetHead(cfg.title) + cfg.cut.html() + (A.feedParts(S.design) ? `<p><b>Added at the feed.</b> ${esc(A.feedParts(S.design))}</p>` : "") + A.safetyHtml; this.draw(); },
+      draw() { const svg = $(id("cut-plan")); if (svg && svg.getBoundingClientRect().width) $(id("cut-plan-note")).textContent = cfg.plan.draw(svg) || ""; },
+      refreshResults() { this.refreshDesign(); }, retheme() { this.draw(); },
     };
 
     /* 3D print */
     const P = cfg.print;
-    let printed = null, shown = 0, yaw = 0.7, pitch = 0.55, zoom = null;
+    let panel = null;
     const SH = () => A.printShared;
     V.print = {
       mount(host) {
@@ -199,34 +215,29 @@
             <div class="field-grid">
               <div class="field"><label for="${p}-p-mount">Mount</label><select class="sel" id="${p}-p-mount">${P.mounts.map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>
               <div class="field"><label for="${p}-p-nut">Nuts in the tail</label><select class="sel" id="${p}-p-nut">${Object.keys(YS.PARTS.NUTS).map((k) => `<option value="${k}">${esc(YS.PARTS.NUTS[k].name)}</option>`).join("")}</select></div>
-              <div class="field"><label for="${p}-p-fit">Rod holes over the rod, mm ${A.help("printfit")}</label><input class="num" id="${p}-p-fit" inputmode="decimal"></div>
+              <div class="field"><label for="${p}-p-fit">Rod holes, mm wider than the rod ${A.help("printfit")}</label><input class="num" id="${p}-p-fit" inputmode="decimal"></div>
             </div>
+            ${P.mounts.some(([k]) => k === "pod") ? SH().podFields(p + "-p") : ""}
             ${P.extra || ""}
             <label class="check"><input type="checkbox" id="${p}-p-screws"> <span>Holes for M3 screws to hold the rods ${A.help("printscrews")}</span></label>
-            <div class="row"><button class="btn primary" id="${p}-p-run">Make the parts</button><span class="note" id="${p}-p-state"></span></div>
             <p class="note" id="${p}-p-what"></p>
             <div id="${p}-p-warn" class="stack"></div>
+            <div class="sep"></div>
+            <p class="note" id="${p}-p-status" role="status"></p>
             <div id="${p}-p-files" class="stack"></div></div></div>
-          <div class="card"><div class="head"><h2 id="${p}-p-title">Preview</h2></div><div class="body"><div class="canvas-box tb-box"><canvas id="${p}-p-view" aria-label="The part. Drag to turn, scroll to zoom."></canvas></div><p class="note">Drag to turn, scroll to zoom, double-click for the whole part.</p></div></div>
+          ${A.partsCard(p + "-p")}
         </div></div>`;
-        const PR = SH().PRINT, changed = () => { syncOptions(); stale(); };
-        $(id("p-run")).onclick = run;
+        const PR = SH().PRINT, changed = () => { syncOptions(); panel.refresh(); };
         $(id("p-mount")).onchange = (e) => { PR.mount = e.target.value; changed(); };
         $(id("p-nut")).onchange = (e) => { PR.nut = e.target.value; changed(); };
         A.bindNum($(id("p-fit")), { get: () => PR.fit, min: -0.3, max: 1, decimals: 2, set: (v) => { PR.fit = v; changed(); } });
         $(id("p-screws")).onchange = (e) => { S.design.screws = e.target.checked; A.commit(); changed(); };
         if (P.bindExtra) P.bindExtra(changed);
         SH().bindBed(p + "-p", changed);
-        const c = $(id("p-view"));
-        let drag = null;
-        c.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY, yaw, pitch]; c.setPointerCapture(e.pointerId); });
-        c.addEventListener("pointermove", (e) => { if (!drag) return; yaw = drag[2] + (e.clientX - drag[0]) * 0.01; pitch = Math.max(-1.5, Math.min(1.5, drag[3] + (e.clientY - drag[1]) * 0.01)); drawPart(); });
-        c.addEventListener("pointerup", () => { drag = null; });
-        zoom = A.zoomView(c, drawPart, () => printed && printed.R.parts[shown]);
-        c.style.touchAction = "none";
+        if ($(id("p-pod"))) SH().bindPod(p + "-p", changed);
       },
-      show() { syncOptions(); stale(); drawPart(); },
-      refreshDesign() { this.show(); }, refreshResults() {}, retheme() { drawPart(); },
+      show() { syncOptions(); panel.refresh(); },
+      refreshDesign() { this.show(); }, refreshResults() {}, retheme() { panel.retheme(); },
     };
     function syncOptions() {
       if (!$(id("p-mount"))) return;
@@ -236,56 +247,12 @@
       $(id("p-screws")).checked = !!d.screws;
       [id("p-fit"), id("p-bed"), id("p-bed-y"), id("p-bed-z")].forEach((q) => { const el = $(q); if (el && el._refresh) el._refresh(); });
       if ($(id("p-corner"))) $(id("p-corner")).checked = SH().bedNow().corner;
+      SH().syncPod(p + "-p");
       if (P.syncExtra) P.syncExtra();
       $(id("p-what")).textContent = P.what();
     }
-    function stale() { if (printed && printed.key !== keyOf()) { printed = null; $(id("p-files")).innerHTML = ""; $(id("p-warn")).innerHTML = ""; $(id("p-state")).textContent = "Your choices changed: make the parts again."; drawPart(); } }
     const options = () => Object.assign(SH().printOptions(), { mount: SH().PRINT.mount }, P.options ? P.options() : {});
-    const keyOf = () => JSON.stringify([S.design[cfg.block], S.design.elements.map((e) => [e.x, e.y, e.L, e.d]), S.design.mast, S.design.screws, options()]);
-    async function run() {
-      const st = $(id("p-state"));
-      st.textContent = "Making the parts…";
-      $(id("p-warn")).innerHTML = "";
-      try {
-        const wasm = await YS.loadManifold();
-        const R = P.build(wasm, S.design, options());
-        printed = { R, key: keyOf() }; shown = 0;
-        const safe = S.design.name.replace(/[^\w-]+/g, "_");
-        $(id("p-warn")).innerHTML = (R.warnings || []).map((w) => `<p class="note"><span class="pill warn">Note</span> ${esc(w)}</p>`).join("");
-        $(id("p-files")).innerHTML = R.parts.map((q, i) => `<div class="row"><button class="btn" data-show="${i}">${esc(q.name)}</button><span class="note">${q.size.map((v) => v.toFixed(0)).join(" × ")} mm${q.placing ? " · " + esc(q.placing) : ""}</span><button class="btn" data-dl="${i}">STL</button></div>`).join("")
-          + `<div class="row"><button class="btn" id="${p}-p-notes">Build notes</button>${A.binaryOK() ? `<button class="btn" id="${p}-p-3mf">One 3MF, every part</button>` : ""}${A.stepOK() ? `<button class="btn" id="${p}-p-step">STEP files, to edit</button>` : ""}</div>`;
-        $$("[data-show]", $(id("p-files"))).forEach((x) => { x.onclick = () => { shown = +x.dataset.show; drawPart(); }; });
-        $$("[data-dl]", $(id("p-files"))).forEach((x) => { x.onclick = () => { const q = R.parts[+x.dataset.dl]; A.download(q.file, YS.meshToStl(q.mesh, q.id), "model/stl"); }; });
-        if ($(id("p-step"))) $(id("p-step")).onclick = () => A.stepFiles((mf, K) => P.build(mf, S.design, Object.assign(options(), { stepKit: K })), safe);
-        if ($(id("p-3mf"))) $(id("p-3mf")).onclick = async () => A.download(`${safe}.3mf`, await YS.partsTo3mf(R.parts), "model/3mf");
-        $(id("p-notes")).onclick = () => A.download(`${safe}_build_notes.txt`, P.notes(S.design, R), "text/plain");
-        st.textContent = `${R.parts.length} files.`;
-        drawPart();
-      } catch (e) { st.textContent = "Couldn't make the parts: " + e.message; }
-    }
-    function drawPart() {
-      const c = $(id("p-view"));
-      if (!c) return;
-      const box = c.parentElement.getBoundingClientRect(), dpr = root.devicePixelRatio || 1, W = Math.max(40, box.width), H = Math.max(40, box.height);
-      c.width = W * dpr; c.height = H * dpr;
-      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-      const q = printed && printed.R.parts[shown];
-      $(id("p-title")).textContent = q ? q.name : "Preview";
-      if (!q) return;
-      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), ctr = q.size.map((v) => v / 2);
-      const view = (v) => { const x = v[0] - ctr[0], y = v[1] - ctr[1], z = v[2] - ctr[2], a = x * cy - y * sy, b = x * sy + y * cy; return [a, b * sp + z * cp, -b * cp + z * sp]; };
-      if (zoom) zoom.check();
-      const Z = zoom || { z: 1, ox: 0, oy: 0 }, k = Z.z * 0.94 * Math.min(W, H) / (Math.hypot(...q.size) || 1);
-      q.mesh.t.map((t) => {
-        const r = t.map(view), u = [r[1][0] - r[0][0], r[1][1] - r[0][1], r[1][2] - r[0][2]], w = [r[2][0] - r[0][0], r[2][1] - r[0][1], r[2][2] - r[0][2]];
-        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
-        return { r, depth: (r[0][2] + r[1][2] + r[2][2]) / 3, front: n[2] / l, light: (n[0] * -0.35 + n[1] * 0.55 + n[2] * 0.76) / l };
-      }).filter((t) => t.front > 0).sort((a, b) => a.depth - b.depth).forEach((t) => {
-        const v = Math.round(90 + 130 * Math.max(0, t.light));
-        g.fillStyle = `rgb(${v},${Math.round(v * 0.86)},${Math.round(v * 0.55)})`;
-        g.beginPath(); t.r.forEach((r, i) => (i ? g.lineTo : g.moveTo).call(g, W / 2 + Z.ox + r[0] * k, H / 2 + Z.oy - r[1] * k)); g.closePath(); g.fill();
-      });
-    }
+    panel = A.partsPanel({ id: p + "-p", options, onMade: (made) => SH().podMade(p + "-p", made), key: () => A.designKey() + JSON.stringify(options()), step: (mf, K) => P.build(mf, S.design, Object.assign(options(), { stepKit: K })) });
     return V;
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

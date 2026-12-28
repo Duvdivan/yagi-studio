@@ -12,7 +12,7 @@
  *   - the fed loop is two halves, each pushed into the solder window from above or below as a Yagi's driven element's are, and
  *     joined in the middle of the far side the same way.
  * A former is a ring the loop's inside size, its corners the model's radius, with a channel round its edge between two lips
- * that holds the wire's centreline where the model has it; a notch in its near edge fits round the boom and the screws' heads,
+ * that holds the wire's centerline where the model has it; a notch in its near edge fits round the boom and the screws' heads,
  * so it can be held against the boom while the wire is bent round it. Then it's turned in the loop's plane and slid out
  * sideways. It's braced corner to corner, as the bending pulls its corners inward.
  *
@@ -58,7 +58,7 @@
     const q = hole / 2;                   // the braces run from corner to corner of the ring's inside: their ends' width stays inside the ring, clear of the channel
     let solid = K.fuse([ring(s.outer, s.ro, 0, s.z1), ring(s.core, s.rc, s.z1 - 0.01, s.z2 + 0.01), ring(s.outer, s.ro, s.z2, s.z3),
       K.bar(-q, -q, q, q, 0, s.z3, F.brace), K.bar(-q, q, q, -q, 0, s.z3, F.brace)]);
-    // the notch round the boom: the near side of the wire is at u = -L/2 + 0 (centreline), the boom's middle
+    // the notch round the boom: the near side of the wire is at u = -L/2 + 0 (centerline), the boom's middle
     const u0 = -e.L / 2, cuts = [K.box(u0 - s.ch - 5, u0 + HALF_W + NOTCH.past, -(boomHalf + NOTCH.over), boomHalf + NOTCH.over, -1, s.z3 + 1)];
     // where the ends meet: a tick across the far edge's lips, top and bottom
     for (const z of [[s.z3 - F.deep, s.z3 + 1], [-1, F.deep]]) cuts.push(K.box(s.core / 2 - 1, s.outer / 2 + 1, -0.4, 0.4, z[0], z[1]));
@@ -82,6 +82,11 @@
     const els = design.elements.slice().sort((a, b) => a.x - b.x);
     o.extra = (K, add, plan) => {
       const tags = YS.loopyagi.names(els.length);
+      // the wire's bends have to start outside the boom, which is as tall at every frequency
+      els.forEach((e, i) => {
+        const half = boomHalfAt(plan, plan.rods[i].x);
+        if (e.L / 2 - design.loop.radius < half + 2) throw new Error(`These loops are too small for the printed boom: ${tags[i]} is ${(+e.L).toFixed(1)} mm a side, and the boom is ${(2 * half).toFixed(0)} mm tall there. The printed boom suits a loop Yagi up to about 1,900 MHz.`);
+      });
       els.forEach((e, i) => {
         const half = boomHalfAt(plan, plan.rods[i].x), s = formerSizes(design, e);
         add(`former_${tags[i].toLowerCase()}`, `Former ${tags[i]} (${(+e.L).toFixed(1)} mm loop)`, former(K, design, e, half, tags[i]), null,
@@ -98,7 +103,7 @@
   function notes(design, R) {
     const LY = YS.loopyagi, lp = design.loop, L = [], rows = LY.cutRows(design);
     L.push(`${design.name}: a loop Yagi. EXPERIMENTAL: NOT YET PRINTED, BUILT OR SWEPT.`, "");
-    L.push(`Square loops of ${LY.WIRE.name}, sides on the wire's centreline, corners bent round ${lp.radius} mm on the centreline.`, "");
+    L.push(`Square loops of ${LY.WIRE.name}, sides on the wire's centerline, corners bent round ${lp.radius} mm on the centerline.`, "");
     L.push("Parts:");
     R.parts.forEach((p) => L.push(`- ${p.name}: ${p.size ? p.size.map((v) => v.toFixed(0)).join(" x ") + " mm. " : ""}${p.print}`));
     L.push("", "Cut (straighten the wire first, by pulling it or rolling it under a board):");
@@ -107,10 +112,10 @@
     L.push("", "Assembly:");
     L.push(
       "1. The fed loop first, as a Yagi's driven element: bend each half round the upper or lower half of its former, its outer end at the tick on the far edge. Push one half's inner end down into the boom's solder window from the top, the other up from below, so the ends are 3 mm apart in the window.",
-      "2. Solder the coax across the gap (centre conductor to one half, braid to the other) with the shortest leads you can, a ferrite choke on the coax below the boom. Slide a sleeve over one half's far end, butt the other into it, and solder it. Seal the window with its cap on neutral cure silicone after sweeping.",
+      "2. Solder the coax across the gap (center conductor to one half, braid to the other) with the shortest leads you can, a ferrite choke on the coax below the boom. Slide a sleeve over one half's far end, butt the other into it, and solder it. Seal the window with its cap on neutral cure silicone after sweeping.",
       "3. Each other loop: push its wire through its hole until the two ends stand out equally above and below the boom. Hold its former against the boom, the notch round it, on the screws' side, the channel against the wire. Bend the wire round the top corner, along the top, round the far corner and down to the tick; the same below. The ends meet at the tick: trim them to butt, slide a sleeve over the joint and solder it.",
       "4. Turn each former in the loop's plane and slide it out sideways. Square up each loop by eye and tighten its screw.");
-    L.push("", "Then: mount the tail as any Yagi Studio boom's and sweep at the connector. The fed loop's size sets where the valley falls: if it's well off, measure each loop's sides on the wire's centreline and put them in the Design tab's sizes to see which is off. A loop bent a little small or large is easier to rebend on its former than to cut again.");
+    L.push("", "Then: mount the tail as any Yagi Studio boom's and sweep at the connector. The fed loop's size sets where the valley falls: if it's well off, measure each loop's sides on the wire's centerline and enter them on the Tune tab, which works out what to change from your sweep. A loop bent a little small or large is easier to rebend on its former than to cut again.");
     return L.join("\n");
   }
 

@@ -1,13 +1,14 @@
 /*
  * Quick Build (src/app-quick.js) in the built web app, in Chromium, at laptop and phone sizes: the first visit's welcome, both
- * antennas' cut lists and facts, the photos, the files made and downloaded, the lightbox, a ticked step kept, the Tune tab with the
- * antenna opened, no welcome on a second visit, and the full studio's way from the welcome. Exits non-zero on a failure.
+ * antennas' cut lists and facts, the photos, the files made and downloaded, the finished antenna in 3D, the lightbox, a ticked step kept,
+ * the Tune tab with the antenna opened, the node pod's guide with its drawings, files and way into the 3D print tab, no welcome on a
+ * second visit, and the full studio's way from the welcome. Exits non-zero on a failure.
  *     python build.py; cd dist/web; python -m http.server 8765 --bind 127.0.0.1     (as for tests/web_app.js)
- *     node tests/quick_tab.js [folder for screenshots]
+ *     node tests/quick_tab.js [folder for screenshots]     (PORT, if it's served on another)
  * Needs playwright-core (NODE_PATH, see CLAUDE.md).
  */
 const { chromium } = require("playwright-core");
-const out = process.argv[2], URL_ = "http://127.0.0.1:8765/";
+const out = process.argv[2], URL_ = `http://127.0.0.1:${process.env.PORT || 8765}/`;
 let bad = 0;
 const ok = (name, pass, detail) => { if (!pass) bad++; console.log(`${pass ? "pass" : "FAIL"}  ${name}${detail !== undefined ? ": " + detail : ""}`); };
 (async () => {
@@ -38,7 +39,8 @@ const ok = (name, pass, detail) => { if (!pass) bad++; console.log(`${pass ? "pa
     for (let y = 0; y < 40000; y += 500) { await p.evaluate((y) => { scrollTo(0, y); const q = document.querySelector("#host-quick"); q.scrollTop = y; }, y); await p.waitForTimeout(25); }
     await p.waitForTimeout(600);
     const imgs = await p.$$eval(".qb-shots img", (xs) => xs.map((i) => [i.getAttribute("src"), i.naturalWidth]));
-    ok(`${tag}: photos load`, imgs.length === 17 && imgs.every((x) => x[1] > 0), `${imgs.filter((x) => x[1] > 0).length} of ${imgs.length}`);
+    // 17 photos, the finished antenna's shown twice: at the top, and at its step
+    ok(`${tag}: photos load`, new Set(imgs.map((x) => x[0])).size === 17 && imgs.every((x) => x[1] > 0), `${imgs.filter((x) => x[1] > 0).length} of ${imgs.length}, ${new Set(imgs.map((x) => x[0])).size} different`);
     ok(`${tag}: no sideways scroll`, !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
     // the files
     const [dl] = await Promise.all([p.waitForEvent("download"), p.click("[data-bar]")]);
@@ -52,6 +54,9 @@ const ok = (name, pass, detail) => { if (!pass) bad++; console.log(`${pass ? "pa
     ok(`${tag}: rear boom downloads`, /boom_rear\.stl$/.test(dl2.suggestedFilename()) && size > 100000, `${dl2.suggestedFilename()} ${size} bytes`);
     const notes = await p.$("#qb-notes"), m3 = await p.$("#qb-3mf");
     ok(`${tag}: notes and 3MF offered`, !!notes && !!m3);
+    // the finished antenna, to turn round
+    await p.waitForSelector(".qb-3d canvas", { timeout: 60000 }); await p.waitForTimeout(400);
+    ok(`${tag}: and put together in 3D`, await p.$eval(".qb-3d canvas", (c) => c.width > 200 && c.height > 200) && (await p.$$(".qb-3d")).length === 1);
     // the lightbox
     await p.click('.qb-shots img[src="quick/on_table.jpg"]');
     ok(`${tag}: lightbox opens`, await p.$eval("#qb-lb", (e) => !e.hidden));
@@ -73,6 +78,33 @@ const ok = (name, pass, detail) => { if (!pass) bad++; console.log(`${pass ? "pa
     ok(`${tag}: Tune tab with the 10 dBd`, (await p.evaluate(() => location.hash)) === "#tune" && (await p.$eval("#design-name", (e) => e.value)) === "DuvYagi 10 dBd (as built)");
     ok(`${tag}: the name shows again`, await p.$eval("#design-name", (e) => getComputedStyle(e).display !== "none"));
     if (tag === "phone" && out) await p.screenshot({ path: `${out}/tabs_phone.png` });
+    // the node pod: from the antenna's own guide, its drawings, which antenna it's for, its files, and into the 3D print tab
+    await p.click('#tabs [data-v="quick"]');
+    await p.click('.linkish[data-k="pod"]'); await p.waitForTimeout(400);
+    ok(`${tag}: the antenna's guide leads to the node pod's`, await p.$eval('.qb-pick[data-k="pod"]', (e) => e.getAttribute("aria-pressed") === "true") && /Node pod\s*0 of 8 steps done/.test(await p.$eval("#qb-summary", (e) => e.textContent)) && (await p.$$(".qb-step")).length === 8);
+    ok(`${tag}: its drawings`, (await p.$$eval('[data-fig^="pod-"] svg', (s) => s.map((x) => x.querySelectorAll("polygon,rect,path,circle").length))).every((n) => n > 8) && (await p.$$('[data-fig^="pod-"] svg')).length === 3 && /Battery/.test(await p.$eval('[data-fig="pod-cut"]', (e) => e.textContent)));
+    for (let y = 0; y < 30000; y += 500) { await p.evaluate((y) => { scrollTo(0, y); document.querySelector("#host-quick").scrollTop = y; }, y); await p.waitForTimeout(25); }
+    await p.waitForTimeout(500);
+    const shotsOf = await p.$$eval("#qb-steps .qb-shots img", (xs) => xs.map((i) => [i.getAttribute("src").replace(/^.*\//, ""), i.naturalWidth]));
+    ok(`${tag}: photos of the built one in every step they're for`, shotsOf.length === 7 && shotsOf.every(([n, w]) => /^pod_/.test(n) && w > 0) && !(await p.$("#qb-steps .qb-todo")), shotsOf.map(([n]) => n).join(", "));
+    ok(`${tag}: a drawing's words stay inside it`, ...await p.$$eval('[data-fig="pod-cut"] text, [data-fig="pod-base"] text', (t) => { const over = t.map((x) => { const a = x.getBoundingClientRect(), b = x.ownerSVGElement.getBoundingClientRect(); return [x.textContent, Math.max(b.left - a.left, a.right - b.right, b.top - a.top - 1, a.bottom - b.bottom - 1)]; }).filter(([, v]) => v > 1); return [!over.length, over.map(([n, v]) => `${n} by ${v.toFixed(0)} px`).join(", ")]; }));
+    ok(`${tag}: no sideways scroll in the pod's guide`, !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+    ok(`${tag}: it's for the antenna you had`, /The DuvYagi 10 dBd's boom/.test(await p.$eval("#qb-summary", (e) => e.textContent)));
+    await p.click('[data-for-k="eight"]');
+    ok(`${tag}: or the other`, /The DuvYagi 8 dBd's boom/.test(await p.$eval("#qb-summary", (e) => e.textContent)) && await p.$eval('[data-for-k="eight"]', (e) => e.getAttribute("aria-pressed") === "true"));
+    await p.click("#qb-make"); await p.waitForSelector("[data-part]", { timeout: 90000 });
+    const pod = await p.$$eval(".qb-filetable tr td:first-child", (t) => t.map((x) => x.firstChild.textContent.trim()));
+    ok(`${tag}: its parts, and only its own`, pod.join(",") === "Test bar, 100 mm,Pod: core,Pod: test plate for the charger's pegs,Pod: body,Pod: ring,Pod: seal, in TPU,Pod: wedge over the tail", pod.join(","));
+    const get = async (q) => { const [d] = await Promise.all([p.waitForEvent("download"), p.click(q)]); return { name: d.suggestedFilename(), text: require("fs").readFileSync(await d.path(), "latin1") }; };
+    const core = await get('[data-part="0"]'), all3 = await get("#qb-3mf"), said = await get("#qb-notes");
+    ok(`${tag}: the core, one 3MF and the pod's own notes`, /pod_core\.stl$/.test(core.name) && core.text.length > 1e5 && all3.name === "Node_pod_for_DuvYagi_8_dBd.3mf" && said.name === "Node_pod_for_DuvYagi_8_dBd_build_notes.txt" && said.text.startsWith("THE NODE POD") && /pouch/.test(said.text), `${core.name}, ${all3.name}, ${said.name}`);
+    await p.waitForSelector(".qb-3d canvas", { timeout: 60000 });
+    await p.click('[data-open="print"]'); await p.waitForTimeout(500);
+    ok(`${tag}: the 3D print tab with the same pod on that antenna`, (await p.evaluate(() => location.hash)) === "#print" && (await p.inputValue("#design-name")) === "DuvYagi 8 dBd" && (await p.inputValue("#p-mount")) === "pod" && (await p.inputValue("#p-pod-top")) === "mount" && !(await p.isChecked("#p-pod-hood")));
+    await p.click('#tabs [data-v="quick"]'); await p.waitForTimeout(300);
+    ok(`${tag}: back in the guide, its files still there`, (await p.$$("[data-part]")).length === 6 && (await p.$$(".qb-3d canvas")).length === 1);
+    if (out) { await p.evaluate(() => document.querySelector('[data-fig="pod-cut"]').scrollIntoView({ block: "center" })); await p.waitForTimeout(200); await p.screenshot({ path: `${out}/pod_${tag}.png` }); }
+    await p.click('.qb-pick[data-k="ten"]');
     // back again: remembered, and a reload brings no welcome
     await p.click('#tabs [data-v="quick"]');
     ok(`${tag}: back to Quick Build, 10 dBd kept`, await p.$eval('.qb-pick[data-k="ten"]', (e) => e.getAttribute("aria-pressed") === "true") && /1 of 7/.test(await p.$eval("#qb-summary", (e) => e.textContent)));

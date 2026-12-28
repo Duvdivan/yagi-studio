@@ -87,6 +87,27 @@ async function chrome() {
   await browser.close();
 }
 
+/* An iPhone's share sheet opens only straight after a tap, so a file that took longer to make asks for another. In Chrome, saying
+   it's an iPhone, its share sheet played by the test. */
+async function lateTap() {
+  const b = await chromium.launch({ channel: "chrome", headless: true }), { defaultBrowserType, ...phone } = devices["iPhone 13"], ctx = await b.newContext(phone), p = await ctx.newPage();
+  await p.addInitScript(() => {
+    window.__tries = [];
+    navigator.canShare = () => true;
+    navigator.share = async (d) => { window.__tries.push(d.files[0].name); if (window.__tries.length === 1) { const e = new Error("no tap"); e.name = "NotAllowedError"; throw e; } };
+    try { localStorage.setItem("yagi-studio-v1", JSON.stringify({ radioAsked: true, quickSeen: true })); } catch (e) { /* the welcome, then */ }
+  });
+  await p.goto(URL_); await p.waitForFunction(() => window.YS && YS.app && YS.app.S && YS.app.S.rows, null, { timeout: 30000 });
+  const done = p.evaluate(() => YS.app.download("boom.stl", "solid x\nendsolid x\n", "model/stl"));
+  await p.waitForSelector("#again-go", { timeout: 5000 }).catch(() => {});
+  ok("iPhone: a file ready long after the tap asks for another", await p.evaluate(() => (document.querySelector("#again-name") || {}).textContent) === "boom.stl");
+  await p.click("#again-go"); await done;
+  ok("iPhone: and that tap saves it", (await p.evaluate(() => window.__tries.length)) === 2 && !(await p.$("#again-go")));
+  await p.evaluate(() => YS.app.go("print")); await p.waitForSelector("#p-fit");
+  ok("iPhone: a box that takes a minus has a keyboard with one", (await p.evaluate(() => document.querySelector("#p-fit").inputMode + " " + document.querySelector("#p-bed-x, #p-bed").inputMode).catch((e) => e.message)).startsWith("text"));
+  await b.close();
+}
+
 async function ios(name, device) {
   const browser = await webkit.launch();
   const ctx = await browser.newContext({ ...device, serviceWorkers: "block" });
@@ -176,10 +197,11 @@ async function ios(name, device) {
 
 (async () => {
   const which = process.argv[2] || "chrome";
-  if (which === "chrome") await chrome();
+  if (which === "chrome") { await lateTap(); await chrome(); }
   else {
     await ios("iphone", devices["iPhone 13"]);
     await ios("ipad", { ...devices["iPad (gen 7)"], userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15" });
   }
   console.log(results.every(Boolean) ? "\nAll passed" : `\n${results.filter((x) => !x).length} FAILED`);
+  if (!results.every(Boolean)) process.exit(1);
 })().catch((e) => { console.error(e); process.exit(1); });

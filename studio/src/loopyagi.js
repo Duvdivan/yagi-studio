@@ -29,19 +29,19 @@
 
   const F_REF = 910.525;                       // MHz the presets were tuned at
   const WIRE = { d: 2.05, material: "copper", name: "2 mm (12 AWG) copper wire" };   // the loops' wire
-  const RADIUS = 4;                            // mm: each corner's radius on the wire's centreline (the former's corner 3 mm, plus half the wire)
+  const RADIUS = 4;                            // mm: each corner's radius on the wire's centerline (the former's corner 3 mm, plus half the wire)
   const SIDE = -1;                             // the loops stand out to -y, the screws' side
   const COUNTS = [2, 3, 4, 5, 6, 7, 8];        // the counts offered (the owner's choice)
   const BOOM = { 2: 50, 3: 120, 4: 200, 5: 290, 6: 379, 7: 470, 8: 560 };   // mm from the reflector to the last loop, for each count: about 90 mm a director, as the 4- and 6-loop studies found good
   const JOIN = { sleeve: 12 };                 // mm: the brass sleeve joining a loop's ends at the middle of its far side
   const MAST = { top: 100, length: 1900 };     // mm: the mast's top above the boom, its length (as the Moxon's)
   /* Each count's loops' sides (reflector, fed loop, directors) and spacings, mm, and what they give (written by tests/loopyagi_presets.js). */
-  const PRESETS = /*PRESETS*/{"2":{"sides":[91.58,83.41],"sp":[34.46],"gain":7.95,"fb":22.1,"swrBand":1.53,"swr15":[903,915],"noMast":{"gain":7.64,"fb":15.9,"swrBand":1.56},"worstGain":7.64,"worstSwr":1.79},"3":{"sides":[92.01,87.09,79.79],"sp":[57.98,62.02],"gain":9.44,"fb":31.3,"swrBand":1.3,"swr15":[898.6407999999999,923],"noMast":{"gain":9.28,"fb":28.1,"swrBand":1.29},"worstGain":9.28,"worstSwr":1.48},"4":{"sides":[93,85.85,85.32,82.42],"sp":[57.83,80.44,61.73],"gain":10.86,"fb":23.1,"swrBand":1.35,"swr15":[895,923],"noMast":{"gain":10.79,"fb":22.6,"swrBand":1.32},"worstGain":10.79,"worstSwr":1.43},"5":{"sides":[91.92,86.25,84.16,85.62,82.49],"sp":[50.4,80.55,88.43,70.62],"gain":12.07,"fb":24.6,"swrBand":1.12,"swr15":[897,923],"noMast":{"gain":11.94,"fb":26.2,"swrBand":1.13},"worstGain":11.94,"worstSwr":1.39},"6":{"sides":[91.85,86.61,84.64,84.12,85.31,80.88],"sp":[52.07,74.01,86.02,91.85,75.06],"gain":12.62,"fb":31.6,"swrBand":1.37,"swr15":[897,927],"noMast":{"gain":12.52,"fb":28.3,"swrBand":1.4},"worstGain":12.52,"worstSwr":1.41},"7":{"sides":[92.23,86.12,84.32,83.99,82.32,83.04,80.19],"sp":[51.09,78.04,88.12,87.48,93.68,71.58],"gain":13.25,"fb":24.8,"swrBand":1.2,"swr15":[897,923],"noMast":{"gain":13.12,"fb":26.8,"swrBand":1.19},"worstGain":13.12,"worstSwr":1.4},"8":{"sides":[91.8,86.65,84.59,84.04,82.73,81.04,83.11,80.71],"sp":[53.96,74.57,82.42,96.57,89.47,90.98,72.02],"gain":13.76,"fb":29.1,"swrBand":1.36,"swr15":[897,925],"noMast":{"gain":13.67,"fb":33.7,"swrBand":1.39},"worstGain":13.67,"worstSwr":1.39}}/*END*/;
+  const PRESETS = /*PRESETS*/{"2":{"sides":[91.58,83.41],"sp":[34.46],"gain":7.93,"fb":22.1,"swrBand":1.53,"swr15":[903,917],"noMast":{"gain":7.64,"fb":15.9,"swrBand":1.56},"worstGain":7.64,"worstSwr":1.79},"3":{"sides":[92.01,87.09,79.79],"sp":[57.98,62.02],"gain":9.42,"fb":32.8,"swrBand":1.3,"swr15":[898.6407999999999,923],"noMast":{"gain":9.28,"fb":28.1,"swrBand":1.29},"worstGain":9.28,"worstSwr":1.48},"4":{"sides":[93,85.85,85.32,82.42],"sp":[57.83,80.44,61.73],"gain":10.86,"fb":23.3,"swrBand":1.34,"swr15":[895,923],"noMast":{"gain":10.79,"fb":22.6,"swrBand":1.32},"worstGain":10.79,"worstSwr":1.43},"5":{"sides":[91.92,86.25,84.16,85.62,82.49],"sp":[50.4,80.55,88.43,70.62],"gain":12.07,"fb":24.9,"swrBand":1.12,"swr15":[897,923],"noMast":{"gain":11.94,"fb":26.2,"swrBand":1.13},"worstGain":11.94,"worstSwr":1.39},"6":{"sides":[91.85,86.61,84.64,84.12,85.31,80.88],"sp":[52.07,74.01,86.02,91.85,75.06],"gain":12.62,"fb":32.3,"swrBand":1.37,"swr15":[897,927],"noMast":{"gain":12.52,"fb":28.3,"swrBand":1.4},"worstGain":12.52,"worstSwr":1.41},"7":{"sides":[92.23,86.12,84.32,83.99,82.32,83.04,80.19],"sp":[51.09,78.04,88.12,87.48,93.68,71.58],"gain":13.24,"fb":25.1,"swrBand":1.2,"swr15":[897,923],"noMast":{"gain":13.12,"fb":26.8,"swrBand":1.19},"worstGain":13.12,"worstSwr":1.4},"8":{"sides":[91.8,86.65,84.59,84.04,82.73,81.04,83.11,80.71],"sp":[53.96,74.57,82.42,96.57,89.47,90.98,72.02],"gain":13.76,"fb":29.6,"swrBand":1.37,"swr15":[897,925],"noMast":{"gain":13.67,"fb":33.7,"swrBand":1.39},"worstGain":13.67,"worstSwr":1.39}}/*END*/;
 
   const isLoop = (d) => !!d && d.kind === "loopyagi";
   const names = (n) => Array.from({ length: n }, (_, i) => (i === 0 ? "R" : i === 1 ? "DE" : "D" + (i - 1)));
 
-  /** A loop's wire length to cut, mm, on its centreline: four sides with round corners; the fed loop less its gap. */
+  /** A loop's wire length to cut, mm, on its centerline: four sides with round corners; the fed loop less its gap. */
   function wireLength(L, r, gap) {
     return 4 * L - 8 * r + 2 * Math.PI * r - (gap || 0);
   }
@@ -77,7 +77,7 @@
     const lp = design.loop, side = lp.side || SIDE;
     const elements = design.elements.map((e) => ({ x: e.x, L: e.L, d: e.d, material: e.material || WIRE.material, fold: { along: "y", gap: side * e.L, at: 0, radius: lp.radius } }));
     const s = { f0: design.f0, feed: design.elements.findIndex((e) => e.type === "driven"), gap: design.gap, z0: design.z0, material: design.material, elements,
-      feedWire: 0, coil: 0, hairpin: null, seriesC: 0, seriesStub: null, boomFace: 0 };
+      feedWire: 0, coil: 0, hairpin: design.hairpin || null, seriesC: design.seriesC || 0, seriesStub: null, boomFace: 0 };
     if (design.mast && design.mast.on && design.mast.d > 0) {
       const len = design.mast.length || MAST.length;
       s.extra = [{ x: -design.mast.behind, y: 0, L: len, d: design.mast.d, material: "steel", crook: { shift: MAST.top - len / 2 } }];
@@ -85,7 +85,7 @@
     return s;
   }
 
-  /** A loop's centreline as points (fed side's middle first, round corners as short chords), for the 3D view and the parts. */
+  /** A loop's centerline as points (fed side's middle first, round corners as short chords), for the 3D view and the parts. */
   function loopPath(e, r, side, steps) {
     const h = e.L / 2, w = side * e.L, x = e.x, n = steps || 6, out = [];
     const C = [[0, h], [w, h], [w, -h], [0, -h]], all = [[0, 0], ...C, [0, 0]];

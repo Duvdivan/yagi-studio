@@ -158,8 +158,10 @@ console.log("\n7. The fit: readings made from a known error must give that error
   // now act on the plan, in the model, and see whether the antenna lands on target
   const plan = YS.dispatch("tunePlan", { design: d, offsets: fit.offsets, target: 910.525 });
   const top = plan.options[0];
-  const after = JSON.parse(JSON.stringify(d));
-  for (const st of top.steps) after.elements.find((e) => e.name === st.rod).L = st.to;
+  const after = JSON.parse(JSON.stringify(d)), rod = (name) => after.elements.find((e) => e.name === name);
+  for (const st of top.steps) rod(st.rod).L = st.to;
+  for (const b of top.bends || []) rod(b.rod).bend = { topF: b.add, botF: b.add };
+  for (const a of top.adds || []) { if (a.kind === "hairpin") after.hairpin = { length: a.length, spacing: a.spacing, d: a.d }; if (a.kind === "cap") after.seriesC = a.pF; }
   const res = YS.sweep(YS.toSolver(after, target), [910.525])[0];
   truth(`following the top plan ("${top.title}") fixes it`, res.swr < 1.3, `SWR ${res.swr.toFixed(2)} at target, from ${plan.now.swr.toFixed(2)}`);
 }

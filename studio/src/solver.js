@@ -12,7 +12,11 @@
  *     Pocklington's and Hallen's equations: King, "The Theory of Linear Antennas", 1956; Werner,
  *     IEEE Trans. AP 46, 1998). The mean of 1/R round a circle of radius a is exactly
  *     1 / agm(sqrt(z^2 + 4 a^2), |z|), the arithmetic-geometric mean form of the complete elliptic
- *     integral. The dynamic remainder is smooth and is taken at the mean squared distance.
+ *     integral. The dynamic remainder is smooth and is taken at the mean squared distance. Between two
+ *     rods the kernel is its mean round both of them too, to second order: in x = R^2, with rho between
+ *     their axes, f + (a^2 + b^2) (f' + rho^2 f''). Taken on the axes there but not within a rod, thick
+ *     rods close together got a little power from nowhere: up to 0.1 dB, or a feed with less than no
+ *     resistance.
  *
  *  2. The mesh. The current on a tube has a square-root edge at each tip, so uniform segments
  *     converge slowly. Panels here are graded: fine at the tips, and at the gap on the fed rod,
@@ -37,7 +41,7 @@
   const ETA = 376.730313;         // free-space impedance, ohm
   const MU0 = 4e-7 * Math.PI;     // H/m
   const FAST_ZETA = 20;           // beyond this many radii the averaged kernel needs no AGM
-  const THICK_RATIO = 0.08;       // radius / spacing above which a neighbour is averaged round its circle
+  const THICK_RATIO = 0.3;        // radius / spacing above which that isn't enough, and a neighbour is averaged point by point round its circle
   const THICK_POINTS = 8;         // points round that circle
   const Q_SINGULAR = 16;          // Gauss points on a panel touching the source (log-singular)
   const Q_NEAR = 8;               // on a panel close to the source
@@ -185,9 +189,9 @@
   }
 
   /**
-   * The coax's leads in the feed gap: series reactance per MHz, in ohm. The rod is modelled as full thickness up to
-   * the gap, but across it the current really runs in the coax's thin centre wire and braid, one to each half (design.feedWire,
-   * the centre wire's diameter in mm; 0 leaves it out). Nothing joins the halves. This is
+   * The coax's leads in the feed gap: series reactance per MHz, in ohm. The rod is modeled as full thickness up to
+   * the gap, but across it the current really runs in the coax's thin center wire and braid, one to each half (design.feedWire,
+   * the center wire's diameter in mm; 0 leaves it out). Nothing joins the halves. This is
    * the inductance of a wire thinner than the rod it replaces, w mu0 / (2 pi) * gap * ln(a / r), plus a small fit.
    */
   function feedWireX(design, a) {
@@ -273,8 +277,9 @@
     const mi = wi.m, nj = wj.m + 1, zi = wi.z, zj = wj.z;
     const dnR = buf.dnR, dnI = buf.dnI, upR = buf.upR, upI = buf.upI;
     const a = wi.a, a2 = a * a, rho2 = rho * rho, zetaFast = FAST_ZETA * a;
-    const thick = Math.max(wi.a, wj.a);
+    const thick = Math.max(wi.a, wj.a), thin = Math.min(wi.a, wj.a);
     const useCircle = !same && thick / rho > THICK_RATIO;
+    const half = useCircle ? 0.5 * thin * thin : 0.5 * (thick * thick + thin * thin);
     const cosTab = buf.cosTab, sinTab = buf.sinTab;
     const ruleEnd = endClustered01(Q_SINGULAR), ruleNear = gaussLegendre01(Q_NEAR), ruleFar = gaussLegendre01(Q_FAR), ruleThin = gaussLegendre01(3);
     const shapes = (rule, dj, sinD, out) => {
@@ -326,16 +331,18 @@
                 gi -= sk / R;
               }
             } else if (!useCircle) {
-              const R = Math.sqrt(dz * dz + rho2), kR = k * R;
-              gr += Math.cos(kR) / R;
-              gi -= Math.sin(kR) / R;
+              // f = e^(-jkR) / R, w times its slope and u times its second one: the mean round both rods
+              const R = Math.sqrt(dz * dz + rho2), kR = k * R, ck = Math.cos(kR), sk = Math.sin(kR), inv = 1 / R;
+              const w = half * inv * inv, u = 0.5 * w * rho2 * inv * inv, q3 = 3 - kR * kR, a3 = 3 * kR;
+              gr += inv * (ck - w * (ck + kR * sk) + u * (q3 * ck + a3 * sk));
+              gi -= inv * (sk + w * (kR * ck - sk) - u * (a3 * ck - q3 * sk));
             } else {
               // a thick neighbour, such as a mast: average round its circle
               for (let c = 0; c < THICK_POINTS; c++) {
                 const rx = rho + thick * cosTab[c], ry = thick * sinTab[c];
-                const R = Math.sqrt(dz * dz + rx * rx + ry * ry), kR = k * R;
-                gr += Math.cos(kR) / R / THICK_POINTS;
-                gi -= Math.sin(kR) / R / THICK_POINTS;
+                const R = Math.sqrt(dz * dz + rx * rx + ry * ry), kR = k * R, ck = Math.cos(kR), sk = Math.sin(kR), inv = 1 / R;
+                gr += ck * inv / THICK_POINTS;
+                gi -= (sk + half * (kR * ck - sk) * inv * inv) * inv / THICK_POINTS;
               }
             }
           }
@@ -543,6 +550,9 @@
     }
   }
 
+  /** How a uniform tube of radius a radiates against the same current on its axis: J0(k a sin), to its fourth term. 0.96 for a 42 mm mast at 910 MHz. */
+  const tubeFactor = (ka, sinT) => { const p = ka * ka * sinT * sinT / 4; return 1 - p * (1 - p * (0.25 - p / 36)); };
+
   /** The radiation integral of the even currents in a direction. Writes real, imag to out. */
   function fieldAt(wires, sol, u, sx, sy, sinT, out) {
     const k = sol.k;
@@ -556,7 +566,7 @@
         sr += sol.ir[w.off + p] * wt[p];
         si += sol.ii[w.off + p] * wt[p];
       }
-      const ph = k * (w.x * sx + w.y * sy), cp = Math.cos(ph), sp = Math.sin(ph);
+      const ph = k * (w.x * sx + w.y * sy), tube = tubeFactor(k * w.a, sinT), cp = tube * Math.cos(ph), sp = tube * Math.sin(ph);
       fr += sr * cp - si * sp;
       fi += sr * sp + si * cp;
     }
@@ -758,5 +768,5 @@
   }
 
   Object.assign(YS, { C, ETA, MATERIALS, QUALITY, END_CAP: 0.10, buildWires, assignOffsets, workspace, solveAt, metricsAt, matchOf, shuntX, stubX, feedMatch,
-    sweep, pattern3d, gainDbi, gainFactor, directivityDbi, swrOf, currents, fieldAt, meshNodes, meshCount, cutFigures, isCrooked, feedWireX });
+    sweep, pattern3d, gainDbi, gainFactor, directivityDbi, swrOf, currents, fieldAt, meshNodes, meshCount, cutFigures, isCrooked, feedWireX, tubeFactor });
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -242,7 +242,7 @@
   }
 
   function render() {
-    const a = theAntenna(), pod = isPod(), list = pod ? POD.steps(a, { shot, shots, antennas: Object.keys(BUILDS).map(antenna) }) : steps(a), d = Q.done[Q.pick] || {}, count = list.filter((_, i) => d[i]).length;
+    const a = theAntenna(), pod = isPod(), list = pod ? POD.steps(a, { shot, shots, link, antennas: Object.keys(BUILDS).map(antenna) }) : steps(a), d = Q.done[Q.pick] || {}, count = list.filter((_, i) => d[i]).length;
     $("#qb-steps").innerHTML = list.map((s, i) => `
       <li class="qb-step${d[i] ? " done" : ""}"><div class="qb-num">${i + 1}</div>
         <h3>${s.t}<label><input type="checkbox" data-i="${i}" ${d[i] ? "checked" : ""}> Done</label></h3>

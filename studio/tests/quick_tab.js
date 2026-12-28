@@ -88,6 +88,8 @@ const ok = (name, pass, detail) => { if (!pass) bad++; console.log(`${pass ? "pa
     const shotsOf = await p.$$eval("#qb-steps .qb-shots img", (xs) => xs.map((i) => [i.getAttribute("src").replace(/^.*\//, ""), i.naturalWidth]));
     ok(`${tag}: photos of the built one in every step they're for`, shotsOf.length === 7 && shotsOf.every(([n, w]) => /^pod_/.test(n) && w > 0) && !(await p.$("#qb-steps .qb-todo")), shotsOf.map(([n]) => n).join(", "));
     ok(`${tag}: a drawing's words stay inside it`, ...await p.$$eval('[data-fig="pod-cut"] text, [data-fig="pod-base"] text', (t) => { const over = t.map((x) => { const a = x.getBoundingClientRect(), b = x.ownerSVGElement.getBoundingClientRect(); return [x.textContent, Math.max(b.left - a.left, a.right - b.right, b.top - a.top - 1, a.bottom - b.bottom - 1)]; }).filter(([, v]) => v > 1); return [!over.length, over.map(([n, v]) => `${n} by ${v.toFixed(0)} px`).join(", ")]; }));
+    const buys = await p.$$eval("#qb-steps .qb-step:first-child a", (xs) => xs.map((x) => x.href.split("/dp/")[1] + (x.target === "_blank" && /noopener/.test(x.rel) ? "" : " (opens here)")));
+    ok(`${tag}: links to what the built pod used`, buys.join() === "B0F1FHHH5X,B09329TYCS,B07VSFS1K9,B0GV8D4GRF,B0D5HL6968", buys.join(", "));
     ok(`${tag}: no sideways scroll in the pod's guide`, !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
     ok(`${tag}: it's for the antenna you had`, /The DuvYagi 10 dBd's boom/.test(await p.$eval("#qb-summary", (e) => e.textContent)));
     await p.click('[data-for-k="eight"]');

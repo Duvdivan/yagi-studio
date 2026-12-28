@@ -6170,7 +6170,7 @@ self.onmessage = function (ev) {
       "TESTED: one has been printed in ASA, built, and put up on a pole with a 10 dBd DuvYagi in its socket (a pouch cell, a Heltec V4 and a PeakMesh Pro, held on with tape, as it came before the pegs; a 7 W solar panel on its top; no hood). Its ring, its finial, its printed TPU seal and the magnet base's feet have been printed and work. NOT PRINTED YET: the other batteries, boards, tops and ports, the power switch, the drip hood as it's drawn now (an earlier one came out right at half speed, and one in ASA failed), and the bolt-on mounts. Print the core first and try your board, your battery and your connectors in it.",
       "", "PRINTING THE POD (ASA, 0.4 mm nozzle, 0.20 mm layers, 6 walls)",
       `  Body: upright on its open end, ON A BRIM: outer brim only, 8 mm. Its end meets the bed on a ring under 1 mm wide, and a body came off the plate without one. Use a scarf seam (or seam at the back) for the body and the core: the seam crosses the seal. 40% gyroid infill with the clamps' spine, else 25%. Light color if you can: a sealed box in sun runs hot.${p.hood === "yes" ? " Supports: from the build plate only, under the drip hood's foot. Print the bottom 2.5 cm at half speed." : " No supports."}`,
-      `  The hard part is where the inside closes into its cone${z ? `, from ${Math.round(z.cone)} mm up` : ""}: in ASA one print's inner rings didn't bond there and it came loose. Use 0.12 mm layers from 2 mm under it to the top, slow overhangs (20 mm/s), overhang cooling on, and Z hop. What worked on the pod that was built: the top cut off and printed on its own, its cone filled solid, then welded on with acetone.`,
+      `  The hard part is where the inside closes into its cone${z ? `, from ${Math.round(z.cone)} mm up` : ""}: in ASA one print's inner rings didn't bond there and it came loose. Use 0.12 mm layers from 2 mm under it to the top, slow overhangs (20 mm/s), overhang cooling on, and Z hop. If it fails there anyway, it can be saved, as the pod that was built was: find the layer where it went wrong, print only the top from there up as its own piece, its cone filled solid, smooth the joint and weld it on with acetone.`,
       "  Core: on its plug. Ring: on its lip. Seal: flat, in TPU 85A, 100%. Finial: on its stub. Inserts, plugs and the solar cap: as their files have them. Wedge, side arm: as their files have them. Magnet base: on its foot.",
       "", "WHAT TO BUY FOR THE POD",
       `  A battery: ${cell.name}. It must be 1S and protected (its own protection board or BMS)${/heltec/.test(p.board) ? ": the Heltec has none of its own" : ": check what your board has"}.`,
@@ -6178,8 +6178,8 @@ self.onmessage = function (ev) {
       ...(screwed ? [`  ${board.holes.length === 3 ? "Three" : "Four"} M2.5 x 6 self-tapping screws for the board.`] : []),
       `  One ${o55[0]} x ${o55[1]} mm O-ring (inside diameter x thickness), EPDM or silicone, and a dab of silicone grease, for the plug; or print the TPU seal in its place.`,
       ...["back", "front"].filter((w) => p[w] !== "none" && port(w)).map((w) => `  A ${port(w)} (on the ${w === "back" ? "battery's" : "board's"} side).${p[w] === "patch" ? " It goes on the floor inside, over the 4 mm hole." : " Hold its nut with a flat toward the plug's middle as you turn it in."}`),
-      ...(p.switch === "yes" ? ["  A 12 mm latching push button (12 mm thread, a nut 14 mm across flats, 31 mm from under its head to the end of its plug), wired between the battery and the board."] : []),
-      ...(p.sma === "yes" ? ["  An SMA bulkhead jack for the base (0.235 in D-hole, an 8 mm hex on its body, a flat of the hex parallel to the thread's flat), on a pigtail to the board's U.FL, and an SMA male-male barrel to join the antenna's lead."] : []),
+      ...(p.switch === "yes" ? ["  A 12 mm latching push button (12 mm thread, a nut 14 mm across flats, 31 mm from under its head to the end of its plug), wired between the battery and the board. It's drawn for the DaierTek one (amazon.com/dp/B08P4HKCVX). Its light has its own two wires: a 47 kilohm resistor in one of them dims it, and keeps it under 0.1 mA from the battery."] : []),
+      ...(p.sma === "yes" ? ["  An SMA bulkhead jack for the base (0.235 in D-hole, an 8 mm hex on its body, a flat of the hex parallel to the thread's flat), on a pigtail to the board's U.FL. If your antenna's lead ends in a female SMA too, an SMA male-male barrel joins them."] : []),
       ...(p.sma === "n" ? ["  An N female bulkhead jack for the base (16 mm thread with two flats 13.5 mm apart, a nut up to 22.9 mm across), on a pigtail to the board's U.FL."] : []),
       ...(z && z.charger ? ["  A PeakMesh Pro solar charger, pushed onto its two pegs over the board, BAT and SYS up. Try it on the test plate first. Lift it off to slide the board out."] : []),
       ...(p.socket === "boom" ? ["  One M3 x 25 socket head screw and an M3 nut: the boom's lock, down through the roof and the wedge into the nut in the tail's top slot."] : []),
@@ -6195,7 +6195,7 @@ self.onmessage = function (ev) {
         : [`  The board's slots are cut for a board ${board.t} mm thick and ${board.w} mm across. Measure yours at a long edge. If it isn't, print a core on its own and try the board in it before you print the body.${board.sure ? "" : ` For the ${board.name} some heights are estimates, so try the core first in any case.`}`]),
       "", "PUTTING IT TOGETHER",
       `  1. The ports into the plug, nuts inside. ${p.sma === "yes" ? "The SMA goes in from inside, facing down: its hex drops into the pocket in the floor, which stops it spinning, and its lock washer and nut go on from below." : p.sma === "n" ? "The N jack goes in from below, its gasket outside and its nut inside." : ""}`,
-      `  2. Wire the board: ${p.sma === "no" ? "" : "the pigtail to its LoRa U.FL, "}the solar cable (a 5 V panel) through the gland to its solar socket${z && z.charger ? ", or to the PeakMesh" : ""}, the battery to its socket. Connect the antenna before you power it: a transmitter with none can be damaged.`,
+      `  2. Wire the board: ${p.sma === "no" ? "" : "the pigtail to its LoRa U.FL, "}the solar cable (a 5 V panel; cut its USB plug off, as that won't go through the gland, put its two wires on a small 2-pin plug, and check with a multimeter that + goes to +) through the gland to its solar socket${z && z.charger ? ", or to the PeakMesh" : ""}, the battery to its socket. Connect the antenna before you power it: a transmitter with none can be damaged.`,
       `  3. ${screwed ? "The board onto its posts, its parts facing out, with its screws." : "The board into its slots from the top, screen out, either end up (the one that's been built has its USB end down)."} ${held ? "The holder on the spine's back, its lower end on the ledge, its lower lead down the ledge's gap, held by its screws from inside, with the cells out." : "The battery into its pocket behind the spine, on a strip of mounting tape."} A zip tie round the core over the board, and one round the battery, keep it all still.`,
       "  4. Test it now, with everything in front of you.",
       "  5. The O-ring or the seal into the plug's groove, greased; the core up into the body, keys into the notches; screw the ring on by hand until it clicks. Nothing else holds it shut. The core goes in either way round: turn it so that the antenna's connector is on the side the boom's coax comes out of.",
@@ -14552,7 +14552,7 @@ self.onmessage = function (ev) {
     podboard: ["Node boards", "The Heltecs and the XIAO kits slide into slots by their edges. The RAK WisBlock bases screw onto posts with M2.5 x 6 self-tapping screws. Measure yours before you print: the V4 and the RAK19007 are from measurements and the maker's model, and some of the others' heights are estimates."],
     podcharger: ["Solar charger", "Two pegs on the core, over the board, for a PeakMesh Pro (30 x 20 mm). The body stands 5 mm taller for its plugs. A small test plate comes with the files, to try your charger on first. There's no room for it over a RAK base."],
     podbore: ["Inside width", "How wide the tube is inside. Leave it empty, and it's the least that holds the battery, the board and the ports you choose, from 55 mm up. Every part follows it: the ring, the O-ring and the magnet base too, so don't mix parts of pods of different widths."],
-    podswitch: ["Power button", "A 12 mm latching push button in the base, between the battery and the board. The battery then stands over it, so the pod is about 13 to 18 mm taller, and wider if the ports need it."],
+    podswitch: ["Power button", "A 12 mm latching push button in the base, between the battery and the board. A 47 kilohm resistor in one of its light's wires dims the light and saves the battery. The battery then stands over it, so the pod is about 13 to 18 mm taller, and wider if the ports need it."],
     podtop: ["The top", "Solar-ready: a blind threaded hole for a pointed finial now, or a solar roof or a panel's cap later. A swivel mount: made one with the body, for a camera-style solar panel. Sealed: nothing can go on it. SMA or N: for an antenna straight up, on an insert that screws in over an O-ring."],
     podhood: ["Drip hood", "A steep collar over the joint between the ring and the body, so rain drips off outside it. The O-ring does the sealing; this keeps the water away from it. It needs supports under its foot, and its bottom 2.5 cm at half speed: printed at full speed, one failed."],
     margin: ["Past the band", "How far past each end of your band the SWR and F/B limits must still hold. A real antenna comes out a little off the model, because of the plastic, the coax and the model itself: the first DuvYagi's best match was 9 MHz off. Trimming the driven element on a VNA brings the SWR down again, but not the F/B, so this room is what keeps a build that's a little off within your limits. It starts at 0.5% of the target, about 4.6 MHz at 915 MHz. At 0 the limits hold only inside the band, so a small error in the build can break them."],
@@ -20541,16 +20541,20 @@ self.onmessage = function (ev) {
 
   /* ---------- the steps ---------- */
   function steps(a, q) {
-    const z = size(), { shot, shots, antennas } = q, fig = (k, cls) => `<div class="qb-fig ${cls}" data-fig="pod-${k}"></div>`;
+    const z = size(), { shot, shots, antennas, link } = q, fig = (k, cls) => `<div class="qb-fig ${cls}" data-fig="pod-${k}"></div>`;
     return [
       { t: "Get the parts", b: `
         <ul>
           <li><b>A Heltec V4</b>. The pod's core is cut for it: 25.5 mm wide, 1.2 mm thick.</li>
-          <li><b>A 1S lithium pouch cell</b>, protected, up to 67.4 x 36 x 11 mm. The built one uses a Meshnology 3000 mAh. The Heltec has no protection of its own, so the cell has to have it: its own small protection board.
-            <div>Before you plug it in, check that its + and - are the same way round as the board's. Makers don't agree on that, and the wrong way round can kill the board.</div></li>
-          <li><b>An SMA pigtail</b>: an SMA female bulkhead jack with an 8 mm hex on its body, to U.FL for the board, about 150 mm (6 in). Your antenna's coax plugs into it from below.</li>
-          <li><b>A PG7 cable gland</b>, for the solar panel's cable, and <b>an M12 x 1.5 breather</b>, a vent plug that lets air through but not water, so the pod can breathe as it warms and cools.</li>
-          <li><b>A 5 V solar panel on a swivel mount</b>, the kind sold for security cameras, its round base about 70 mm across. The built one carries a 7 W panel. To fix it: <b>three M4 x 12 screws and three M4 hex nuts</b>.</li>
+          <li><b>A 1S lithium pouch cell</b>, protected, up to 67.4 x 36 x 11 mm. The Heltec has no protection of its own, so the cell has to have it: its own small protection board.
+            <div>Before you plug it in, check that its + and - are the same way round as the board's. Makers don't agree on that, and the wrong way round can kill the board.</div>
+            <div>What the built one used: ${link("https://www.amazon.com/dp/B0F1FHHH5X", "Meshnology 3000 mAh, size 103665")}.</div></li>
+          <li><b>An SMA pigtail</b>: an SMA female bulkhead jack with an 8 mm hex on its body, to U.FL for the board, about 150 mm (6 in). Your antenna's coax plugs into it from below.
+            <div>What the built one used: ${link("https://www.amazon.com/dp/B09329TYCS", "TUOLNK SMA female to U.FL pigtail, RG178, 6 in, 5 pcs")}.</div></li>
+          <li><b>A PG7 cable gland</b>, for the solar panel's cable, and <b>an M12 x 1.5 breather</b>, a vent plug that lets air through but not water, so the pod can breathe as it warms and cools.
+            <div>What the built one used: ${link("https://www.amazon.com/dp/B07VSFS1K9", "Gebildet cable glands, PG7 and PG9, 50 pcs")}, and ${link("https://www.amazon.com/dp/B0GV8D4GRF", "Labriciyon M12 x 1.5 breathers, 4 pack")}.</div></li>
+          <li><b>A 5 V solar panel on a swivel mount</b>, the kind sold for security cameras, its round base about 70 mm across. To fix it: <b>three M4 x 12 screws and three M4 hex nuts</b>.
+            <div>What the built one used: ${link("https://www.amazon.com/dp/B0D5HL6968", "VUEBEE 7 W solar panel, 2 pack")}.</div></li>
           <li><b>A PeakMesh Pro solar charger</b>, as the built one has. Optional, as the Heltec can charge from a 5 V panel by itself. The core has two pegs for one, over the board. They came after the built one, whose charger is held with tape, so try the test plate first.</li>
           <li><b>TPU 85A filament</b>, to print the seal. The printed one works. Or buy a <b>${z.oring[0]} x ${z.oring[1]} mm O-ring</b> (inside width x thickness), in EPDM or silicone. And a dab of silicone grease.</li>
           <li><b>One M3 x 25 socket head screw and an M3 nut</b>, to lock the boom in.</li>
@@ -20558,7 +20562,7 @@ self.onmessage = function (ev) {
           <li><b>Mounting tape and two zip ties</b>, to keep the cell, the charger and the cables still inside.</li>
         </ul>
         <p><b>The antenna goes in its socket</b>, in place of the mast clamp, so build that first or beside it: they're the other two cards at the top.</p>
-        <p><b>Tools:</b> calipers; wrenches or pliers for the ports' nuts; hex keys for M3 and M4; a screwdriver for the clamps.</p>` },
+        <p><b>Tools:</b> calipers; wrenches or pliers for the ports' nuts; hex keys for M3 and M4; a screwdriver for the clamps; a multimeter, to find the solar cable's +.</p>` },
       { t: "Print the core, and try your parts in it", b: `
         <p><b>Which antenna goes in it?</b> <span class="qb-seg" id="qb-for">${antennas.map((x) => `<button data-for-k="${x.key}" aria-pressed="${x.key === a.key}">${x.name}</button>`).join("")}</span></p>
         <p class="qb-note">The socket is cut to that boom's own slope.</p>
@@ -20578,7 +20582,7 @@ self.onmessage = function (ev) {
           <li>slow overhangs, 20 mm/s, with the overhang cooling on;</li>
           <li>Z hop on, so the nozzle clears an edge that has lifted. And look in on it when it gets there.</li>
         </ul>
-        <p><b>If it fails there anyway</b>, do what the built one did: keep the good part of the tube, print only the top as its own piece with the cone inside it filled solid, and weld the two together with acetone, which melts ASA into itself. Acetone catches fire easily: fresh air, and no flames or sparks near it.</p>
+        <p><b>If it fails there anyway</b>, you can save it, as the built one was saved. Find the layer where it went wrong, and keep the good part of the tube up to there. In a CAD program, cut the body's file at that height and fill the top's hollow solid. Print that top on its own, smooth the faces that meet, and weld the two together with acetone, which melts ASA into itself. Acetone catches fire easily: fresh air, and no flames or sparks near it.</p>
         <p>The ring stands on its lip, the wedge on its flat base. The seal lies flat, in TPU, 100% infill.</p>` },
       { t: "Put the ports in the core", b: `
         <p>Nuts inside, seals outside. The gland goes in the hole on the battery's side, the breather in the one on the board's side. Hold each nut with one of its flats toward the middle while you turn the port in from below. If your solar cable is thin, heat shrink on it gives the gland more to grip.</p>
@@ -20592,7 +20596,7 @@ self.onmessage = function (ev) {
           <li>Slide the board into its slots from the top, screen facing out. The built one has the USB end down. Up fits too.</li>
           <li>Slide the cell into its pocket behind the spine, on a strip of mounting tape.</li>
           <li>The PeakMesh, if you have one, goes on over the board: its SYS to the board's battery socket, its BAT to the cell.</li>
-          <li>Feed the solar cable up through the gland, to the PeakMesh's solar socket, or the board's own if you have no charger. Tighten the gland on it.</li>
+          <li>Cut the USB plug off the solar panel's cable, as it won't go through the gland, and feed the cable up through it. Put its two wires on a small 2-pin plug for the PeakMesh's SOL socket, or for the board's own if you have no charger. Before you plug it in, check with a multimeter, the panel in the light, that + goes to +. Then tighten the gland on the cable.</li>
           <li>Put a zip tie round the core over the board, and another round the cell, so nothing can shift.</li>
           <li><b>Connect an antenna to the SMA before you give it power.</b> Sending with no antenna can damage the radio.</li>
           <li>Plug the cell in, and test it now, with everything in front of you: does it start, does it hear other nodes, does it charge?</li>
@@ -20642,7 +20646,7 @@ self.onmessage = function (ev) {
         <p class="qb-why">A sealed housing that puts the node on the mast with either antenna. Built once, in ASA, with a Heltec V4 inside and a solar panel's swivel mount on top.</p>
       </button>`; },
     summary: (a) => { const z = size(); return `<dl><dt>Size</dt><dd>${z.across.toFixed(0)} mm across, ${z.tall.toFixed(0)} mm tall, without the boom's socket and the mast's clamp</dd><dt>Holds</dt><dd>A Heltec V4 and a pouch cell up to 67.4 x 36 x 11 mm</dd><dt>On top</dt><dd>A solar panel's swivel mount</dd>
-      <dt>Carries</dt><dd>The ${a.long}'s boom, in place of its mast clamp</dd><dt>Prints</dt><dd>Core, body, ring, seal, wedge</dd><dt>Built</dt><dd>Once, in ASA, its top welded on</dd></dl>`; },
+      <dt>Carries</dt><dd>The ${a.long}'s boom, in place of its mast clamp</dd><dt>Prints</dt><dd>Core, body, ring, seal, wedge</dd><dt>Built</dt><dd>Once, in ASA</dd></dl>`; },
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
@@ -20890,7 +20894,7 @@ self.onmessage = function (ev) {
   }
 
   function render() {
-    const a = theAntenna(), pod = isPod(), list = pod ? POD.steps(a, { shot, shots, antennas: Object.keys(BUILDS).map(antenna) }) : steps(a), d = Q.done[Q.pick] || {}, count = list.filter((_, i) => d[i]).length;
+    const a = theAntenna(), pod = isPod(), list = pod ? POD.steps(a, { shot, shots, link, antennas: Object.keys(BUILDS).map(antenna) }) : steps(a), d = Q.done[Q.pick] || {}, count = list.filter((_, i) => d[i]).length;
     $("#qb-steps").innerHTML = list.map((s, i) => `
       <li class="qb-step${d[i] ? " done" : ""}"><div class="qb-num">${i + 1}</div>
         <h3>${s.t}<label><input type="checkbox" data-i="${i}" ${d[i] ? "checked" : ""}> Done</label></h3>
